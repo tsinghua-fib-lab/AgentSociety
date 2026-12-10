@@ -98,6 +98,8 @@ Required profile fields:
 
 Config dict keys (written to ``config.json``, round-tripped by ``from_workspace``):
 - max_react_turns (int): max ReAct turns per step. Default 10.
+- readonly_ask_tool_policy: "standard" (default) or "answer_only". The latter
+  supplies only the profile, question and finish tool in read-only asks.
 - enable_todo_list (bool): default true.
 - enable_memory (bool): default true.
 - memory_context_max_chars (int): default 4000.
@@ -123,9 +125,15 @@ Minimal config example:
         """从 ``self._config`` 解析 person 专属配置字段。
 
         在基类 restore 之后由 :meth:`restore` 调用。通用 react 循环 / 工具开关(``_max_react_turns`` 、``_enable_todo_list``)已改由
-        :meth:`AgentBase.restore` 解析;本方法只解析 person 专属的记忆配置。
+        :meth:`AgentBase.restore` 解析；此处读取问卷工具策略、记忆以及闲置跳过设置。
         """
         cfg = self._config
+        policy = cfg.get("readonly_ask_tool_policy", "standard")
+        if policy not in ("standard", "answer_only"):
+            raise ValueError("readonly_ask_tool_policy must be standard or answer_only")
+        self._readonly_tool_allowlist = (
+            frozenset({"finish"}) if policy == "answer_only" else None
+        )
         self._enable_memory = bool(cfg.get("enable_memory", True))
         self._memory_context_max_chars = max(
             500, int(cfg.get("memory_context_max_chars", 4000) or 4000)
@@ -307,6 +315,14 @@ Minimal config example:
         其余所有动作(workspace / skill / ``ask_env``)委托给
         ``await super().dispatch_react_tool(action, args, readonly=readonly)`` 。
         """
+        # Both native calls and their textual fallback reach this dispatcher.
+        # Reject before inspecting arguments or touching a workspace/service.
+        if (
+            readonly
+            and self._readonly_tool_allowlist is not None
+            and action not in self._readonly_tool_allowlist
+        ):
+            return ReactToolResult(False, "Unavailable during this question.", {})
         try:
             if readonly and action.startswith("todo_") and action != "todo_list":
                 return ReactToolResult(
@@ -367,6 +383,26 @@ Minimal config example:
         ``<agent>`` 身份视图(剥离易变与宿主路径字段)和逐 step 的
         ``<turn_state>`` 。两者来自同一源 dict,因此不会漂移失配。
         """
+        if readonly and self._readonly_tool_allowlist is not None:
+            return [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are the person described in <agent>. Answer <question> "
+                        "in character using the supplied information. Submit your "
+                        "complete answer with finish(answer=...)."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": "\n\n".join(
+                        (
+                            json_block("agent", {"profile": self.get_profile()}),
+                            json_block("question", {"message": question}),
+                        )
+                    ),
+                },
+            ]
         return build_react_messages(
             base_rules_override=_str_override(self._prompt_overrides, "base_rules"),
             world_description=self._world_description,

@@ -64,7 +64,7 @@ digraph run_experiment_flow {
 | `--steps` | No | `init/steps.yaml` | Override steps path |
 | `--run-id` | No | `run` | Run directory name |
 | `--json` | No | `false` | JSON output (status, list) |
-| `--resume` | No | `false` | Resume an interrupted run from `run_dir/SOCIETY.json` + `SOCIETY_STEP.json` (restores society clock/step-count + env module state, skips completed `run` steps; `ask`/`intervene`/`questionnaire` re-execute) |
+| `--resume` | No | `false` | Resume an interrupted run from `run_dir/SOCIETY.json` + `SOCIETY_STEP.json` (restores the clock, module state and completed-step cursor; unfinished steps run again) |
 
 ## Start Experiment
 
@@ -74,6 +74,23 @@ $PYTHON_PATH .agentsociety/bin/ags.py run-experiment start --hypothesis-id 1 --e
 
 The script auto-resolves paths from `hypothesis_{id}/experiment_{id}/` structure.
 By default, `start` launches the experiment in the background, writes logs to `run/stdout.log` and `run/stderr.log`, and keeps `run/pid.json` after completion so the extension can show final status.
+
+### Repeated runs
+
+To run the same configuration with independent seeds, keep one named batch under the experiment’s `batches/` directory. From the workspace root:
+
+```bash
+exp=hypothesis_1/experiment_1
+batch="$exp/batches/pilot"
+"$PYTHON_PATH" .agentsociety/bin/ags.py run-experiment plan-batch --batch "$batch" \
+  --init-config "$exp/init/init_config.json" --steps "$exp/init/steps.yaml" --seed 101 --repetitions 3
+"$PYTHON_PATH" .agentsociety/bin/ags.py run-experiment run-batch --batch "$batch"
+"$PYTHON_PATH" .agentsociety/bin/ags.py run-experiment batch-status --batch "$batch"
+```
+
+The plan freezes the inputs and registers seeds 101–103. Running the same batch again reuses completed seeds and records new attempts for unfinished ones. Use `batch-status` to find the accepted attempt’s `run_dir`, then read its `console.log`, `artifacts/` and `replay/`. Each invocation starts at most one fresh attempt per unfinished seed. Set `--max-run-attempts` when planning to cap the total attempts per seed. Keep the registered seed count as the denominator and report failed seeds and their attempts separately. A retry of one seed contributes at most one result.
+
+The plan snapshots the two input files. Keep external datasets, custom modules and model settings fixed across seeds. `--repetitions` counts simulation runs. `--batch-size` on a single run controls how many agents share one Ray task.
 
 ### Foreground Mode
 
@@ -142,7 +159,7 @@ $PYTHON_PATH .agentsociety/bin/ags.py run-experiment start --hypothesis-id 1 --e
 ```
 
 Resume reads `SOCIETY.json` + `SOCIETY_STEP.json` to restore the society clock/step-count and each env
-module's `ENV_STATE.json` (via `EnvBase.restore`), then skips already-completed `run` steps. Only env
+module's `ENV_STATE.json` (via `EnvBase.restore`), then skips every completed top-level step, including questions, interventions and questionnaires. A partially completed `run` continues from its saved simulation tick. Only env
 modules that implement `to_workspace`/`restore` survive a restart (see the
 `agentsociety-create-env-module` skill). If `steps.yaml` changed since the checkpoint, a drift warning is
 logged. Works with both `--foreground` and background modes.
@@ -175,6 +192,7 @@ The CLI validates required environment variables before execution. Missing varia
 - **Default `start` mode is background execution with persisted logs and `pid.json`.**
 - **When using the direct CLI in background, `--log-file` is NOT optional.** Without it, verbose logs are lost and there is no way to diagnose failures.
 - Environment variables (`AGENTSOCIETY_LLM_API_KEY`, `AGENTSOCIETY_LLM_API_BASE`, `AGENTSOCIETY_LLM_MODEL`) must be set. See `CLAUDE.md` for full configuration reference.
+- For paired runs, set `AGENTSOCIETY_LLM_TEMPERATURE` before `plan-batch`. An empty value uses the provider default. The coder role inherits it unless `AGENTSOCIETY_CODER_LLM_TEMPERATURE` is set. Register a separate batch for each temperature and reuse the same seed range. The seed controls local randomness.
 
 ## Programmatic API
 

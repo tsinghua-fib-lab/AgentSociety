@@ -99,6 +99,10 @@ class AgentSocietyHelper:
         self._current_readonly: bool = True
         self._register_tools()
 
+    def token_usage_snapshot(self) -> dict[str, dict[str, int]]:
+        """返回协调器规划和总结请求的累计用量。"""
+        return self._dispatcher.snapshot_token_stats()
+
     def _log_llm_raw_response(self, stage: str, response: str) -> None:
         logger = get_logger()
         logger.debug(

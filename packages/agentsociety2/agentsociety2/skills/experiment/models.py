@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 AGENT_CONFIG_KEYS: frozenset[str] = frozenset(
     {
         "max_react_turns",
+        "readonly_ask_tool_policy",
         "enable_memory",
         "enable_todo_list",
         "idle_skip_enabled",

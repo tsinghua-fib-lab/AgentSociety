@@ -110,9 +110,10 @@ ENV LC_ALL=C.UTF-8
 
 # ---- Static Python tool stacks (independent of uv.lock / AS2 source) ----
 # Office skills + paper-toolkit: bumping agentsociety2 must not reinstall these.
-# Transformers 4 matches the tokenizers / huggingface-hub versions in uv.lock.
+# Docling and LiteLLM share the tokenizer and Hub versions from the workspace lock.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system --torch-backend=cpu \
+        pip==26.3 \
         pypdf==6.21.4 \
         pdfplumber==0.11.10 \
         reportlab==5.1.0 \
@@ -125,7 +126,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         python-docx==1.2.0 \
         python-dotenv==1.2.4 \
         docling==2.145.0 \
-        transformers==4.57.6 \
+        transformers==5.10.4 \
         torch==2.15.0 \
         torchvision==0.29.2 \
         "easypaper[docling,images]==0.2.4" \

@@ -5,10 +5,14 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from litellm import ModelResponse
 from pydantic import ValidationError
 
+from agentsociety2.agent import PersonAgent
 from agentsociety2.contrib.agent.specialist_agent import SpecialistAgent
 from agentsociety2.skills.experiment.config import get_experiment_paths
 from agentsociety2.skills.experiment.models import split_agent_kwargs
@@ -56,6 +60,84 @@ async def test_contrib_agent_can_answer_at_the_simulation_time():
         survey, [agent], t=datetime(2026, 1, 1), step_count=0
     )
     assert "metrology" in result.responses[0].answers[0].raw_text
+
+
+async def _questionnaire_participant(tmp_path, **options):
+    ws = tmp_path / "private-world" / "agents" / "agent_0001"
+    profile, config = split_agent_kwargs(
+        1, {"profile": {"name": "Ari", "occupation": "reader"}, **options}
+    )
+    PersonAgent.create(ws, profile, config)
+    dispatcher = SimpleNamespace(model_name="offline", call=AsyncMock())
+    env = SimpleNamespace(
+        env_modules=[],
+        env_skill_dirs=[],
+        get_world_description=AsyncMock(return_value="undisclosed-context"),
+    )
+    services = SimpleNamespace(
+        env=env, llm=SimpleNamespace(default=dispatcher), trace=None, replay=None
+    )
+    return await PersonAgent.from_workspace(ws, services), dispatcher
+
+
+def _tool_message(name, args):
+    return {
+        "tool_calls": [
+            {
+                "type": "function",
+                "id": "call-1",
+                "function": {"name": name, "arguments": json.dumps(args)},
+            }
+        ]
+    }
+
+
+async def test_restricted_questionnaire_through_native_and_text_tools(tmp_path):
+    agent, dispatcher = await _questionnaire_participant(
+        tmp_path, readonly_ask_tool_policy="answer_only"
+    )
+    replies = [
+        _tool_message("list", {"path": "."}),
+        {"content": 'read(path="AGENT.json")'},
+        _tool_message("finish", {"answer": '{"reason": "printed on card", "answer": 7}'}),
+    ]
+    dispatcher.call.side_effect = [
+        ModelResponse(choices=[{"message": {"role": "assistant", **reply}}])
+        for reply in replies
+    ]
+    survey = Questionnaire(
+        questionnaire_id="card",
+        questions=[QuestionItem(id="q", prompt="Read the supplied card: 7.", response_type="integer")],
+    )
+    result = await QuestionnaireRunner().run(survey, [agent], t=datetime(2024, 1, 2), step_count=0)
+    answer = result.responses[0].answers[0]
+    assert answer.parse_success and answer.parsed_value == 7
+    requests = dispatcher.call.await_args_list
+    for request in requests:
+        assert [tool["function"]["name"] for tool in request.kwargs["tools"]] == ["finish"]
+        payload = json.dumps(request.kwargs)
+        assert "undisclosed-context" not in payload
+        assert "private-world" not in payload
+    messages = requests[-1].kwargs["messages"]
+    assert all(text in messages[1]["content"] for text in ("Ari", "reader", "supplied card"))
+    assert sum("Unavailable during this question." in str(m["content"]) for m in messages) == 2
+
+
+async def test_questionnaire_policy_defaults_and_step_scope(tmp_path):
+    old, _ = await _questionnaire_participant(tmp_path / "legacy")
+    result = await old.dispatch_react_tool(
+        "read", {"path": "config.json"}, readonly=True
+    )
+    assert result.ok
+    restricted, _ = await _questionnaire_participant(
+        tmp_path / "restricted", readonly_ask_tool_policy="answer_only"
+    )
+    result = await restricted.dispatch_react_tool(
+        "read", {"path": "config.json"}, readonly=False
+    )
+    assert result.ok
+    with pytest.raises(ValueError, match="readonly_ask_tool_policy"):
+        await _questionnaire_participant(tmp_path / "typo", readonly_ask_tool_policy="answers_only")
 
 
 @pytest.mark.asyncio

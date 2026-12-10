@@ -42,3 +42,12 @@ PlanStep
    :no-members:
    :no-special-members:
    :undoc-members:
+
+运行清单与批次核验
+------------------
+
+.. autofunction:: agentsociety2.society.provenance.collect_sampling_temperatures
+
+.. autofunction:: agentsociety2.society.provenance.write_run_manifest
+
+.. autofunction:: agentsociety2.society.replications.verify_run

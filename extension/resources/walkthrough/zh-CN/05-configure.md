@@ -18,6 +18,8 @@
 
 仿真 LLM 的推理下拉会写入 `AGENTSOCIETY_LLM_THINKING`（`on` / `off`）；留空表示不额外发送该参数，行为与旧版一致。旁边的高级折叠区还可选择接口协议（OpenAI Chat Completions / Anthropic Messages，`AGENTSOCIETY_LLM_API_TYPE`）与推理控制格式（`AGENTSOCIETY_LLM_THINKING_FORMAT`）；实际发送的参数随协议而定。完整设置的「代码生成」标签页可独立设置 `AGENTSOCIETY_CODER_LLM_THINKING` 及上述相关选项。
 
+在「仿真 LLM」中展开「采样与推理设置」即可填写请求温度。填 `0` 会发送零温度。「代码生成」的温度留空时继承仿真设置。要使用服务端默认值，请清空两个温度字段，并移除当前启用的 JSON 请求体中的 `temperature`。
+
 ### 必填项
 
 | 配置项 | 说明 | 示例 |

@@ -827,6 +827,18 @@ msgstr ""
 "new experiment or resume the existing one; restoration does not necessarily reapply every initial"
 " value."
 
+#: ../../agents/configuration.rst:125
+msgid "自足问卷的信息范围"
+msgstr "Information available in self-contained questionnaires"
+
+#: ../../agents/configuration.rst:127
+msgid "若问卷已包含全部材料，在本次实验每份 ``PersonAgent`` 配置的 ``kwargs.config`` 中设置 ``\"readonly_ask_tool_policy\": \"answer_only\"``。 执行端向只读 ``ask`` 预载该人物的完整 ``profile`` 和本次题面，模型可通过 ``finish(answer=...)`` 提交答案。准备档案和题面时应逐项核对其中的可见内容。 世界介绍、工作区、技能、记忆和待办列表均在本模式的问卷信息范围之外。 调用入口也会拒绝模型通过原生工具或文本请求这些资料。"
+msgstr "For a questionnaire that includes all its materials, set ``\"readonly_ask_tool_policy\": \"answer_only\"`` in the ``kwargs.config`` of each participating ``PersonAgent``. A read-only ``ask`` receives the full ``profile`` and the question. The model submits its answer with ``finish(answer=...)``. Review the participant-visible contents of the profile and question when preparing the experiment. This mode excludes the world description, workspace, skills, memory and TODO lists from the question context. The tool dispatcher also rejects native or text-form calls requesting these materials."
+
+#: ../../agents/configuration.rst:134
+msgid "省略此键或设为 ``standard`` 时，使用原只读工具集，允许人物按场景检索信息。 两种设置均只作用于只读提问，仿真 ``step`` 沿用其既有工具。"
+msgstr "Omit this setting or use ``standard`` to allow the usual read-only information retrieval tools. The policy applies to read-only questions. Simulation ``step`` uses its usual tools."
+
 #: ../../agents/customization.rst:2
 msgid "编写自定义智能体"
 msgstr "Writing a custom agent"

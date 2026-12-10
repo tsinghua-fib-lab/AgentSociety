@@ -593,8 +593,10 @@ export class WorkspaceManager {
           }
           const targetSkillPath = path.join(skillsDir, skillName);
           try {
-            if (fs.existsSync(targetSkillPath)) {
-              fs.rmSync(targetSkillPath, { recursive: true, force: true });
+            // Update bundled files in place so workspace-only materials survive repair.
+            const existing = fs.lstatSync(targetSkillPath, { throwIfNoEntry: false });
+            if (existing && !existing.isDirectory()) {
+              fs.unlinkSync(targetSkillPath);
             }
             this.copyDirectoryRecursive(sourceSkillPath, targetSkillPath);
             synced.push(skillName);

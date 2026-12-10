@@ -27,7 +27,11 @@ from typing import Any
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 from litellm import AllMessageValues
-from litellm.exceptions import ContextWindowExceededError, RateLimitError
+from litellm.exceptions import (
+    BadRequestError,
+    ContextWindowExceededError,
+    RateLimitError,
+)
 from litellm.types.router import RouterRateLimitError
 from litellm.types.utils import ModelResponse
 
@@ -571,6 +575,7 @@ def build_client_for_role(role: str) -> LLMClient:
     from agentsociety2.config.config import (
         get_llm_api_type,
         get_llm_connection,
+        get_llm_sampling_params,
         get_llm_thinking,
     )
 
@@ -582,6 +587,7 @@ def build_client_for_role(role: str) -> LLMClient:
         model_type=role,
         thinking=ThinkingSettings(**get_llm_thinking(role)),
         api_type=get_llm_api_type(role),
+        temperature=get_llm_sampling_params(role).get("temperature"),
     )
 
 
@@ -731,6 +737,50 @@ class ThinkingSettings:
             kwargs["extra_body"] = body
         return kwargs
 
+    def generation_kwargs(
+        self,
+        api_type: str,
+        temperature: float | None,
+        *,
+        policy: str | None = None,
+        overrides: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """生成一次模型请求的推理与采样参数。
+
+        :param api_type: 该角色使用的接口协议。
+        :param temperature: 角色的请求温度。传入 ``None`` 时保留请求体已有的采样设置。
+        :param policy: 本次调用使用的推理策略，留空时沿用角色配置。
+        :param overrides: 本次调用显式传入的参数。顶层或 ``extra_body`` 中的温度优先于角色温度。
+        :returns: 可传给模型客户端的关键字参数。若顶层和请求体均有温度，只保留顶层值。"""
+        kwargs = overrides or {}
+        effective = self.request_kwargs(api_type, policy=policy)
+        merged = {**effective, **kwargs}
+        # Per-call sampling wins over role settings, including legacy JSON bodies.
+        if temperature is not None and "temperature" not in (kwargs.get("extra_body") or {}):
+            merged.setdefault("temperature", temperature)
+        body = merged.get("extra_body") or {}
+        if "temperature" in merged and "temperature" in body:
+            merged["extra_body"] = {key: value for key, value in body.items() if key != "temperature"}
+
+        # litellm's ``openai/`` adapter validates request params against its own
+        # model map. This deployment points at an OpenAI-compatible gateway
+        # serving a model litellm does not know, so ``reasoning_effort`` is
+        # rejected outright ("openai does not support parameters:
+        # ['reasoning_effort']"). Allow it explicitly whenever we send one.
+        #
+        # Deliberately NOT ``litellm.drop_params = True``: that would silently
+        # swallow the parameter and the switch would appear to work while doing
+        # nothing.
+        explicit_params = [
+            key for key in ("reasoning_effort", "thinking") if key in merged
+        ]
+        if explicit_params:
+            allowed = list(merged.get("allowed_openai_params") or [])
+            for key in explicit_params:
+                if key not in allowed:
+                    allowed.append(key)
+            merged["allowed_openai_params"] = allowed
+        return merged
 
 @dataclass
 class LLMClient:
@@ -752,6 +802,7 @@ class LLMClient:
     model_type: str = "default"
     thinking: ThinkingSettings | None = None
     api_type: str = "openai"
+    temperature: float | None = None
 
     def __post_init__(self) -> None:
         self._router: Any = None
@@ -771,6 +822,7 @@ class LLMClient:
             "model_type": self.model_type,
             "thinking": self.thinking,
             "api_type": self.api_type,
+            "temperature": self.temperature,
         }
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -783,6 +835,7 @@ class LLMClient:
         # deserialized client can never crash on a missing attribute.
         self.thinking = state.get("thinking") or ThinkingSettings()
         self.api_type = state.get("api_type", "openai")
+        self.temperature = state.get("temperature")
         self._router = None
         self._sem = None
         self._token_stats = {}
@@ -834,31 +887,12 @@ class LLMClient:
         self, thinking: str, kwargs: dict[str, Any]
     ) -> dict[str, Any]:
         """先应用角色级或本次调用的策略,再叠加调用方传入的覆盖项。"""
-        settings = self.thinking or ThinkingSettings()
-        effective = settings.request_kwargs(
-            self.api_type, policy=None if thinking == "inherit" else thinking
+        return (self.thinking or ThinkingSettings()).generation_kwargs(
+            self.api_type,
+            self.temperature,
+            policy=None if thinking == "inherit" else thinking,
+            overrides=kwargs,
         )
-        merged = {**effective, **kwargs}
-
-        # litellm's ``openai/`` adapter validates request params against its own
-        # model map. This deployment points at an OpenAI-compatible gateway
-        # serving a model litellm does not know, so ``reasoning_effort`` is
-        # rejected outright ("openai does not support parameters:
-        # ['reasoning_effort']"). Allow it explicitly whenever we send one.
-        #
-        # Deliberately NOT ``litellm.drop_params = True``: that would silently
-        # swallow the parameter and the switch would appear to work while doing
-        # nothing.
-        explicit_params = [
-            key for key in ("reasoning_effort", "thinking") if key in merged
-        ]
-        if explicit_params:
-            allowed = list(merged.get("allowed_openai_params") or [])
-            for key in explicit_params:
-                if key not in allowed:
-                    allowed.append(key)
-            merged["allowed_openai_params"] = allowed
-        return merged
 
     def take_token_stats(self) -> dict[str, dict[str, int]]:
         """返回并清空本 client 的 token 统计(一份增量)。"""
@@ -1024,6 +1058,18 @@ class LLMClient:
                         f"via LLMClient({self.model_type}); request not "
                         f"retried. Error: {e!s}",
                         rate_limit_like=False,
+                    ) from e
+                # 网关明确拒绝请求体时，原样重发会挤占后续观测的额度。
+                # 只认结构化错误类型；代理返回的其它 400 沿用原处理。
+                if (
+                    isinstance(e, BadRequestError)
+                    and e.status_code == 400
+                    and e.type == "invalid_request_error"
+                    and not overloaded
+                ):
+                    raise LLMDispatchError(
+                        f"Invalid request for '{effective_model}' via "
+                        f"LLMClient({self.model_type}); request not retried. Error: {e!s}"
                     ) from e
                 if attempt >= max_retries:
                     raise LLMDispatchError(

@@ -218,6 +218,9 @@ _PARAMETER_DOCS = {
         "产物列表接口返回的文件名。",
         "questionnaire_step_0_20260101_120000.json",
     ),
+    "batch_name": ("该实验 batches 目录下的批次名称。", "framing"),
+    "seed": ("批次计划登记的随机种子。", 42),
+    "attempt": ("该种子的尝试目录名。", "attempt-1"),
     "dataset_id": ("数据集目录接口返回的 dataset_id。", "core.agent_profile"),
     "skill_id": ("技能列表返回的完整标识，包含命名空间。", "built-in@daily-guidance"),
     "step": ("需要读取或筛选的实际仿真步号。", 1),
@@ -297,7 +300,13 @@ def _describe_openapi(schema: dict[str, Any]) -> None:
     schema["security"] = security
     for path, operations in schema["paths"].items():
         for method, operation in operations.items():
-            details = _OPERATION_DOCS.get((method, path))
+            replication = "/replications/{batch_name}/{seed}/{attempt}"
+            details = _OPERATION_DOCS.get((method, path.replace(replication, "")))
+            if details and replication in path:
+                details = (
+                    "批次回放 · " + details[0],
+                    "读取指定种子与尝试的回放。" + details[1],
+                )
             if not details:
                 continue
             operation["summary"], operation["description"] = details

@@ -7,6 +7,7 @@ import pytest
 
 from agentsociety2.config.llm_dispatcher import LLMClient
 from agentsociety2.contrib.agent.commons_tragedy_agent import CommonsTragedyAgent
+from agentsociety2.contrib.env.prisoners_dilemma import PrisonersDilemmaEnv
 from agentsociety2.contrib.env.trust_game import TrustGameEnv
 from experiments._games import GAMES, game_configuration
 
@@ -50,6 +51,73 @@ async def test_trust_game_requires_both_explicit_decisions():
     await env.step(1, datetime.now())
     assert env.round_history[0]["trustor_investments"] == {"Alice_Trustor_G1": 5}
     assert env.round_history[0]["trustee_returns"] == {"Bob_Trustee_G1": 4}
+
+
+@pytest.mark.asyncio
+async def test_prisoners_dilemma_credits_the_same_players_after_restore(tmp_path):
+    now = datetime(2026, 1, 1)
+    env = PrisonersDilemmaEnv()
+    await env.init(now)
+    await env.submit_action("Zoe", "Yes")
+    await env.submit_action("Ada", "Yes")
+    with pytest.raises(ValueError, match="two players"):
+        await env.submit_action("Pat", "Yes")
+    await env.submit_action("Zoe", "No")
+    await env.step(1, now)
+    await env.to_workspace(tmp_path)
+
+    restored = PrisonersDilemmaEnv()
+    await restored.init(now)
+    assert await restored.restore(tmp_path)
+    await restored.submit_action("Zoe", "Yes")
+    await restored.step(1, now)
+    for row in restored.round_history:
+        assert (row["agent_a_name"], row["agent_b_name"]) == ("Ada", "Zoe")
+    assert [
+        (r["agent_a_action"], r["agent_b_action"], r["agent_a_payoff"], r["agent_b_payoff"])
+        for r in restored.round_history
+    ] == [("Yes", "No", env.payoff_cd, env.payoff_dc), ("No", "Yes", env.payoff_dc, env.payoff_cd)]
+
+
+@pytest.mark.asyncio
+async def test_only_agent_b_submits_on_first_round():
+    now = datetime(2026, 1, 1)
+    env = PrisonersDilemmaEnv()
+    await env.init(now)
+    await env.submit_action("Agent B", "Yes")
+    await env.step(1, now)
+    row = env.round_history[0]
+    assert (row["agent_a_name"], row["agent_b_name"]) == ("Agent A", "Agent B")
+    assert (row["agent_a_action"], row["agent_b_action"]) == ("No", "Yes")
+
+
+@pytest.mark.parametrize(
+    "name,expected,opponent",
+    [
+        ("Ada", [("No", "Yes"), ("Yes", "No")], "Zoe"),
+        ("Zoe", [("Yes", "No"), ("No", "Yes")], "Ada"),
+    ],
+)
+def test_agent_reads_each_round_by_recorded_name(name, expected, opponent):
+    from agentsociety2.contrib.agent.prisoners_dilemma_agent import (
+        PrisonersDilemmaAgent,
+    )
+
+    agent = PrisonersDilemmaAgent()
+    agent._name = name
+    # Older replays can alternate slots from one round to the next.
+    rows = [
+        {
+            "agent_a_name": a,
+            "agent_b_name": b,
+            "agent_a_action": "Yes",
+            "agent_b_action": "No",
+        }
+        for a, b in [("Zoe", "Ada"), ("Ada", "Zoe")]
+    ]
+    partner = agent._sync_history(rows)
+    assert agent.history == expected
+    assert partner == opponent
 
 
 def test_llm_client_repr_never_contains_api_key():

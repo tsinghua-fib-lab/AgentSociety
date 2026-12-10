@@ -686,3 +686,43 @@ test('MCP OAuth starts the selected official CLI, reuses running login and rejec
   await assert.rejects(openMcpAuthentication({ ...server, id: 'unsupported' }, 'claude'), /mcp_auth_cli_unsupported/);
   assert.equal(created.length, 2);
 });
+
+test('workspace temperatures survive save, validation, explicit zero and clearing', async (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-temperature-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const channel = { getMainOutputChannel: () => ({ appendLine() {} }) };
+  const { EnvManager } = load('envManager.ts', {
+    vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: dir } }] } },
+    './shared/outputChannels': channel,
+  });
+  const manager = new EnvManager();
+  const sent = [];
+  const { LLMValidator, LLMType } = load('services/llmValidator.ts', {
+    '../shared/outputChannels': channel,
+    '../shared/samplingTemperature': load('shared/samplingTemperature.ts'),
+    './httpClient': { requestJson: async (_url, request) => {
+      sent.push(request.body);
+      return { ok: true, status: 200, data: {} };
+    } },
+  });
+  const validator = new LLMValidator();
+  const config = { apiBase: 'https://fixture.example', apiKey: 'fixture', model: 'fixture' };
+  fs.writeFileSync(path.join(dir, '.env'), 'AGENTSOCIETY_LLM_TEMPERATURE="0.7" # shared\n');
+  assert.equal(manager.readEnv().llmTemperature, '0.7');
+  manager.writeEnv({ coderLlmTemperature: '0' });
+  const saved = manager.readEnv();
+  for (const apiType of ['openai', 'anthropic']) {
+    for (const [raw, expected] of [[saved.llmTemperature, 0.7], [saved.coderLlmTemperature, 0], ['', undefined]]) {
+      const result = await validator.validate({ ...config, apiType, temperature: raw });
+      assert.equal(result.success, true);
+      assert.equal(sent.at(-1).temperature, expected);
+    }
+  }
+  manager.writeEnv({ llmTemperature: '', coderLlmTemperature: '' });
+  assert.equal(manager.readEnv().coderLlmTemperature, '');
+  await validator.validate({ ...config, temperature: '0.7' }, LLMType.Embedding);
+  assert.equal(sent.at(-1).temperature, undefined);
+  const requests = sent.length;
+  assert.equal((await validator.validate({ ...config, temperature: '0x1' })).success, false);
+  assert.equal(sent.length, requests);
+});

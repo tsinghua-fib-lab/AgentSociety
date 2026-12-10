@@ -99,6 +99,24 @@ async def test_context_limit_error_fails_fast_without_retry():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_type,attempts", [("invalid_request_error", 1), ("proxy_error", 3)])
+async def test_bad_request_resends_only_without_explicit_rejection(error_type, attempts):
+    from litellm.exceptions import BadRequestError
+
+    error = BadRequestError(
+        message="Rejected by gateway", llm_provider="openai", model="test-model",
+        body={"type": error_type},
+    )
+    client, router = _client_with_router(error)
+    with pytest.raises(LLMDispatchError) as caught:
+        await client.call(messages=[], max_retries=2, base_delay=0)
+
+    assert router.calls == attempts
+    assert caught.value.__cause__ is error
+    assert client._sem.in_flight == 0
+
+
+@pytest.mark.asyncio
 async def test_generic_error_still_retries_then_raises():
     client, router = _client_with_router(RuntimeError("connection reset by peer"))
     with pytest.raises(LLMDispatchError):

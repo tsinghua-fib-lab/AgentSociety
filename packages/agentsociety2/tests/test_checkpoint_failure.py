@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agentsociety2.env.router_base import RouterBase
+from agentsociety2.society.society import AgentSociety
 
 
 @pytest.mark.asyncio
@@ -46,7 +47,7 @@ async def test_cli_records_failure_before_stats_and_recreates_artifacts(
         agents=[],
         codegen_router=SimpleNamespace(final_summary_enabled=False),
     )
-    monkeypatch.setattr(runner, "_load_config", lambda path: config)
+    monkeypatch.setattr(runner, "_load_config", lambda path, raw: config)
     steps = tmp_path / "steps.yaml"
     steps.write_text(
         'start_t: "2018-06-13T23:30:00"\nsteps:\n'
@@ -96,3 +97,24 @@ async def test_cli_records_failure_before_stats_and_recreates_artifacts(
     status = json.loads(runner.pid_file.read_text())
     assert status["status"] == "failed"
     assert "checkpoint unavailable" in status["error"]
+
+
+def test_checkpoint_cursor_persists_only_contiguous_steps(tmp_path):
+    society = AgentSociety(
+        agent_specs=[], agent_class_name="PersonAgent", env_router=AsyncMock(),
+        start_t=datetime(2026, 1, 1), run_dir=tmp_path,
+    )
+    checkpoint = tmp_path / "SOCIETY_STEP.json"
+    # Skip step 1, replay step 0, then close the gap and finish step 2.
+    for step, expected in [(0, 1), (2, 1), (0, 1), (1, 2), (2, 3)]:
+        society.mark_step_completed(step)
+        assert json.loads(checkpoint.read_bytes())["completed_step_count"] == expected
+
+
+def test_checkpoint_cursor_without_run_directory():
+    society = AgentSociety(
+        agent_specs=[], agent_class_name="PersonAgent", env_router=AsyncMock(),
+        start_t=datetime(2026, 1, 1), run_dir=None,
+    )
+    society.mark_step_completed(0)
+    assert society._completed_step_count == 0

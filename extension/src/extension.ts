@@ -21,6 +21,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { registerReplicationCommands } from './replicationCommands';
 import { ProjectStructureProvider } from './projectStructureProvider';
 import { SimSettingsEditorProvider } from './simSettingsEditorProvider';
 import { InitConfigEditorProvider } from './initConfigEditorProvider';
@@ -183,6 +184,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     showCollapseAll: true
   });
   projectStructureProvider.attachTreeView(treeView);
+  registerReplicationCommands(context);
 
   // Register provider disposal on deactivation
   context.subscriptions.push({
@@ -543,7 +545,8 @@ function activateExtension(context: vscode.ExtensionContext) {
         backend,
         workspaceFolder.uri.fsPath,
         hypothesisId,
-        experimentId
+        experimentId,
+        item?.repetition
       );
     }
   );
@@ -803,6 +806,11 @@ function activateExtension(context: vscode.ExtensionContext) {
   const openWalkthroughCommand = vscode.commands.registerCommand(
     'aiSocialScientist.openWalkthrough',
     async () => {
+      // In the web workbench the picker updates as extension walkthroughs register.
+      if (vscode.env.uiKind === vscode.UIKind.Web) {
+        await vscode.commands.executeCommand('welcome.showAllWalkthroughs');
+        return;
+      }
       await vscode.commands.executeCommand(
         'workbench.action.openWalkthrough',
         `${context.extension.id}#aiSocialScientist.gettingStarted`,

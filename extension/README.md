@@ -32,6 +32,22 @@ AI Social Scientist 将社会科学研究组织成七个可检查、可回退的
 
 回放视图按时间步展示 Agent 与环境状态，支持播放、调速、拖动时间轴及原始数据查看；可用字段由实验记录的数据集决定。
 
+同一配置需要重复运行时，右键实验并选择“创建重复实验”，填写批次名、起始种子和重复次数。可以先保存计划，再从批次的右键菜单运行。展开批次即可按种子查看结果。打开某个种子的回放，时间线、人物和数据表都来自所选尝试；运行失败时可打开该次日志。
+
+以下是同一实验的一次普通运行和一个重复批次。重试沿用原种子，另存一次尝试。批次按登记种子统计完成数。
+
+```text
+hypothesis_1/experiment_1/
+├── init/                            # 实验配置和步骤
+├── run/replay/                      # 普通运行的回放
+└── batches/pilot/
+    ├── plan.json                    # 配置摘要与登记种子，和冻结输入一同保存
+    └── runs/101/
+        ├── attempt-1/               # 首次尝试的日志及已写出的产物
+        ├── attempt-2/replay/        # 同一种子再次运行的回放
+        └── completed.json           # 指明本次计入完成的尝试
+```
+
 ### ④ 技能市场与工具生态
 
 统一的技能卡片管理 Agent 运行时技能与 Claude 技能；MCP 市场可从官方 Registry、GitHub 注册源浏览并安装工具服务。
@@ -151,6 +167,7 @@ npm run build            # 或 npm run dev（watch）
 | `AGENTSOCIETY_LLM_API_TYPE`                                                         | 接口协议 `openai`（Chat Completions）/ `anthropic`（可选）    |
 | `AGENTSOCIETY_LLM_THINKING`                                                         | 推理开关 `on` / `off`（可选；留空 = 不发送该参数，行为不变）   |
 | `AGENTSOCIETY_LLM_REASONING_EFFORT`                                                 | 推理力度（可选；留空 = 不发送该参数）                         |
+| `AGENTSOCIETY_LLM_TEMPERATURE` / `AGENTSOCIETY_CODER_LLM_TEMPERATURE` | 生成请求温度，留空使用服务端默认值，Coder 留空继承默认角色。配置页的“采样与推理设置”可修改并验证。 |
 | `AGENTSOCIETY_LLM_THINKING_FORMAT`                                                  | 推理控制字段名（可选；留空 = 不发送该参数）                   |
 | `AGENTSOCIETY_LLM_EXTRA_BODY`                                                       | 附加请求体 JSON（可选；留空 = 不发送该参数）                  |
 | `LITERATURE_SEARCH_API_KEY`                                                         | 文献 MCP（可选）                                              |

@@ -110,25 +110,28 @@ def _tool_call_payload(call_id: str, name: str, arguments: str) -> dict[str, Any
 
 
 def _raw_assistant_message(content: str, tool_calls: Any) -> dict[str, Any]:
-    """原样回显一条原生 assistant 轮次(id 与 ``arguments`` 不作改动)。
-
-    用于解析错误路径:循环会用错误文本应答**每一个**原始 id,因此 id 与
-    ``arguments`` 必须与 provider 发来的完全一致。
-    """
+    """保留被拒绝的调用及其 ID，让下一轮可以接收逐工具的错误反馈。"""
+    calls = []
+    for index, call in enumerate(tool_calls):
+        function = getattr(call, "function", None)
+        arguments = str(getattr(function, "arguments", "") or "{}")
+        # Some gateways require tool inputs in the conversation history to be
+        # JSON objects too. These rejected calls never reach a tool handler.
+        try:
+            value = json.loads(arguments)
+        except ValueError:
+            value = None
+        calls.append(
+            _tool_call_payload(
+                str(getattr(call, "id", "") or f"call_{index}"),
+                str(getattr(function, "name", "") or ""),
+                arguments if isinstance(value, dict) else "{}",
+            )
+        )
     return {
         "role": "assistant",
         "content": _short_text(content, limit=_ASSISTANT_ECHO_MAX_CHARS) or None,
-        "tool_calls": [
-            _tool_call_payload(
-                str(getattr(tool_call, "id", "") or f"call_{index}"),
-                str(getattr(getattr(tool_call, "function", None), "name", "") or ""),
-                str(
-                    getattr(getattr(tool_call, "function", None), "arguments", "")
-                    or "{}"
-                ),
-            )
-            for index, tool_call in enumerate(tool_calls)
-        ],
+        "tool_calls": calls,
     }
 
 
@@ -308,6 +311,9 @@ class AgentBase(ABC):
     - :meth:`ask`
     - :meth:`step`
     """
+
+    # Subclasses may narrow the tools offered during read-only questions.
+    _readonly_tool_allowlist: frozenset[str] | None = None
 
     def __init__(self) -> None:
         """初始化一个未绑定的 agent(无参)。
@@ -1462,9 +1468,7 @@ The constructor ``__init__`` is arg-less.
         backup_path = self._workspace.resolve(
             f"config_backup_{self._step_count:06d}_{int(_time.time())}.json"
         )
-        atomic_write_text(
-            backup_path, config_path.read_text(encoding="utf-8")
-        )
+        atomic_write_text(backup_path, config_path.read_text(encoding="utf-8"))
         merged = dict(self._config)
         merged.update(accepted)
         atomic_write_text(
@@ -2399,6 +2403,7 @@ The constructor ``__init__`` is arg-less.
                 disable_skills=not enable_skill_tools,
                 readonly=readonly,
                 overrides=self._react_tool_overrides(readonly=readonly),
+                readonly_allowlist=self._readonly_tool_allowlist,
             ),
             tool_choice="auto",
         )
@@ -2482,8 +2487,7 @@ The constructor ``__init__`` is arg-less.
         - **text**(无原生调用)——纯 assistant 文本消息;结果由循环以
           ``<recent_observations>`` user 块追加,与模型已见过的形态完全一致。
 
-        出错且带原生调用时,消息回显*原始*调用(id 与 ``arguments``
-        原样),使循环能用错误文本应答每个 id。
+        拒绝调用时保留每个调用 id 以反馈错误；无效参数仅在历史回显中改为空对象。
 
         :param response: 原始 LLM 响应对象。
         :param readonly: 循环是否处于 readonly(ask)模式。

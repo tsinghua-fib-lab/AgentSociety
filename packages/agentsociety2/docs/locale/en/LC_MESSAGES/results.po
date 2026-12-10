@@ -270,3 +270,15 @@ msgstr ""
 "data, hypothesis, or configuration stage, rerun, and update reports. Editing report "
 "prose does not repair upstream experiment data. See :doc:`research_workflow` for "
 "entry points."
+
+msgid "论文图表对应哪次运行"
+msgstr "Tracing a paper figure to its runs"
+
+msgid "在 CLI 运行目录打开 ``run_manifest.json``。按 ``config.snapshot`` 和 ``steps.snapshot`` 的相对路径可取回当时解析的输入原文，用各自的 SHA-256 核验。副本可能含画像或自定义参数，保存在本地的 ``input_snapshots/``。旧清单只提供源路径和摘要；批次可从登记目录找回冻结的输入。"
+msgstr "Open ``run_manifest.json`` in the CLI run directory. The relative paths in ``config.snapshot`` and ``steps.snapshot`` point to the exact inputs parsed for the run. Verify each against its SHA-256. These copies can contain profiles or custom parameters and are kept locally in ``input_snapshots/``. Older manifests contain only source paths and digests. For a batch, look for the frozen inputs in its registration directory."
+
+msgid "比较模型条件时，记录模型别名、角色协议、推理策略及请求温度。只有服务商能确认的上游模型修订或实际采样行为，需要在研究记录中另行注明来源。安装 wheel 时，清单用 SDK 的 Python 源文件、Markdown 和 YAML 资源的联合摘要标识代码，并记录实际安装的 LiteLLM、Ray 和 NumPy 版本。工作区的 Git 信息另存于 ``workspace_git``。"
+msgstr "When comparing model conditions, report the model alias, protocol, reasoning policy and requested temperature for each role. Record the source of any provider-confirmed upstream model revision or sampling behavior separately. For a wheel installation, the manifest identifies the SDK by a combined digest of its Python, Markdown and YAML files and records the installed LiteLLM, Ray and NumPy versions. Workspace Git information appears separately in ``workspace_git``."
+
+msgid "每张图表保留批次计划、纳入的种子及完成回执，注明独立运行数、失败或缺答数、指标分母和误差条算法。配对比较应按相同种子对齐。用 ``pid.json`` 的起止时间和 ``LLM_STATS.json`` 的调用与 token 总量报告运行成本；发生中断时须说明计时区间。另行归档外部数据版本、自定义代码和生成图表的分析脚本。"
+msgstr "For each figure or table, keep the batch plan, included seeds and completion receipts. Report the independent run count, failures or missing answers, metric denominator and error bar calculation. Match paired conditions by seed. Use the timestamps in ``pid.json`` and the call and token totals in ``LLM_STATS.json`` to report cost, specifying the time interval for interrupted runs. Archive external data versions, custom code and the analysis script used for the figure separately."

@@ -179,6 +179,7 @@ class PrisonersDilemmaEnv(EnvBase):
         :param action: The action ("Yes" or "No")
 
         :returns: Response containing submission status.
+        :raises ValueError: 同一轮已有其他两位参与者提交。
         """
         async with self._lock:
             # Normalize and validate action
@@ -186,6 +187,11 @@ class PrisonersDilemmaEnv(EnvBase):
             if action not in ["Yes", "No"]:
                 action = "No"
 
+            if (
+                agent_name not in self._pending_actions
+                and len(self._pending_actions) >= 2
+            ):
+                raise ValueError("A round accepts actions from at most two players")
             self._pending_actions[agent_name] = action
 
             return SubmitActionResponse(
@@ -247,49 +253,40 @@ class PrisonersDilemmaEnv(EnvBase):
 
             # Check if we have at least one agent's action to execute a round
             # (Other agents default to 'No' if they haven't submitted)
-            if len(self._pending_actions) >= 1:
-                # Execute the round
-                self.round_number += 1
-
-                # Get actions (assuming Agent A and Agent B)
-                agent_names = list(self._pending_actions.keys())
-
-                # Handle cases where one or both agents have submitted
-                if len(agent_names) >= 1:
-                    # Get first agent's action (or use default)
-                    agent_a_name = agent_names[0]
-                    agent_a_action = self._pending_actions[agent_a_name]
-
-                    # Get second agent's action or default to "No" (defect)
-                    if len(agent_names) >= 2:
-                        agent_b_name = agent_names[1]
-                        agent_b_action = self._pending_actions[agent_b_name]
+            if self._pending_actions:
+                names = sorted(self._pending_actions)
+                if len(names) == 1:
+                    name = names[0]
+                    # Reuse the established pair, including after a checkpoint restore.
+                    previous = last_round or {}
+                    pair = [previous.get("agent_a_name"), previous.get("agent_b_name")]
+                    if all(pair) and pair[0] != pair[1] and name in pair:
+                        names = pair
+                    elif name in {"Agent A", "Agent B"}:
+                        names = ["Agent A", "Agent B"]
+                    elif name in {"Agent-A", "Agent-B"}:
+                        names = ["Agent-A", "Agent-B"]
                     else:
-                        # Only one agent submitted, the other defaults to "No" (defect)
-                        agent_b_name = "Agent-B"  # Placeholder name
-                        agent_b_action = "No"
+                        names = [name, "Agent-B"]
 
-                    # Calculate payoffs
-                    payoff_a, payoff_b = self._calculate_payoff(
-                        agent_a_action, agent_b_action
-                    )
-
-                    # Build round summary
-                    round_summary = {
-                        "round": self.round_number,
-                        "agent_a_name": agent_a_name,
-                        "agent_a_action": agent_a_action,
-                        "agent_b_name": agent_b_name,
-                        "agent_b_action": agent_b_action,
-                        "agent_a_payoff": payoff_a,
-                        "agent_b_payoff": payoff_b,
-                    }
-
-                    self.round_history.append(round_summary)
-                    last_round = round_summary
-
-                    # Clear pending actions for next round
-                    self._pending_actions.clear()
+                agent_a_name, agent_b_name = names[:2]
+                agent_a_action = self._pending_actions.get(agent_a_name, "No")
+                agent_b_action = self._pending_actions.get(agent_b_name, "No")
+                payoff_a, payoff_b = self._calculate_payoff(
+                    agent_a_action, agent_b_action
+                )
+                self.round_number += 1
+                last_round = {
+                    "round": self.round_number,
+                    "agent_a_name": agent_a_name,
+                    "agent_a_action": agent_a_action,
+                    "agent_b_name": agent_b_name,
+                    "agent_b_action": agent_b_action,
+                    "agent_a_payoff": payoff_a,
+                    "agent_b_payoff": payoff_b,
+                }
+                self.round_history.append(last_round)
+                self._pending_actions.clear()
 
             round_number = self.round_number
             pending_actions = self._pending_actions.copy()

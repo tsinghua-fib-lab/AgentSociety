@@ -53,6 +53,9 @@
     "onCommand:aiSocialScientist.openTreeFileInEditor",
     "onCommand:agentsociety.viewPrefillParams",
     "onCommand:aiSocialScientist.openReplay",
+    "onCommand:aiSocialScientist.experimentRepeat",
+    "onCommand:aiSocialScientist.runReplicationBatch",
+    "onCommand:aiSocialScientist.viewReplicationPlan",
     "onCommand:aiSocialScientist.startBackend",
     "onCommand:aiSocialScientist.stopBackend",
     "onCommand:aiSocialScientist.restartBackend",
@@ -293,6 +296,23 @@
         "icon": "$(settings)"
       },
       {
+        "command": "aiSocialScientist.experimentRepeat",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.experimentRepeat.title%",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "aiSocialScientist.viewReplicationPlan",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.viewReplicationPlan.title%"
+      },
+      {
+        "command": "aiSocialScientist.runReplicationBatch",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.runReplicationBatch.title%",
+        "icon": "$(play)"
+      },
+      {
         "command": "aiSocialScientist.openReplay",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openReplay.title%",
@@ -457,6 +477,18 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "aiSocialScientist.experimentRepeat",
+          "when": "false"
+        },
+        {
+          "command": "aiSocialScientist.viewReplicationPlan",
+          "when": "false"
+        },
+        {
+          "command": "aiSocialScientist.runReplicationBatch",
+          "when": "false"
+        },
+        {
           "command": "aiSocialScientist.deleteLiterature",
           "when": "false"
         },
@@ -591,13 +623,28 @@
       ],
       "view/item/context": [
         {
+          "command": "aiSocialScientist.experimentRepeat",
+          "when": "isWorkspaceTrusted && view == projectStructureView && viewItem =~ /^experiment\\b/",
+          "group": "1_actions@3"
+        },
+        {
+          "command": "aiSocialScientist.viewReplicationPlan",
+          "when": "view == projectStructureView && viewItem =~ /^replicationBatch\\b/",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "aiSocialScientist.runReplicationBatch",
+          "when": "isWorkspaceTrusted && view == projectStructureView && viewItem =~ /^replicationBatch\\b/",
+          "group": "1_actions@1"
+        },
+        {
           "command": "aiSocialScientist.selectAiChat",
           "when": "view == projectStructureView && viewItem == aiChat",
           "group": "1_actions"
         },
         {
           "command": "aiSocialScientist.openReplay",
-          "when": "view == projectStructureView && viewItem =~ /^experiment\\b/",
+          "when": "view == projectStructureView && viewItem =~ /\\bhasReplay\\b/",
           "group": "1_actions"
         },
         {
@@ -909,14 +956,14 @@
     "ts-loader": "^9.6.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.1",
-    "webpack": "^5.112.2",
+    "webpack": "^5.113.0",
     "webpack-cli": "^7.2.3",
     "ajv": "^8.17.1"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
     "@ant-design/x": "^2.9.0",
-    "@ant-design/x-markdown": "^2.9.0",
+    "@ant-design/x-markdown": "^2.10.0",
     "@deck.gl/core": "^9.4.1",
     "@deck.gl/layers": "^9.4.0",
     "@deck.gl/react": "^9.4.0",
@@ -925,7 +972,7 @@
     "antd": "~6.7.0",
     "dayjs": "^1.11.23",
     "https-proxy-agent": "^9.1.0",
-    "i18next": "~27.0.1",
+    "i18next": "~27.2.2",
     "js-yaml": "^5.4.2",
     "mapbox-gl": "^3.30.0",
     "react": "^19.3.1",
@@ -937,7 +984,7 @@
     "write-file-atomic": "^8.0.0"
   },
   "overrides": {
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.7",
     "@azure/msal-node": "^7.1.0",
     "serialize-javascript": ">=7.0.3",
     "minimist": ">=1.0.0",
@@ -947,7 +994,9 @@
     },
     "brace-expansion": "5.0.12",
     "postcss": ">=8.5.18",
-    "dompurify": ">=3.4.16",
+    "dompurify": ">=3.5.1",
+    "cross-spawn": "~7.1.2",
+    "terser": ">=5.51.3",
     "fast-uri": ">=3.1.4",
     "linkify-it": "5.0.2",
     "shell-quote": ">=1.11.0",

@@ -177,6 +177,8 @@ Extension-only iteration: `make dev` / `make rebuild` (see `make help`). Fronten
 
 ## Code style
 
+For SDK code that parses model output, validates analysis artifacts, or writes workspace state, start with the existing helpers and examples in the [development guide](packages/agentsociety2/docs/development.rst).
+
 ```bash
 cd packages/agentsociety2
 uv run ruff check .

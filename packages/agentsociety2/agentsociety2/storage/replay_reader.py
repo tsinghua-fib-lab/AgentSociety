@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
+from glob import escape
 from pathlib import Path
 from typing import Any
 
@@ -225,7 +226,7 @@ class ReplayReader:
 
         conn = self._connection()
         quoted_table = _quote_identifier(table_name)
-        pattern = str(self.replay_dir / f"{table_name}.*.jsonl")
+        pattern = str(Path(escape(str(self.replay_dir))) / f"{table_name}.*.jsonl")
         # DuckDB 无法从空分片推断列，沿用目录中声明的空表结构。
         has_rows = any(
             path.stat().st_size

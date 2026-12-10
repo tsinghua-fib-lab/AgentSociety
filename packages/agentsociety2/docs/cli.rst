@@ -142,9 +142,9 @@ CLI 是运行 AgentSociety 2 实验的主要方式。它提供：
        --resume \
        --log-file hypothesis_1/experiment_1/run/output.log &
 
-恢复时以 checkpoint 中的 env 模块类型和 kwargs、时钟、步数为准，而不是重新读取 config 文件中的这些值，这可以避免配置漂移。``RunStep`` 会根据游标跳过已完成的部分；``Ask``、``Intervene`` 和
-``Questionnaire`` 会重新执行。如果 ``steps.yaml`` 的 hash 与 checkpoint 不一致，CLI 会输出
-WARNING。可以用下面的命令校验恢复点：
+恢复时，CLI 从检查点读取环境模块的类型和参数、仿真时钟以及进度。``completed_step_count`` 之前的顶层步骤全部跳过，包括已完成的提问、干预和问卷。若一个 ``RunStep`` 只执行了部分仿真步，CLI 从已保存的步数继续。如果 ``steps.yaml`` 的摘要与检查点不一致，CLI 会记录警告。
+
+恢复时更改温度、种子或输入文件会生成 ``run_manifest.resume.json``。可以继续查看这次运行的结果，但批次核验会将它排除。要比较两个温度，请分别登记批次，并使用相同的种子序列。核验接口见 :doc:`api/society`。用下面的命令查看恢复点。
 
 .. code-block:: bash
 

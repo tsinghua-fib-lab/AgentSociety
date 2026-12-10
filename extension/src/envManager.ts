@@ -28,6 +28,7 @@ export interface EnvConfig {
   llmApiBase?: string;
   llmModel?: string;
   llmApiType?: string;
+  llmTemperature?: string;
   llmThinkingFormat?: string;
 
   // LLM Reasoning (thinking) switch — 见 get_llm_thinking()（agentsociety2/config/config.py）
@@ -41,6 +42,7 @@ export interface EnvConfig {
   coderLlmApiBase?: string;
   coderLlmModel?: string;
   coderLlmApiType?: string;
+  coderLlmTemperature?: string;
   coderLlmThinkingFormat?: string;
   coderLlmThinking?: string;
   coderLlmReasoningEffort?: string;
@@ -89,6 +91,7 @@ const ENV_KEY_MAP: Record<keyof EnvConfig, string> = {
   llmApiBase: 'AGENTSOCIETY_LLM_API_BASE',
   llmModel: 'AGENTSOCIETY_LLM_MODEL',
   llmApiType: 'AGENTSOCIETY_LLM_API_TYPE',
+  llmTemperature: 'AGENTSOCIETY_LLM_TEMPERATURE',
   llmThinkingFormat: 'AGENTSOCIETY_LLM_THINKING_FORMAT',
   llmThinking: 'AGENTSOCIETY_LLM_THINKING',
   llmReasoningEffort: 'AGENTSOCIETY_LLM_REASONING_EFFORT',
@@ -97,6 +100,7 @@ const ENV_KEY_MAP: Record<keyof EnvConfig, string> = {
   coderLlmApiBase: 'AGENTSOCIETY_CODER_LLM_API_BASE',
   coderLlmModel: 'AGENTSOCIETY_CODER_LLM_MODEL',
   coderLlmApiType: 'AGENTSOCIETY_CODER_LLM_API_TYPE',
+  coderLlmTemperature: 'AGENTSOCIETY_CODER_LLM_TEMPERATURE',
   coderLlmThinkingFormat: 'AGENTSOCIETY_CODER_LLM_THINKING_FORMAT',
   coderLlmThinking: 'AGENTSOCIETY_CODER_LLM_THINKING',
   coderLlmReasoningEffort: 'AGENTSOCIETY_CODER_LLM_REASONING_EFFORT',
@@ -241,7 +245,9 @@ export class EnvManager {
             'backendPid',
             'embeddingDims',
           ];
-          if (numericKeys.includes(configKey as keyof EnvConfig) && value.trim() !== '') {
+          if (configKey === 'llmTemperature' || configKey === 'coderLlmTemperature') {
+            config[configKey] = parseEnv(line)[envVar] ?? '';
+          } else if (numericKeys.includes(configKey as keyof EnvConfig) && value.trim() !== '') {
             (config as any)[configKey] = parseInt(value, 10);
           } else {
             (config as any)[configKey] = WRITE_SKIP_ENV_KEYS.has(envVar) ? readJsonEnvValue(value) : value;
@@ -396,7 +402,9 @@ AGENTSOCIETY_CODER_LLM_MODEL=
 # 接口协议：openai / anthropic。
 AGENTSOCIETY_LLM_API_TYPE=openai
 AGENTSOCIETY_CODER_LLM_API_TYPE=
+AGENTSOCIETY_LLM_TEMPERATURE=
 AGENTSOCIETY_LLM_THINKING_FORMAT=
+AGENTSOCIETY_CODER_LLM_TEMPERATURE=
 AGENTSOCIETY_CODER_LLM_THINKING_FORMAT=
 # Optional explicit reasoning controls / 可选的显式推理控制。
 # Leave empty = send no extra parameters at all (unchanged behavior).

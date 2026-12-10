@@ -249,3 +249,35 @@ msgstr ""
 "builds, translations, real offline scripts and page interactions. Missing, fuzzy or unused active"
 " translations fail the checks. Examples requiring network access or models need separate "
 "validation and are excluded from ordinary documentation builds."
+
+#: ../../development.rst:20
+msgid "复用 SDK 的 JSON 工具"
+msgstr "Reusing SDK JSON helpers"
+
+#: ../../development.rst:22
+msgid "处理 Agent、环境路由或分析助手的模型输出时，直接调用 ``agentsociety2.agent.json_utils.loads_llm_json``。它先解析原文，遇到代码围栏、工具调用包装或尾逗号等格式问题时再尝试提取和修复。用 ``expect`` 指定顶层形状（``object``、``array``、``object_or_array`` 或 ``any``）；解析失败会抛出 ``ValueError``。"
+msgstr "For model output from agents, environment routers, or analysis assistants, call ``agentsociety2.agent.json_utils.loads_llm_json``. It parses the original text first and tries extraction and repair for inputs such as fenced code, tool-call wrappers, and trailing commas. Use ``expect`` to request a top-level shape (``object``, ``array``, ``object_or_array``, or ``any``). A parsing failure raises ``ValueError``."
+
+#: ../../development.rst:25
+msgid ">>> from agentsociety2.agent.json_utils import loads_llm_json\n>>> raw = '{\"tool\": \"observe\", \"args\": {\"turn\": 2},}'\n>>> loads_llm_json(raw, expect=\"object\")\n{'name': 'observe', 'arguments': {'turn': 2}}\n>>> loads_llm_json(raw, expect=\"object\", normalize_tools=False)\n{'tool': 'observe', 'args': {'turn': 2}}"
+msgstr ">>> from agentsociety2.agent.json_utils import loads_llm_json\n>>> raw = '{\"tool\": \"observe\", \"args\": {\"turn\": 2},}'\n>>> loads_llm_json(raw, expect=\"object\")\n{'name': 'observe', 'arguments': {'turn': 2}}\n>>> loads_llm_json(raw, expect=\"object\", normalize_tools=False)\n{'tool': 'observe', 'args': {'turn': 2}}"
+
+#: ../../development.rst:34
+msgid "工具调度可沿用默认的键名归一化。研究数据若也有名为 ``tool``、``args`` 的字段，请传 ``normalize_tools=False`` 保留原名。字段是否齐全、数值范围和单位由题目或数据模型校验。若调用方只需要原始 JSON 文本片段，``agentsociety2.config.extract_json`` 返回截取的字符串，找不到时返回 ``None``。"
+msgstr "Tool dispatch can use the default key normalization. If your research data has fields named ``tool`` and ``args``, pass ``normalize_tools=False`` to preserve their names. The question protocol or data model validates required fields, ranges, and units. To obtain just the original JSON text fragment, use ``agentsociety2.config.extract_json``; it returns the extracted string or ``None`` if no fragment is found."
+
+#: ../../development.rst:36
+msgid "**问卷计分。** 对格式错误需触发补问的题目，复用选择题 ``exact_retry_once`` 协议。问卷保留首答并检查重复键。先修复再计分会改变首答有效率。"
+msgstr "**Scoring questionnaires.** For questions that require a follow-up on a format error, use the ``exact_retry_once`` choice protocol. The questionnaire retains the first attempt and checks for duplicate keys. Repairing a response before scoring changes the first-pass validity rate."
+
+#: ../../development.rst:37
+msgid "**分析产物。** 已有 Pydantic 模型且输入允许修复时，``agentsociety2.skills.analysis.harness.json_io.load_model_from_file(path, Model)`` 会读取文件、解析并校验字段。读取已冻结的配置或回执时，用对应模型的 ``model_validate_json`` 或标准库 ``json.loads`` 读取原始内容。"
+msgstr "**Analysis artifacts.** If you have a Pydantic model and allow repaired input, ``agentsociety2.skills.analysis.harness.json_io.load_model_from_file(path, Model)`` reads the file, parses it, and validates its fields. For frozen configurations and receipts, read the original content with the corresponding model’s ``model_validate_json`` or the standard library’s ``json.loads``."
+
+#: ../../development.rst:38
+msgid "**写入工作区状态。** 保存检查点时，可将 ``model.model_dump_json(indent=2)`` 交给 ``agentsociety2.storage.workspace_state.atomic_write_text(path, text)``。它在目标目录写临时文件，再原子替换，读取者能读到完整版本。"
+msgstr "**Writing workspace state.** To save a checkpoint, pass ``model.model_dump_json(indent=2)`` to ``agentsociety2.storage.workspace_state.atomic_write_text(path, text)``. The helper writes a temporary file in the destination directory and atomically replaces the target so readers see a complete version."
+
+#: ../../development.rst:40
+msgid "解析器的输入样例在 ``tests/test_json_utils.py``。提交 ``32871227`` 记录了 1,281 题的历史评测，按输入类型列出了正确率和延迟；完整评测集单独维护。新增格式先用真实输入最小化出一个回归样例，再决定是否修改共享解析器。"
+msgstr "See ``tests/test_json_utils.py`` for parser inputs. Commit ``32871227`` records the historical evaluation on 1,281 cases, including correctness and latency by input type. The full benchmark is maintained separately. Reduce a new format to a regression example from real input before deciding whether to change the shared parser."

@@ -255,7 +255,7 @@ Environment variables (see `.env.example`):
 LLM routing via `agentsociety2.config`:
 - `get_llm_router(role)` - Get litellm Router for role (default/coder)
 - `get_llm_router_and_model(role)` - Get both Router and model name
-- `extract_json()` - Utility for JSON extraction from LLM responses
+- `extract_json()` returns a JSON text fragment. To parse model output into Python values, use `agentsociety2.agent.json_utils.loads_llm_json`. The [development guide](packages/agentsociety2/docs/development.rst) covers tool-call normalization, questionnaire scoring, and artifact I/O.
 
 **Configuration validation**: The framework validates required configuration at module load time and will raise a ValueError if `AGENTSOCIETY_LLM_API_KEY` or `AGENTSOCIETY_LLM_API_BASE` are not set.
 

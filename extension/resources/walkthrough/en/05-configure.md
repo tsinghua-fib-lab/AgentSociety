@@ -18,6 +18,8 @@ Use **All settings** for the full tabbed view.
 
 The simulation LLM reasoning dropdown writes `AGENTSOCIETY_LLM_THINKING` (`on` / `off`); leave it empty to omit that parameter (same behavior as older builds). The advanced section next to it also selects the API protocol (OpenAI Chat Completions / Anthropic Messages, `AGENTSOCIETY_LLM_API_TYPE`) and the reasoning control field (`AGENTSOCIETY_LLM_THINKING_FORMAT`); the exact parameter sent depends on the protocol. In full settings, the **Coder** tab can set `AGENTSOCIETY_CODER_LLM_THINKING` and these options independently.
 
+In **Simulation LLM**, expand **Sampling and reasoning settings** to set the request temperature. A value of `0` sends zero. Leave the **Coder** temperature blank to inherit the simulation setting. To use the provider default, clear both temperatures and remove any `temperature` in the active JSON request body.
+
 ### Required fields
 
 | Field | Meaning | Example |

@@ -77,6 +77,7 @@ _STALE_RUN_ENTRIES = (
     "env",
     "replay",
     "run_manifest.json",
+    "input_snapshots",
 )
 _FRESH_CLEANUP_ENTRIES = (
     "trace",
@@ -226,20 +227,15 @@ class ExperimentRunner:
 
         logger.info("Environment validation passed")
 
-    def _load_config(self, config_path: Path) -> InitConfig:
+    def _load_config(self, config_path: Path, raw: bytes | None = None) -> InitConfig:
         """加载并验证配置文件"""
-        if not config_path.exists():
-            raise FileNotFoundError(f"Config file not found: {config_path}")
-
-        with open(config_path, "r", encoding="utf-8") as f:
-            if config_path.suffix.lower() == ".json":
-                data = json.load(f)
-            elif config_path.suffix.lower() in [".yaml", ".yml"]:
-                data = yaml.safe_load(f)
-            else:
-                raise ValueError(
-                    f"Unsupported config file format: {config_path.suffix}"
-                )
+        text = (config_path.read_bytes() if raw is None else raw).decode("utf-8")
+        if config_path.suffix.lower() == ".json":
+            data = json.loads(text)
+        elif config_path.suffix.lower() in {".yaml", ".yml"}:
+            data = yaml.safe_load(text)
+        else:
+            raise ValueError(f"Unsupported config file format: {config_path.suffix}")
 
         # 使用pydantic验证配置
         try:
@@ -247,13 +243,10 @@ class ExperimentRunner:
         except Exception as e:
             raise ValueError(f"Invalid config file format: {e}") from e
 
-    def _load_steps(self, steps_path: Path) -> StepsConfig:
-        """加载并验证 steps.yaml"""
-        if not steps_path.exists():
-            raise FileNotFoundError(f"Steps file not found: {steps_path}")
-
-        with open(steps_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+    def _load_steps(self, steps_path: Path, raw: bytes | None = None) -> StepsConfig:
+        """加载并验证步骤文件"""
+        text = (steps_path.read_bytes() if raw is None else raw).decode("utf-8")
+        data = yaml.safe_load(text)
 
         # 使用pydantic验证配置
         try:
@@ -436,7 +429,8 @@ class ExperimentRunner:
 
             # 加载配置
             logger.info(f"Loading config from {config_path}")
-            config = self._load_config(config_path)
+            config_bytes = config_path.read_bytes()
+            config = self._load_config(config_path, config_bytes)
 
             # 提取配置信息（现在config是InitConfig模型）
             env_modules_config = config.env_modules
@@ -456,13 +450,14 @@ class ExperimentRunner:
 
             # 加载步骤配置
             logger.info(f"Loading steps from {steps_path}")
-            steps_config = self._load_steps(steps_path)
+            steps_bytes = steps_path.read_bytes()
+            steps_config = self._load_steps(steps_path, steps_bytes)
 
             start_t = datetime.fromisoformat(steps_config.start_t)
             steps = steps_config.steps
 
             # steps.yaml 的 hash：写入 SOCIETY.json，resume 时比对以检测漂移。
-            steps_hash = hashlib.sha256(steps_path.read_bytes()).hexdigest()
+            steps_hash = hashlib.sha256(steps_bytes).hexdigest()
 
             # ── Resume：从 run_dir/SOCIETY.json + SOCIETY_STEP.json 续跑。 ──────
             # resume 时以持久化的 env_module_types/env_kwargs/时钟/步数为准
@@ -551,6 +546,8 @@ class ExperimentRunner:
                     batch_size=batch_size,
                     replay_disabled=replay_disable,
                     experiment_id=experiment_id,
+                    input_bytes=(config_bytes, steps_bytes),
+                    run_dir=self.run_dir,
                 )
                 manifest_path = write_run_manifest(
                     self.run_dir, manifest, resume=resume

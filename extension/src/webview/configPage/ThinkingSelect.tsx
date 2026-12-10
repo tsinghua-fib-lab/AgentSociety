@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { Collapse, Form, Select } from 'antd';
+import { Collapse, Form, Input, Select } from 'antd';
+import { parseSamplingTemperature } from '../../shared/samplingTemperature';
 import type { TFunction } from 'i18next';
 
 /**
@@ -59,6 +60,16 @@ export function LlmApiTypeField({ t, scope = 'default' }: Pick<Props, 't' | 'sco
   return <Collapse size="small" style={{ marginBottom: 16 }} items={[{
     key: 'thinking-options', label: t('configPage.thinking.advanced'), forceRender: true,
     children: <>
+      <Form.Item name={scope === 'coder' ? 'coderLlmTemperature' : 'llmTemperature'}
+        label={t('configPage.thinking.temperature')}
+        tooltip={t('configPage.thinking.temperatureHint')}
+        rules={[{ validator: async (_, raw?: string) => {
+          try { parseSamplingTemperature(raw); }
+          catch { throw new Error(t('configPage.thinking.temperatureRange')); }
+        } }]}>
+        <Input inputMode="decimal" autoComplete="off"
+          placeholder={t(scope === 'coder' ? 'configPage.thinking.inheritCoder' : 'configPage.thinking.inheritDefault')} />
+      </Form.Item>
       <Form.Item name={scope === 'coder' ? 'coderLlmApiType' : 'llmApiType'} label={t('configPage.thinking.apiType')} tooltip={t('configPage.thinking.apiTypeHint')}>
         <Select aria-label={t(scope === 'coder' ? 'configPage.thinking.coderApiType' : 'configPage.thinking.apiType')} options={[
           ...(scope === 'coder' ? [{ value: '', label: t('configPage.thinking.inheritCoder') }] : []),
