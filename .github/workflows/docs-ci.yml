@@ -85,7 +85,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends graphviz
-          uv sync --frozen --package agentsociety2 --no-default-groups --extra docs
+          bash scripts/ci/github_uv_sync.sh docs
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -117,7 +117,7 @@ jobs:
           version: "0.13.6"
           enable-cache: true
           cache-suffix: docs-3.12
-      - run: uv sync --frozen --package agentsociety2 --no-default-groups --extra docs
+      - run: bash scripts/ci/github_uv_sync.sh docs
 
       - name: Report API documentation coverage
         run: .venv/bin/sphinx-build -b coverage packages/agentsociety2/docs docs-reports/coverage

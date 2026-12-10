@@ -72,8 +72,7 @@ jobs:
           cache-suffix: sdk-3.12
 
       - name: Install dependencies
-        working-directory: packages/agentsociety2
-        run: uv sync --frozen --package agentsociety2 --no-default-groups --extra dev
+        run: bash scripts/ci/github_uv_sync.sh dev
 
       - name: Check CI configuration parity
         run: make ci-config
@@ -107,8 +106,7 @@ jobs:
           cache-suffix: sdk-${{ matrix.python-version }}
 
       - name: Install dependencies
-        working-directory: packages/agentsociety2
-        run: uv sync --frozen --package agentsociety2 --no-default-groups --extra dev
+        run: bash scripts/ci/github_uv_sync.sh dev
 
       - name: Run tests
         working-directory: packages/agentsociety2
