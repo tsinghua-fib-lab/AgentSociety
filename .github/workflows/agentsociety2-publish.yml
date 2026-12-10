@@ -42,7 +42,7 @@ jobs:
 
       - name: Lint and test Python package
         run: |
-          uv sync --frozen --package agentsociety2 --no-default-groups --extra dev
+          bash scripts/ci/github_uv_sync.sh dev
           make ci-config ci-python-lint ci-python-test
         env:
           AGENTSOCIETY_LLM_API_KEY: test-key
@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends graphviz
-          uv sync --frozen --package agentsociety2 --no-default-groups --extra docs
+          bash scripts/ci/github_uv_sync.sh docs
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
