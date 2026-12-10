@@ -1,6 +1,12 @@
 """查询实验回放数据。
 
-为回放界面提供实验元信息、数据集目录与记录查询。底层读取接口见 :class:`agentsociety2.storage.ReplayReader`，数据布局见 :doc:`/storage`。"""
+普通运行使用 ``/api/v1/replay/{hypothesis_id}/{experiment_id}``。读取重复运行时，在此前缀后添加 ``/replications/{batch_name}/{seed}/{attempt}``，例如
+``/api/v1/replay/1/2/replications/framing/42/attempt-2/timeline``。两组接口均通过
+``workspace_path`` 指定工作区，支持相同的概览、时间线、数据集和面板查询。
+
+批次目录位于对应实验的 ``batches/<batch_name>/``，种子须已登记。接口读取指定尝试的 ``replay/``；缺失时返回 HTTP 404。底层查询见
+:class:`agentsociety2.storage.ReplayReader`，数据布局见 :doc:`/storage`。
+"""
 
 from __future__ import annotations
 
@@ -9,12 +15,17 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
 
-from ...backend.path_security import resolve_experiment_replay_dir
+from ...backend.path_security import (
+    resolve_experiment_replay_dir,
+    resolve_replication_replay_dir,
+    resolve_under_root,
+)
 from ...backend.services.replay_catalog import (
     dataset_timeline_summary,
     distinct_dataset_values,
@@ -29,6 +40,7 @@ from ...storage.replay_metadata import AGENT_PROFILE_DATASET_CAPABILITY
 from ...storage.replay_reader import ReplayReader
 
 router = APIRouter(prefix="/replay", tags=["replay"])
+_endpoints = APIRouter()
 
 
 class ExperimentInfo(BaseModel):
@@ -166,8 +178,30 @@ class ReplayStepBundle(BaseModel):
 
 
 def get_replay_dir(workspace_path: str, hypothesis_id: str, experiment_id: str) -> Path:
-    """解析工作区中指定实验的回放目录。"""
+    """解析工作区中指定实验的普通运行回放目录。"""
     return resolve_experiment_replay_dir(workspace_path, hypothesis_id, experiment_id)
+
+
+def _select_experiment_replay(
+    request: Request, workspace_path: str, hypothesis_id: str, experiment_id: str
+) -> None:
+    request.state.replay_dir = get_replay_dir(
+        workspace_path, hypothesis_id, experiment_id
+    )
+
+
+def _select_replication_replay(
+    request: Request,
+    workspace_path: str,
+    hypothesis_id: str,
+    experiment_id: str,
+    batch_name: str,
+    seed: Annotated[int, PathParam(ge=0, lt=2**32)],
+    attempt: str,
+) -> None:
+    request.state.replay_dir = resolve_replication_replay_dir(
+        workspace_path, hypothesis_id, experiment_id, batch_name, seed, attempt
+    )
 
 
 @asynccontextmanager
@@ -429,16 +463,14 @@ async def _get_experiment_summary(
     return total_steps, start_time, end_time, agent_count
 
 
-@router.get("/{hypothesis_id}/{experiment_id}/info", response_model=ExperimentInfo)
+@_endpoints.get("/info", response_model=ExperimentInfo)
 async def get_experiment_info(
-    hypothesis_id: str,
-    experiment_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
+    request: Request, hypothesis_id: str, experiment_id: str
 ) -> ExperimentInfo:
     """汇总回放的步数、时间范围、智能体数量与运行状态。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
     run_dir = replay_dir.parent
-    pid_path = run_dir / "pid.json"
+    pid_path = resolve_under_root(run_dir, "pid.json")
 
     run_status: str | None = None
     pid_step_count: int | None = None
@@ -458,14 +490,14 @@ async def get_experiment_info(
         total_steps, start_time, end_time, agent_count = await _get_experiment_summary(
             reader, datasets
         )
-        nonempty_snapshot_tables = 0
-        for dataset in datasets:
-            table = dataset.get("table_name")
-            if not table:
-                continue
-            shard_glob = list(replay_dir.glob(f"{table}.*.jsonl"))
-            if any(path.stat().st_size > 0 for path in shard_glob):
-                nonempty_snapshot_tables += 1
+        nonempty_tables = {
+            shard.name.split(".", 1)[0]
+            for shard in replay_dir.glob("*.*.jsonl")
+            if shard.stat().st_size > 0
+        }
+        nonempty_snapshot_tables = sum(
+            dataset.get("table_name") in nonempty_tables for dataset in datasets
+        )
         return ExperimentInfo(
             hypothesis_id=hypothesis_id,
             experiment_id=experiment_id,
@@ -481,16 +513,12 @@ async def get_experiment_info(
         )
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/datasets", response_model=ReplayDatasetList
-)
+@_endpoints.get("/datasets", response_model=ReplayDatasetList)
 async def get_replay_datasets(
-    hypothesis_id: str,
-    experiment_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
+    request: Request,
 ) -> ReplayDatasetList:
     """列出已注册的回放数据集及其列定义。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         datasets = await load_dataset_catalog(reader)
@@ -499,33 +527,29 @@ async def get_replay_datasets(
         )
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/datasets/{dataset_id}",
+@_endpoints.get(
+    "/datasets/{dataset_id}",
     response_model=ReplayDatasetInfo,
 )
 async def get_replay_dataset(
-    hypothesis_id: str,
-    experiment_id: str,
+    request: Request,
     dataset_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
 ) -> ReplayDatasetInfo:
     """读取指定数据集的定义。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         dataset = await get_dataset_by_id(reader, dataset_id)
         return _dataset_to_response(dataset)
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/datasets/{dataset_id}/rows",
+@_endpoints.get(
+    "/datasets/{dataset_id}/rows",
     response_model=ReplayDatasetRows,
 )
 async def get_replay_dataset_rows(
-    hypothesis_id: str,
-    experiment_id: str,
+    request: Request,
     dataset_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     order_by: str | None = Query(None),
@@ -542,7 +566,7 @@ async def get_replay_dataset_rows(
     ),
 ) -> ReplayDatasetRows:
     """按筛选、排序和分页条件查询指定数据集。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         dataset = await get_dataset_by_id(reader, dataset_id)
@@ -569,17 +593,15 @@ async def get_replay_dataset_rows(
         )
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/panel-schema",
+@_endpoints.get(
+    "/panel-schema",
     response_model=ReplayPanelSchema,
 )
 async def get_replay_panel_schema(
-    hypothesis_id: str,
-    experiment_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
+    request: Request,
 ) -> ReplayPanelSchema:
     """选择可用于地图、智能体面板与环境面板的数据集。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         datasets = await load_dataset_catalog(reader)
@@ -613,18 +635,16 @@ async def get_replay_panel_schema(
         )
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/steps/{step}/bundle",
+@_endpoints.get(
+    "/steps/{step}/bundle",
     response_model=ReplayStepBundle,
 )
 async def get_replay_step_bundle(
-    hypothesis_id: str,
-    experiment_id: str,
+    request: Request,
     step: int,
-    workspace_path: str = Query(..., description="Workspace root path"),
 ) -> ReplayStepBundle:
     """读取指定仿真步的智能体位置与各面板的快照。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         datasets = await load_dataset_catalog(reader)
@@ -681,16 +701,12 @@ async def get_replay_step_bundle(
         )
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/timeline", response_model=list[TimelinePoint]
-)
+@_endpoints.get("/timeline", response_model=list[TimelinePoint])
 async def get_timeline(
-    hypothesis_id: str,
-    experiment_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
+    request: Request,
 ) -> list[TimelinePoint]:
     """按步号返回仿真时间线。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         datasets = await load_dataset_catalog(reader)
@@ -722,19 +738,30 @@ async def get_timeline(
         return timeline
 
 
-@router.get(
-    "/{hypothesis_id}/{experiment_id}/agents/profiles",
+@_endpoints.get(
+    "/agents/profiles",
     response_model=list[AgentProfile],
 )
 async def get_agent_profiles(
-    hypothesis_id: str,
-    experiment_id: str,
-    workspace_path: str = Query(..., description="Workspace root path"),
+    request: Request,
 ) -> list[AgentProfile]:
     """读取智能体画像；缺少画像时从状态记录恢复标识。"""
-    replay_dir = get_replay_dir(workspace_path, hypothesis_id, experiment_id)
+    replay_dir: Path = request.state.replay_dir
 
     async with get_replay_reader(replay_dir) as reader:
         datasets = await load_dataset_catalog(reader)
         profiles = await _load_agent_profiles(reader, datasets)
         return sorted(profiles.values(), key=lambda profile: profile.id)
+
+
+_experiment_prefix = "/{hypothesis_id}/{experiment_id}"
+router.include_router(
+    _endpoints,
+    prefix=_experiment_prefix,
+    dependencies=[Depends(_select_experiment_replay)],
+)
+router.include_router(
+    _endpoints,
+    prefix=_experiment_prefix + "/replications/{batch_name}/{seed}/{attempt}",
+    dependencies=[Depends(_select_replication_replay)],
+)

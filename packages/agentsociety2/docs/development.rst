@@ -14,6 +14,31 @@
 
    uv sync --locked --package agentsociety2 --no-default-groups --extra dev --extra docs
 
+.. _sdk-json-tools:
+
+复用 SDK 的 JSON 工具
+---------------------
+
+处理 Agent、环境路由或分析助手的模型输出时，直接调用
+``agentsociety2.agent.json_utils.loads_llm_json``。它先解析原文，遇到代码围栏、工具调用包装或尾逗号等格式问题时再尝试提取和修复。用 ``expect`` 指定顶层形状（``object``、``array``、``object_or_array`` 或 ``any``）；解析失败会抛出 ``ValueError``。
+
+.. doctest::
+
+   >>> from agentsociety2.agent.json_utils import loads_llm_json
+   >>> raw = '{"tool": "observe", "args": {"turn": 2},}'
+   >>> loads_llm_json(raw, expect="object")
+   {'name': 'observe', 'arguments': {'turn': 2}}
+   >>> loads_llm_json(raw, expect="object", normalize_tools=False)
+   {'tool': 'observe', 'args': {'turn': 2}}
+
+工具调度可沿用默认的键名归一化。研究数据若也有名为 ``tool``、``args`` 的字段，请传 ``normalize_tools=False`` 保留原名。字段是否齐全、数值范围和单位由题目或数据模型校验。若调用方只需要原始 JSON 文本片段，``agentsociety2.config.extract_json`` 返回截取的字符串，找不到时返回 ``None``。
+
+* **问卷计分。** 对格式错误需触发补问的题目，复用选择题 ``exact_retry_once`` 协议。问卷保留首答并检查重复键。先修复再计分会改变首答有效率。
+* **分析产物。** 已有 Pydantic 模型且输入允许修复时，``agentsociety2.skills.analysis.harness.json_io.load_model_from_file(path, Model)`` 会读取文件、解析并校验字段。读取已冻结的配置或回执时，用对应模型的 ``model_validate_json`` 或标准库 ``json.loads`` 读取原始内容。
+* **写入工作区状态。** 保存检查点时，可将 ``model.model_dump_json(indent=2)`` 交给 ``agentsociety2.storage.workspace_state.atomic_write_text(path, text)``。它在目标目录写临时文件，再原子替换，读取者能读到完整版本。
+
+解析器的输入样例在 ``tests/test_json_utils.py``。提交 ``32871227`` 记录了 1,281 题的历史评测，按输入类型列出了正确率和延迟；完整评测集单独维护。新增格式先用真实输入最小化出一个回归样例，再决定是否修改共享解析器。
+
 运行测试与检查
 ------------------
 

@@ -27,6 +27,19 @@ import type {
   WebviewMessage,
 } from './webview/replay/types';
 
+/** A single attempt within an experiment's registered batch. */
+export interface ReplayRepetition {
+  batch: string;
+  seed: number;
+  attempt: number;
+}
+
+function replayTitle(experiment: string, repetition?: ReplayRepetition): string {
+  return repetition
+    ? localize('replay.repetitionTitle', experiment, repetition.batch, String(repetition.seed), String(repetition.attempt))
+    : localize('replay.panelTitle', experiment);
+}
+
 export class ReplayWebviewProvider {
   private readonly panel: vscode.WebviewPanel;
   private readonly extensionUri: vscode.Uri;
@@ -45,11 +58,12 @@ export class ReplayWebviewProvider {
     backend: BackendService,
     workspacePath: string,
     hypothesisId: string,
-    experimentId: string
+    experimentId: string,
+    repetition?: ReplayRepetition
   ): ReplayWebviewProvider {
     const panel = vscode.window.createWebviewPanel(
       'aiSocialScientistReplay',
-      localize('replay.panelTitle', experimentId),
+      replayTitle(experimentId, repetition),
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -64,7 +78,8 @@ export class ReplayWebviewProvider {
       backend,
       workspacePath,
       hypothesisId,
-      experimentId
+      experimentId,
+      repetition
     );
   }
 
@@ -74,7 +89,8 @@ export class ReplayWebviewProvider {
     private readonly backend: BackendService,
     workspacePath: string,
     hypothesisId: string,
-    experimentId: string
+    experimentId: string,
+    private readonly repetition?: ReplayRepetition
   ) {
     this.panel = panel;
     this.extensionUri = context.extensionUri;
@@ -83,7 +99,7 @@ export class ReplayWebviewProvider {
     this.experimentId = experimentId;
 
     // Set webview content
-    syncWebviewLanguage(this.panel, () => localize('replay.panelTitle', this.experimentId));
+    syncWebviewLanguage(this.panel, () => replayTitle(this.experimentId, this.repetition));
     this.panel.webview.html = this.getHtmlForWebview();
 
     // Register event listeners
@@ -175,7 +191,11 @@ export class ReplayWebviewProvider {
     });
     const hypothesis = encodeURIComponent(this.hypothesisId);
     const experiment = encodeURIComponent(this.experimentId);
-    return `/api/v1/replay/${hypothesis}/${experiment}${pathname}?${params}`;
+    const selection = this.repetition;
+    const prefix = selection
+      ? `/replications/${encodeURIComponent(selection.batch)}/${selection.seed}/attempt-${selection.attempt}`
+      : '';
+    return `/api/v1/replay/${hypothesis}/${experiment}${prefix}${pathname}?${params}`;
   }
 
   private startLatestRequest(group: string): { signal: AbortSignal; version: number } {

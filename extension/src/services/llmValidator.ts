@@ -11,6 +11,7 @@
  * - 调用 @packages/agentsociety2/agentsociety2/config.py 中的LLM配置进行验证
  */
 
+import { parseSamplingTemperature } from '../shared/samplingTemperature';
 import * as vscode from 'vscode';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -32,6 +33,7 @@ export interface LLMConfig {
   apiType?: 'openai' | 'anthropic';
   thinking?: string;
   thinkingFormat?: string;
+  temperature?: string;
   reasoningEffort?: string;
   extraBody?: string;
 }
@@ -138,6 +140,13 @@ export class LLMValidator {
           if (object(body.thinking) && body.thinking.type === 'adaptive') { delete body.thinking.budget_tokens; }
         } else if (!native) { body.reasoning_effort = enabled ? config.reasoningEffort || 'medium' : 'none'; }
         Object.assign(requestBody, body);
+      }
+      if (type === LLMType.Chat && config.temperature?.trim()) {
+        try {
+          Object.assign(requestBody, { temperature: parseSamplingTemperature(config.temperature) });
+        } catch (error) {
+          return { success: false, error: String(error) };
+        }
       }
       const response = await requestJson<Record<string, any>>(fullUrl, {
         method: 'POST',

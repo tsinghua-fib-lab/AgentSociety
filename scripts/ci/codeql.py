@@ -1,4 +1,4 @@
-"""Run the pinned CodeQL bundle and shared queries in GitLab or locally."""
+"""在本地或 GitLab CI 中使用仓库固定版本的 CodeQL 和查询配置。"""
 
 from __future__ import annotations
 
@@ -38,13 +38,22 @@ NETWORK_ERRORS = (
 
 
 def sha256(path: Path) -> str:
+    """计算文件内容的 SHA-256 摘要。
+
+    :param path: 待校验的压缩包路径。
+    :returns: 小写十六进制摘要。
+    """
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @contextmanager
 def download_deadline(seconds: float):
-    """Bound the entire Linux download, including slow but active responses."""
+    """限制 Linux 主线程内整段下载操作的总耗时。
+
+    :param seconds: 从进入上下文起计的秒数，包含重试和等待。
+    :raises RuntimeError: 到达总时限。
+    """
 
     def expired(signum, frame):
         raise RuntimeError(
@@ -71,7 +80,18 @@ def download_bundle(
     attempts: int = 2,
     total_timeout: float = 300,
 ) -> Path:
-    """Verify cached archives or download within one shared wall-clock budget."""
+    """校验并复用缓存的归档，未命中时下载。
+
+    :param cache: 缓存根目录，完整包和续传文件均放在 downloads 子目录。
+    :param bundle: 包含下载地址、备用地址及预期 SHA-256 的版本清单。
+    :param url: 指定单个下载源；省略时使用清单中的两个地址。
+    :param timeout: 单次网络操作的超时秒数。
+    :param attempts: 每个下载源最多尝试的次数。
+    :param total_timeout: 包含缓存校验、重试和等待在内的总时限（秒）。
+    :returns: 通过摘要校验的本地压缩包路径。
+    :raises ValueError: 下载地址使用了 HTTP 和 HTTPS 以外的协议。
+    :raises RuntimeError: 摘要不符、重试耗尽或到达总时限。
+    """
     with download_deadline(total_timeout):
         return _download_bundle(
             cache, bundle, url=url, timeout=timeout, attempts=attempts
@@ -86,7 +106,7 @@ def _download_bundle(
     timeout: float = 30,
     attempts: int = 2,
 ) -> Path:
-    """Resume interrupted transfers; accept only the pinned SHA256 archive."""
+    """从已有断点继续下载，校验通过后将临时文件移至完成路径。"""
     downloads = cache / "downloads"
     downloads.mkdir(parents=True, exist_ok=True)
     archive = downloads / (bundle["sha256"] + ".tar.gz")
@@ -184,7 +204,14 @@ def _download_bundle(
 
 
 def install_bundle(cache: Path, bundle: dict[str, str], **download_options) -> Path:
-    """Install a verified archive once and reuse it for every selected language."""
+    """安装经过校验的工具包，各语言的扫描共用该安装目录。
+
+    :param cache: 保存归档和分版本安装目录的缓存根目录。
+    :param bundle: 指定版本、SHA-256 及下载地址的清单。
+    :param download_options: 传给 download_bundle 的下载源、超时和重试选项。
+    :returns: 对应版本的 CodeQL 可执行文件路径。
+    :raises RuntimeError: 需要安装时平台不受支持、下载失败或归档缺少可执行文件。
+    """
     target = cache / bundle["version"]
     executable = target / "codeql/codeql"
     marker = target / "verified.sha256"
@@ -216,6 +243,13 @@ def install_bundle(cache: Path, bundle: dict[str, str], **download_options) -> P
 
 
 def analyze(executable: Path, language: str, args: argparse.Namespace) -> None:
+    """为指定语言建立数据库，执行仓库配置的查询并写出 SARIF 报告。
+
+    :param executable: 已核对版本的 CodeQL 可执行文件。
+    :param language: 仓库配置的扫描语言标识。
+    :param args: 包含数据库目录、报告目录、线程数及内存预算的命令行参数。
+    :raises subprocess.CalledProcessError: 数据库创建或查询执行失败。
+    """
     database = args.databases.resolve() / language
     subprocess.run(
         [
@@ -250,6 +284,10 @@ def analyze(executable: Path, language: str, args: argparse.Namespace) -> None:
 
 
 def main() -> int:
+    """根据命令行参数导出工具包地址或运行扫描。
+
+    :returns: 成功返回 0，工具准备或扫描失败返回 1。
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--language", choices=(*LANGUAGES, "all"))
     parser.add_argument("--github-output", type=Path)

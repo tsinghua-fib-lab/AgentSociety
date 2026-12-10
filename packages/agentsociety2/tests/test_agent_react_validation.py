@@ -346,3 +346,17 @@ def test_validate_finish_memories_strict_still_raises_on_bad_input():
 
     with pytest.raises(ValueError):
         rt._validate_finish_memories([{"type": "not-a-real-type", "text": "x"}])
+
+
+def test_non_object_tool_input_is_rejected_but_correction_can_be_sent():
+    response = _native_response(
+        ("c1", "read", '{"path":"a.txt"}'), ("c2", "execute_skill_script", "null")
+    )
+    turn = _agent()._parse_react_turn(response)
+    assert turn.error and not turn.decisions
+    calls = turn.assistant_message["tool_calls"]
+    assert [(c["id"], c["function"]["arguments"]) for c in calls] == [
+        ("c1", '{"path":"a.txt"}'),
+        ("c2", "{}"),
+    ]
+    assert response.choices[0].message.tool_calls[1].function.arguments == "null"

@@ -609,3 +609,144 @@ msgstr ""
 "If you use another LiteLLM-supported OpenAI-compatible gateway, keep the "
 "same variable names and set ``AGENTSOCIETY_LLM_API_BASE`` and the model name"
 " to values provided by that gateway."
+
+msgid "在插件的「仿真 LLM → 采样与推理设置」里填写温度，或设置 ``AGENTSOCIETY_LLM_TEMPERATURE``。留空时使用服务默认值，填 ``0`` 会明确请求零温度。「代码生成」沿用仿真温度，也可以通过 ``AGENTSOCIETY_CODER_LLM_TEMPERATURE`` 单独设置。"
+msgstr "Set the temperature under **Simulation LLM → Sampling and reasoning settings** in the extension or via ``AGENTSOCIETY_LLM_TEMPERATURE``. A blank field uses the service default. Entering ``0`` explicitly requests zero temperature. The Coder role inherits the simulation temperature unless you set ``AGENTSOCIETY_CODER_LLM_TEMPERATURE``."
+
+msgid "LiteLLM 网关与 DeepSeek 直连"
+msgstr "LiteLLM gateways and direct DeepSeek access"
+
+msgid "通过自己的 LiteLLM Proxy 运行实验时，在运行 AgentSociety 的环境中填写代理地址、代理签发的密钥和代理公开的模型别名。以下命令假定相应密钥已在 shell 中设置。"
+msgstr "When running experiments through your LiteLLM Proxy, configure AgentSociety with the proxy base URL, key issued by the proxy, and public model alias. The shell examples assume the relevant key is already set."
+
+msgid "export AGENTSOCIETY_LLM_API_TYPE=openai\nexport AGENTSOCIETY_LLM_API_BASE=https://gateway.example/v1\nexport AGENTSOCIETY_LLM_API_KEY=\"$LITELLM_API_KEY\"\nexport AGENTSOCIETY_LLM_MODEL=study-flash"
+msgstr "export AGENTSOCIETY_LLM_API_TYPE=openai\nexport AGENTSOCIETY_LLM_API_BASE=https://gateway.example/v1\nexport AGENTSOCIETY_LLM_API_KEY=\"$LITELLM_API_KEY\"\nexport AGENTSOCIETY_LLM_MODEL=study-flash"
+
+msgid "在代理的 ``config.yaml`` 中，将公开别名映射到下一跳提供的模型 ID。下面的部署使用 DeepSeek 适配器，``api_base`` 可以指向另一个支持 DeepSeek 请求字段的兼容网关。请把示例地址和 ``upstream-flash`` 换成下一跳提供的基础地址和模型名，并在代理进程中设置该上游的密钥。"
+msgstr "In the proxy’s ``config.yaml``, map the public alias to the model ID accepted by the next hop. This deployment uses the DeepSeek adapter. Its ``api_base`` can point to a compatible gateway that accepts DeepSeek request fields. Replace the example URL and ``upstream-flash`` with the base URL and model ID published by that service. Set its key in the proxy environment."
+
+msgid "model_list:\n  - model_name: study-flash\n    litellm_params:\n      model: deepseek/upstream-flash\n      api_base: https://upstream.example/v1\n      api_key: os.environ/UPSTREAM_API_KEY"
+msgstr "model_list:\n  - model_name: study-flash\n    litellm_params:\n      model: deepseek/upstream-flash\n      api_base: https://upstream.example/v1\n      api_key: os.environ/UPSTREAM_API_KEY"
+
+msgid "在 LiteLLM 1.103.10 的代理中，通用 ``openai/`` 适配器会拒绝显式的 ``thinking``。测试中使用上述 ``deepseek/`` 适配器后，开关和温度可穿过两层代理。其他上游请核对其支持的请求字段。"
+msgstr "In LiteLLM Proxy 1.103.10, the generic ``openai/`` adapter rejected explicit ``thinking``. With the ``deepseek/`` adapter shown above, both the toggle and the temperature reached the test upstream through two proxies. Check the accepted fields for other upstream services."
+
+msgid "代理直接对接 DeepSeek 官方时，上例的 ``model`` 填 ``deepseek/deepseek-flash``，``api_base`` 填 ``https://api.deepseek.com``，上游使用 DeepSeek 签发的密钥。代理侧的 ``deepseek/`` 前缀选择适配器。AgentSociety 在客户端发送代理公布的别名。"
+msgstr "For a proxy connected to the official DeepSeek service, use ``deepseek/deepseek-flash`` for ``model``, ``https://api.deepseek.com`` for ``api_base``, and a key issued by DeepSeek. The ``deepseek/`` prefix selects the provider adapter on the proxy. AgentSociety sends the public alias to the proxy."
+
+msgid "如果实验直接调用 DeepSeek 官方 API，请改用以下客户端设置。基础地址填到 API 根路径，SDK 会追加 ``/chat/completions``。Coder 共用同一部署时，将 ``AGENTSOCIETY_CODER_LLM_*`` 覆盖项留空。"
+msgstr "To call the official DeepSeek API directly from an experiment, use these client settings. Supply the API base URL and the SDK appends ``/chat/completions``. Leave ``AGENTSOCIETY_CODER_LLM_*`` overrides blank when the coder uses the same deployment."
+
+msgid "export AGENTSOCIETY_LLM_API_TYPE=openai\nexport AGENTSOCIETY_LLM_API_BASE=https://api.deepseek.com\nexport AGENTSOCIETY_LLM_API_KEY=\"$DEEPSEEK_API_KEY\"\nexport AGENTSOCIETY_LLM_MODEL=deepseek-flash"
+msgstr "export AGENTSOCIETY_LLM_API_TYPE=openai\nexport AGENTSOCIETY_LLM_API_BASE=https://api.deepseek.com\nexport AGENTSOCIETY_LLM_API_KEY=\"$DEEPSEEK_API_KEY\"\nexport AGENTSOCIETY_LLM_MODEL=deepseek-flash"
+
+msgid "对比 DeepSeek 的不同温度时，先关闭思考模式，再为每档温度单独登记批次。保持模型、题面、种子和其他采样参数（如 ``top_p``）一致。若要研究思考模式本身，设置 ``AGENTSOCIETY_LLM_THINKING=on``，温度留空。"
+msgstr "To compare temperatures with DeepSeek, turn off thinking and register a separate batch for each temperature. Keep the model, prompts, seeds, and other sampling parameters such as ``top_p`` fixed. To study thinking mode itself, set ``AGENTSOCIETY_LLM_THINKING=on`` and leave temperature blank."
+
+msgid "export AGENTSOCIETY_LLM_THINKING_FORMAT=thinking\nexport AGENTSOCIETY_LLM_THINKING=off\nexport AGENTSOCIETY_LLM_TEMPERATURE=0.7"
+msgstr "export AGENTSOCIETY_LLM_THINKING_FORMAT=thinking\nexport AGENTSOCIETY_LLM_THINKING=off\nexport AGENTSOCIETY_LLM_TEMPERATURE=0.7"
+
+msgid "如果经过多层网关，可以在能查看的最后一跳核对 ``model``、``temperature`` 和 ``thinking.type``。按上例，后两个字段应分别是数字 ``0.7`` 和 ``disabled``。网关返回成功只能说明它接受了请求。"
+msgstr "With multiple gateways, check ``model``, ``temperature``, and ``thinking.type`` at the last hop you can inspect. In this example, the last two fields should be the number ``0.7`` and the value ``disabled``. A successful response from the gateway confirms that it accepted the request."
+
+msgid "旧工作区可能在启用的 JSON 请求体中也填过 ``temperature``。要恢复服务默认值，请把这项和专用温度字段一起清空。各项设置的优先级见 :doc:`api/config`。"
+msgstr "Older workspaces may also set ``temperature`` in the active JSON request body. To restore the service default, clear that entry and the dedicated temperature fields. See :doc:`api/config` for precedence."
+
+msgid "温度怎样影响选词"
+msgstr "How temperature affects token selection"
+
+msgid "给模型半句话“今天天气真……”。假设它只考虑“好”“热”“差”，给出的原始分数（logits）分别为 4、2、1。温度 T 大于 0 时，先把各分数除以 T，再用 softmax 换算成概率。以 T = 1 为例，“好”占的份额是 exp(4) / (exp(4) + exp(2) + exp(1))，约为 84.4%。"
+msgstr "Suppose the prompt is “The weather today is …” and the only candidates are “nice”, “hot”, and “bad”, with scores (logits) of 4, 2, and 1. For a positive temperature T, divide each score by T and apply softmax to get probabilities. At T = 1, the share for “nice” is exp(4) / (exp(4) + exp(2) + exp(1)), about 84.4%."
+
+msgid "温度 T"
+msgstr "Temperature T"
+
+msgid "除以 T 后的分数"
+msgstr "Scores divided by T"
+
+msgid "好"
+msgstr "Nice"
+
+msgid "热"
+msgstr "Hot"
+
+msgid "差"
+msgstr "Bad"
+
+msgid "0.5"
+msgstr "0.5"
+
+msgid "8, 4, 2"
+msgstr "8, 4, 2"
+
+msgid "98.0%"
+msgstr "98.0%"
+
+msgid "1.8%"
+msgstr "1.8%"
+
+msgid "0.2%"
+msgstr "0.2%"
+
+msgid "1.0"
+msgstr "1.0"
+
+msgid "4, 2, 1"
+msgstr "4, 2, 1"
+
+msgid "84.4%"
+msgstr "84.4%"
+
+msgid "11.4%"
+msgstr "11.4%"
+
+msgid "4.2%"
+msgstr "4.2%"
+
+msgid "2.0"
+msgstr "2.0"
+
+msgid "2, 1, 0.5"
+msgstr "2, 1, 0.5"
+
+msgid "62.9%"
+msgstr "62.9%"
+
+msgid "23.1%"
+msgstr "23.1%"
+
+msgid "14.0%"
+msgstr "14.0%"
+
+msgid "按表中从左到右的顺序抽词。假设这一次抽到了 0.90，也就是概率区间的 90% 处。温度为 0.5 时，光是“好”就占了前 98.0%，所以选“好”。温度为 1 时，“好”只占前 84.4%，接下来的 11.4% 属于“热”，这次就选“热”。温度升到 2，前两个词合起来也只占约 86.0%，于是选“差”。“好”一直排第一，升温后另外两个词有了更多机会。"
+msgstr "Read the tokens from left to right and suppose the random draw lands 90% of the way along the probability interval. At T = 0.5, “nice” alone covers the first 98.0%, so the draw selects “nice”. At T = 1, “nice” covers 84.4% and “hot” the next 11.4%, so the same draw selects “hot”. At T = 2 the first two tokens together cover only about 86.0%, leaving the draw in “bad”. “Nice” ranks first throughout, but the other two tokens gain probability as the temperature rises."
+
+msgid "T = 1 保留原来的概率分布。T 越接近 0，选中最高分词的概率就越接近 100%（这里是“好”）。公式不能直接代入 0；支持零温度的服务通常倾向于选最高分词，重复请求仍可能得到不同答案。"
+msgstr "T = 1 preserves the original distribution. As T approaches zero, the probability of the single highest-scoring token approaches 100% (“nice” here). The formula is undefined at zero. Services that accept zero temperature typically favor the highest-scoring token, although repeated requests can still yield different answers."
+
+msgid "**为什么有的接口写 0～1，有的写 0～2？** 这是各接口接受的取值范围。两边填 0.7 都是请求 T = 0.7，经过 LiteLLM 网关也不用换算。要确认设置有没有用，还得看网关最终调用的模型、API 版本和推理模式。"
+msgstr "**Why do some APIs specify 0–1 and others 0–2?** These are the values each API accepts. Entering 0.7 requests T = 0.7 on either scale, including through LiteLLM. Whether the setting takes effect depends on the routed model, API version, and reasoning mode."
+
+msgid "例如，OpenAI Chat Completions 的温度字段和 Gemini 2.5 Flash 都标为 0～2。Claude 的旧版接口在支持调温的模型上接受 0～1；使用 ``2026-10-21`` 版 Messages API 时应省略 ``temperature``，连 1.0 也会被拒绝。DeepSeek Chat Completions 接受 0～2，但在思考模式下会忽略温度。"
+msgstr "For example, OpenAI Chat Completions and Gemini 2.5 Flash list a range of 0–2. Older Claude APIs accept 0–1 on models with adjustable temperature. Omit ``temperature`` on the ``2026-10-21`` Messages API, which rejects even 1.0. DeepSeek Chat Completions accepts 0–2 but ignores temperature in thinking mode."
+
+msgid "做重复实验时，先设好温度再登记批次。每档温度使用同一组本地种子，运行清单会记下各角色请求的温度。取值示例见 :ref:`sampling-temperature-example`。"
+msgstr "Set the temperature before registering a batch. Reuse the same local seeds at each temperature. The run manifest records the requested temperatures by role. See :ref:`sampling-temperature-example` for a worked example."
+
+msgid "官方文档"
+msgstr "Official references"
+
+msgid "`OpenAI Chat Completions：采样参数 <https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>`_"
+msgstr "`OpenAI Chat Completions: sampling parameters <https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>`_"
+
+msgid "`Gemini 2.5 Flash：模型参数 <https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash>`_"
+msgstr "`Gemini 2.5 Flash: model parameters <https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash>`_"
+
+msgid "`Claude Messages：API 版本迁移与采样参数 <https://platform.claude.com/docs/en/api/migration-2026-10-21>`_"
+msgstr "`Claude Messages: API migration and sampling parameters <https://platform.claude.com/docs/en/api/migration-2026-10-21>`_"
+
+msgid "`DeepSeek Chat Completions：温度 <https://api-docs.deepseek.com/api/create-chat-completion/>`_、`思考模式 <https://api-docs.deepseek.com/guides/thinking_mode/>`_"
+msgstr "`DeepSeek Chat Completions: temperature <https://api-docs.deepseek.com/api/create-chat-completion/>`_ and `thinking mode <https://api-docs.deepseek.com/guides/thinking_mode/>`_"
+
+msgid "`LiteLLM：代理路由配置 <https://docs.litellm.ai/docs/proxy/configs>`_"
+msgstr "`LiteLLM: proxy routing configuration <https://docs.litellm.ai/docs/proxy/configs>`_"

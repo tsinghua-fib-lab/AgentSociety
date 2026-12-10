@@ -261,6 +261,21 @@ def _preserve_public_alias_anchors(app, doctree):
                         doctree.ids[anchor] = signature
 
 
+def _skip_localized_base_labels(app, doctree):
+    """Sphinx 8 已翻译 autodoc 的继承标签，gettext 无需再次提取。"""
+    from docutils import nodes
+    from sphinx import version_info
+    from sphinx.addnodes import desc_content
+    from sphinx.locale import _
+
+    if version_info[0] != 8 or app.builder.name != "gettext":
+        return
+    prefix = _("Bases: %s") % ":py:class:"
+    for node in doctree.findall(nodes.paragraph):
+        if isinstance(node.parent, desc_content) and node.rawsource.startswith(prefix):
+            node["translatable"] = False
+
+
 def _skip_model_boilerplate(app, what, name, obj, skip, options):
     """Keep SDK API pages focused on project fields and methods."""
     if name == "model_config":
@@ -288,6 +303,7 @@ def setup(app):
     app.connect("config-inited", _configure_language)
     app.connect("missing-reference", _resolve_reference_alias, priority=400)
     app.connect("doctree-read", _preserve_public_alias_anchors)
+    app.connect("doctree-read", _skip_localized_base_labels)
     app.connect("autodoc-skip-member", _skip_model_boilerplate)
     app.connect("doctree-resolved", _translate_graph_alt)
 

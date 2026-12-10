@@ -33,6 +33,7 @@ __all__ = [
     "get_llm_api_type",
     "get_llm_router",
     "get_llm_router_and_model",
+    "get_llm_sampling_params",
     "get_llm_thinking",
     "get_model_name",
 ]
@@ -136,6 +137,39 @@ def get_llm_api_type(role: str = "default") -> str:
     if value not in {"openai", "anthropic"}:
         raise ValueError("AGENTSOCIETY_*_LLM_API_TYPE must be openai or anthropic")
     return value
+
+
+def get_llm_sampling_params(role: str = "default") -> dict[str, float]:
+    """读取生成角色发送给模型服务的采样温度。
+
+    :param role: ``default`` 读取仿真温度。``coder`` 优先使用代码生成温度，留空时继承仿真温度。
+        两者均未设置时，读取该角色当前启用的 JSON 请求体中的 ``temperature``。
+    :returns: 含有数值 ``temperature`` 的字典，显式指定的零会保留。
+        未配置温度或角色为 ``embedding`` 时返回空字典。
+    :raises ValueError: 温度不是有限数值，或超出闭区间 [0, 2]。模型支持的范围由服务商决定。
+    """
+    if role == "embedding":
+        return {}
+    name = "AGENTSOCIETY_LLM_TEMPERATURE"
+    if role == "coder" and _env_str("AGENTSOCIETY_CODER_LLM_TEMPERATURE") is not None:
+        name = "AGENTSOCIETY_CODER_LLM_TEMPERATURE"
+    raw: Any = _env_str(name)
+    if raw is None:
+        # Account for temperatures supplied in older workspaces' active JSON bodies.
+        body = get_llm_thinking(role)["extra_body"] or {}
+        raw = body.get("temperature")
+        if raw is None:
+            return {}
+        name = "LLM extra_body.temperature"
+        if isinstance(raw, bool) or not isinstance(raw, (float, int)):
+            raise ValueError(f"{name} must be a number between 0 and 2")
+    try:
+        value = float(raw)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be a number between 0 and 2") from exc
+    if not 0 <= value <= 2:
+        raise ValueError(f"{name} must be a number between 0 and 2")
+    return {"temperature": value}
 
 
 def get_llm_thinking(role: str = "default") -> dict[str, Any]:
@@ -591,6 +625,12 @@ class Config:
         """
         _initialize_litellm_logging()
 
+        from agentsociety2.config.llm_dispatcher import ThinkingSettings
+
+        thinking = ThinkingSettings(**get_llm_thinking(model_type))
+        temperature = get_llm_sampling_params(model_type).get("temperature")
+        default_protocol = get_llm_api_type()
+
         # Shared default-model definition (used as a fallback target below).
         default_api_key = cls.LLM_API_KEY
         default_api_base = cls.LLM_API_BASE
@@ -601,6 +641,7 @@ class Config:
             coder_api_key = cls.CODER_LLM_API_KEY
             coder_api_base = cls.CODER_LLM_API_BASE
             coder_model = cls.CODER_LLM_MODEL
+            coder_protocol = get_llm_api_type("coder")
 
             if not coder_api_key:
                 raise ValueError(
@@ -617,20 +658,22 @@ class Config:
                 {
                     "model_name": coder_model,
                     "litellm_params": {
-                        "model": f"{get_llm_api_type('coder')}/{coder_model}",
+                        "model": f"{coder_protocol}/{coder_model}",
                         "api_key": coder_api_key,
+                        **thinking.generation_kwargs(coder_protocol, temperature),
                         "api_base": coder_api_base.rstrip("/").removesuffix("/v1")
-                        if get_llm_api_type("coder") == "anthropic"
+                        if coder_protocol == "anthropic"
                         else coder_api_base,
                     },
                 },
                 {
                     "model_name": default_model,
                     "litellm_params": {
-                        "model": f"{get_llm_api_type()}/{default_model}",
+                        "model": f"{default_protocol}/{default_model}",
                         "api_key": default_api_key,
+                        **thinking.generation_kwargs(default_protocol, temperature),
                         "api_base": default_api_base.rstrip("/").removesuffix("/v1")
-                        if get_llm_api_type() == "anthropic"
+                        if default_protocol == "anthropic"
                         else default_api_base,
                     },
                 },
@@ -645,7 +688,7 @@ class Config:
             return Router(
                 model_list=model_list,
                 fallbacks=fallbacks,
-                cache_responses=True,
+                cache_responses=False,
                 num_retries=10,
             )
         else:  # default
@@ -659,10 +702,11 @@ class Config:
                 {
                     "model_name": default_model,
                     "litellm_params": {
-                        "model": f"{get_llm_api_type()}/{default_model}",
+                        "model": f"{default_protocol}/{default_model}",
                         "api_key": default_api_key,
+                        **thinking.generation_kwargs(default_protocol, temperature),
                         "api_base": default_api_base.rstrip("/").removesuffix("/v1")
-                        if get_llm_api_type() == "anthropic"
+                        if default_protocol == "anthropic"
                         else default_api_base,
                     },
                 },
@@ -673,7 +717,7 @@ class Config:
             )
             return Router(
                 model_list=model_list,
-                cache_responses=True,
+                cache_responses=False,
                 num_retries=10,
             )
 
@@ -731,27 +775,23 @@ class Config:
             raise ValueError("; ".join(errors))
 
 
-# Global router instances (lazy initialization)
-_default_router: Router | None = None
-_coder_router: Router | None = None
+# Keep the current deployment per role across calls at the same temperature.
+_role_routers: dict[str, tuple[tuple[Any, ...], Router]] = {}
 
 
 def get_llm_router(model_type: str = "default") -> Router:
-    """获取（并缓存）指定用途的 LLM Router。
+    """按角色复用 Router，切换请求温度后使用新的部署配置。
 
     :param model_type: ``default`` / ``coder`` 。
-    :returns: LiteLLM :class:`litellm.router.Router` 实例（进程内单例缓存）。
+    :returns: 当前角色与温度对应的 LiteLLM Router。
     """
-    global _default_router, _coder_router
-
-    if model_type == "coder":
-        if _coder_router is None:
-            _coder_router = Config.get_router("coder")
-        return _coder_router
-    else:  # default
-        if _default_router is None:
-            _default_router = Config.get_router("default")
-        return _default_router
+    role: Literal["coder", "default"] = "coder" if model_type == "coder" else "default"
+    settings = (get_llm_sampling_params(role), get_llm_thinking(role), get_llm_api_type(role), get_llm_api_type())
+    cached = _role_routers.get(role)
+    if cached is None or cached[0] != settings:
+        cached = (settings, Config.get_router(role))
+        _role_routers[role] = cached
+    return cached[1]
 
 
 def get_model_name(model_type: str = "default") -> str:
@@ -805,7 +845,8 @@ def get_llm_router_and_model(model_type: str = "default") -> tuple[Router, str]:
 def extract_json(text: str) -> str | None:
     """从文本中尽量稳健地提取 JSON 字符串片段。
 
-    该函数只做“截取”，不负责修复不合法 JSON；若需要修复，请配合 ``json_repair`` 等工具。
+    需要把模型输出解析为 Python 对象时，可使用
+    ``agentsociety2.agent.json_utils.loads_llm_json`` 处理格式修复与工具调用键名归一化。
 
     :param text: 可能包含 JSON 的文本（例如 LLM 输出，可能夹杂 Markdown code fences）。
     :returns: 提取出的 JSON 文本；若未找到则返回 ``None`` 。

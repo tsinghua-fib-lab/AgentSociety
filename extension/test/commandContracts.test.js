@@ -146,7 +146,7 @@ function loadModule(name, dependencies) {
   });
   const exports = {};
   require('node:vm').runInNewContext(outputText, {
-    exports, require: id => dependencies[id] || {}, clearTimeout,
+    exports, require: id => dependencies[id] || {}, process, clearTimeout,
   });
   return exports;
 }
@@ -209,11 +209,12 @@ function projectTreeFixture(t) {
   };
   const dependencies = {
     fs, path, vscode,
+    './replicationTree': loadModule('replicationTree', { fs, path, crypto: require('node:crypto') }),
     './envManager': { EnvManager: class { readEnv() { return {}; } } },
     './runtimeConfig': { hasConfiguredLlmApiKey: () => true },
     './workspaceManager': { WorkspaceManager: class { dispose() {} } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
-    './i18n': { localize: key => key, isExtensionZh: () => false },
+    './i18n': { localize: (key, ...args) => [key, ...args].join(' '), isExtensionZh: () => false },
   };
   const { ProjectStructureProvider } = loadModule('projectStructureProvider', dependencies);
   const tree = new ProjectStructureProvider({ subscriptions: [] }, {});
@@ -263,9 +264,173 @@ test('literature groups retain file actions and refresh independently', async (t
   fs.writeFileSync(path.join(runDir, 'output.log'), 'done');
   tree.refreshNow();
   const [results] = await tree.getChildren(finished);
-  assert.deepEqual(Array.from(await tree.getChildren(results), item => item.label), ['output.log']);
+  const [log] = await tree.getChildren(results);
+  assert.equal(log.filePath, path.join(runDir, 'output.log'));
+  assert.equal(results.label, 'projectStructure.singleRun');
   tree.refreshNow();
   assert.notEqual(await tree.getChildren(first), firstRows);
+});
+
+test('the experiment tree separates single runs and opens the accepted repetition', async t => {
+  const { root, tree } = projectTreeFixture(t);
+  const experiment = path.join(root, 'hypothesis_1', 'experiment_2');
+  const element = { type: 'experiment', directoryPath: experiment, hypothesisId: '1', experimentId: '2' };
+  const batch = path.join(experiment, 'batches', 'pilot');
+  const save = (directory, name, data) => {
+    fs.mkdirSync(directory, { recursive: true });
+    const contents = JSON.stringify(data);
+    fs.writeFileSync(path.join(directory, name), contents);
+    return require('node:crypto').createHash('sha256').update(contents).digest('hex');
+  };
+  const inputs = {
+    config: { file: 'config.json', sha256: save(batch, 'config.json', { agents: [] }) },
+    steps: { file: 'steps.yaml', sha256: save(batch, 'steps.yaml', { steps: [] }) },
+  };
+  const temperatures = { default: 0, coder: 0.7 };
+  const planHash = save(batch, 'plan.json', { schema_version: 1, seeds: [0, 1], inputs, temperatures });
+  fs.writeFileSync(path.join(batch, 'plan.sha256'), planHash);
+  const slot = path.join(batch, 'runs', '0');
+  const accepted = path.join(slot, 'attempt-2');
+  const firstAttempt = path.join(slot, 'attempt-1');
+  save(firstAttempt, 'pid.json', { status: 'failed' });
+  save(firstAttempt, 'exit.json', { returncode: 1 });
+  save(path.join(slot, 'attempt-3'), 'exit.json', { returncode: 1 });
+  save(accepted, 'pid.json', { status: 'completed' });
+  const manifestHash = save(accepted, 'run_manifest.json', {
+    schema_version: 1, seed: 0, seed_applied: true, runtime: { PYTHONHASHSEED: '0' }, llm: { temperatures }, ...inputs,
+  });
+  save(slot, 'completed.json', { attempt: 'attempt-2', manifest_sha256: manifestHash });
+  save(path.join(accepted, 'replay'), '_schema.json', {});
+  fs.symlinkSync(batch, path.join(experiment, 'batches', 'alias'), 'dir');
+  const singleRun = path.join(experiment, 'run');
+  fs.mkdirSync(path.join(singleRun, 'artifacts'), { recursive: true });
+  assert.deepEqual(Array.from(await tree.getChildren(element), item => item.directoryPath), [batch]);
+
+  save(singleRun, 'pid.json', { status: 'completed' });
+  fs.writeFileSync(path.join(singleRun, 'stdout.log'), 'finished');
+  tree.refreshNow();
+  const [single, group] = await tree.getChildren(element);
+  assert.deepEqual([single.directoryPath, group.directoryPath], [singleRun, batch]);
+  assert.match(group.description, /replicationCompleted 1 2/);
+  const [completed, pending] = await tree.getChildren(group);
+  assert.equal(pending.seedResult.state, 'pending');
+  assert.match(completed.contextValue, /\bhasRunStatus\b/);
+  assert.equal(completed.runStatusPath, path.join(accepted, 'pid.json'));
+  assert.doesNotMatch(pending.contextValue, /\bhasRunStatus\b/);
+  const children = await tree.getChildren(completed);
+  const history = children.find(item => item.type === 'attemptHistory');
+  const [third, first] = await tree.getChildren(history);
+  assert.equal(third.repetition.attempt, 3);
+  assert.doesNotMatch(third.contextValue, /\bhasRunStatus\b/);
+  assert.match(first.contextValue, /\bhasRunStatus\b/);
+  assert.equal(first.runStatusPath, path.join(firstAttempt, 'pid.json'));
+  const replay = children.find(item => item.command?.command === 'aiSocialScientist.openReplay');
+  assert.deepEqual(JSON.parse(JSON.stringify(replay.command.arguments[0])), {
+    hypothesisId: '1', experimentId: '2', filePath: path.join(accepted, 'replay'),
+    repetition: { batch: 'pilot', seed: 0, attempt: 2 },
+  });
+
+  save(accepted, 'run_manifest.resume.json', { llm: { temperatures: { default: 1, coder: 0.7 } } });
+  tree.refreshNow();
+  assert.equal((await tree.getChildren(group))[0].seedResult.state, 'unknown');
+  fs.unlinkSync(path.join(accepted, 'run_manifest.resume.json'));
+  save(slot, 'completed.json', { attempt: '../../other', manifest_sha256: manifestHash });
+  tree.refreshNow();
+  assert.equal((await tree.getChildren(group))[0].seedResult.state, 'unknown');
+  save(batch, inputs.config.file, {});
+  tree.refreshNow();
+  const [, invalid] = await tree.getChildren(element);
+  assert.match(invalid.description, /invalidPlan/);
+});
+
+test('batch commands use the workspace interpreter and only launch valid registered runs', async t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-run-menu-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const put = (file, content = '') => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  };
+  const launcher = path.join(root, '.agentsociety/bin/ags.py');
+  const skill = path.join(root, '.claude/skills/agentsociety-run-experiment/scripts/run.py');
+  const directory = path.join(root, 'hypothesis_1/experiment_2');
+  const config = path.join(directory, 'init/init_config.json');
+  const steps = path.join(directory, 'init/steps.yaml');
+  [launcher, skill, config, steps].forEach(file => put(file));
+  const folder = { uri: { fsPath: root } };
+  const workspace = { workspaceFolders: [folder], isTrusted: true };
+  const context = { extensionPath: '/extension', subscriptions: [] };
+  const commands = {}, inputs = [], tasks = [], plans = [], errors = [];
+  let action = 0;
+  const vscode = {
+    workspace,
+    commands: { registerCommand: (id, fn) => { commands[id] = fn; return {}; } },
+    window: {
+      showInputBox: async () => inputs.shift(),
+      showQuickPick: async options => options[action],
+      showInformationMessage() {},
+      showErrorMessage: msg => errors.push(msg),
+    },
+    ProcessExecution: class {
+      constructor(exe, args, options) { Object.assign(this, { exe, args: Array.from(args), options }); }
+    },
+    Task: class {
+      constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, scope, name, source, execution }); }
+    },
+    tasks: { executeTask: async task => { tasks.push(task); } },
+  };
+  const localize = (key, ...args) => [key, ...args].join(' ');
+  let failPlan = false;
+  const dependencies = {
+    fs, path, vscode, util: require('node:util'), './i18n': { localize },
+    './replicationTree': loadModule('replicationTree', { fs, path, crypto: require('node:crypto') }),
+    './envManager': { EnvManager: class { readEnv() { return { pythonPath: '/env/bin/python' }; } } },
+    './services/agentsocietyPythonResolver': { resolveAgentsocietyPython: options => options.configuredPath },
+    child_process: { execFile: (exe, args, options, callback) => {
+      plans.push({ exe, args: Array.from(args), options });
+      if (failPlan) { callback(new Error('plan failed')); return; }
+      const batch = args[args.indexOf('--batch') + 1];
+      put(path.join(batch, 'plan.json'), JSON.stringify({ workspace: root }));
+      put(path.join(batch, 'plan.sha256'));
+      callback(null, '');
+    } },
+  };
+  loadModule('replicationCommands', dependencies).registerReplicationCommands(context);
+  const experiment = { type: 'experiment', directoryPath: directory };
+  const create = () => commands['aiSocialScientist.experimentRepeat'](experiment);
+  const run = batch => commands['aiSocialScientist.runReplicationBatch']({ type: 'replicationBatch', directoryPath: batch });
+
+  // No command is built from shell source, including names with shell metacharacters.
+  const name = 'storm $ (east)';
+  const batch = path.join(directory, 'batches', name);
+  inputs.push(name, '0', '3');
+  await create();
+  assert.deepEqual(errors, []);
+  assert.equal(plans[0].exe, '/env/bin/python');
+  assert.equal(plans[0].options.cwd, root);
+  assert.deepEqual(plans[0].args, [launcher, 'run-experiment', 'plan-batch', '--batch', batch,
+    '--init-config', config, '--steps', steps, '--seed', '0', '--repetitions', '3']);
+  assert.equal(tasks.length, 0);
+  await run(batch);
+  assert.equal(tasks[0].execution.exe, '/env/bin/python');
+  assert.equal(tasks[0].scope, folder);
+  assert.equal(tasks[0].execution.options.cwd, root);
+  assert.deepEqual(tasks[0].execution.args, [launcher, 'run-experiment', 'run-batch', '--batch', batch]);
+
+  inputs.push('../outside', '2', '1');
+  await create();
+  assert.match(errors.pop(), /invalidName/);
+  action = 1;
+  failPlan = true;
+  inputs.push('new batch', '0', '2');
+  await create();
+  assert.match(errors.pop(), /plan failed/);
+  put(path.join(batch, 'plan.json'), JSON.stringify({ workspace: path.dirname(root) }));
+  await run(batch);
+  assert.match(errors.pop(), /movedPlan/);
+  workspace.isTrusted = false;
+  await run(batch);
+  assert.match(errors.pop(), /untrusted/);
+  assert.equal(tasks.length, 1);
 });
 
 test('experiment progress lists actionable unfinished runs and folds into one line when complete', async t => {

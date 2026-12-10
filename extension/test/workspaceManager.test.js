@@ -92,3 +92,26 @@ test('paper-toolkit marketplace is pinned to v0.1.2', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('bundled EasyPaper appears in the plugin catalog and repair keeps workspace additions', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-easypaper-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manager = Object.create(exportsObject.WorkspaceManager.prototype);
+  manager.pluginsSourcePath = path.resolve(__dirname, '../plugins');
+  manager.log = () => {};
+  const source = path.join(manager.pluginsSourcePath, 'easypaper');
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, '.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'easypaper');
+  assert.ok(manifest.description);
+  manager.installBundledPlugins(root);
+  const skills = path.join(root, '.claude/skills');
+  const commands = path.join(root, '.claude/commands');
+  for (const skill of fs.readdirSync(path.join(source, 'skills'))) {
+    assert.ok(fs.statSync(path.join(skills, skill, 'SKILL.md')).isFile());
+  }
+  assert.deepEqual(fs.readdirSync(commands).sort(), fs.readdirSync(path.join(source, 'commands')).sort());
+  const local = path.join(skills, 'easypaper-setup-environment/local-notes.md');
+  fs.writeFileSync(local, 'Keep my notes');
+  manager.installBundledPlugins(root);
+  assert.equal(fs.readFileSync(local, 'utf8'), 'Keep my notes');
+});

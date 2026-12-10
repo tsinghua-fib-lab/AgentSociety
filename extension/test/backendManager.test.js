@@ -233,9 +233,11 @@ test('authenticated requests do not follow a backend redirect', async (t) => {
 
 test('replay requests stay authenticated in the host without exposing the token to the webview', async () => {
   let header;
+  const urls = [];
   const { backend, transport, vscode } = harness({
     env: externalConfig('https://as2.example.invalid'),
-    fetchImpl: async (_url, init) => {
+    fetchImpl: async (url, init) => {
+      urls.push(new URL(url));
       header = authorization(init);
       return new Response(`Fixture auth error: ${TOKEN}`, { status: 401 });
     },
@@ -271,6 +273,25 @@ test('replay requests stay authenticated in the host without exposing the token 
   assert.equal(messages[2].type, 'error');
   assert.match(messages[2].message, /HTTP 401/);
   assert.ok(!JSON.stringify(messages).includes(TOKEN));
+  assert.equal(urls[0].pathname, '/api/v1/replay/1/2/info');
+
+  listeners.length = 0;
+  urls.length = 0;
+  ReplayWebviewProvider.create({ extensionUri: { fsPath: '/fixture/extension' } }, backend, WORKSPACE, '1', '2',
+    { batch: 'pilot A', seed: 0, attempt: 2 });
+  for (const message of [
+    { command: 'fetchExperimentInfo' }, { command: 'fetchTimeline' }, { command: 'fetchAgentProfiles' },
+    { command: 'fetchPanelSchema' }, { command: 'fetchStepBundle', step: 1 },
+    { command: 'fetchReplayDatasetRows', datasetId: 'choices', page: 2 },
+  ]) {
+    for (const listener of listeners) { await listener(message); }
+  }
+  const prefix = '/api/v1/replay/1/2/replications/pilot%20A/0/attempt-2';
+  assert.deepEqual(urls.map(url => url.pathname), [
+    '/info', '/timeline', '/agents/profiles', '/panel-schema', '/steps/1/bundle', '/datasets/choices/rows',
+  ].map(suffix => prefix + suffix));
+  assert.ok(urls.every(url => url.searchParams.get('workspace_path') === WORKSPACE));
+  assert.equal(urls.at(-1).searchParams.get('page'), '2');
 });
 
 test('Swagger retains the backend prefix when Coder forwards a port', async () => {

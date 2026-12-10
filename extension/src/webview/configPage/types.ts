@@ -20,6 +20,7 @@ export interface ConfigValues {
   llmApiBase: string;
   llmModel: string;
   llmApiType?: 'openai' | 'anthropic' | '';
+  llmTemperature?: string;
   llmThinkingFormat?: string;
   /** 推理（thinking）开关：'' = 跟随网关默认（不发送该参数）/ 'on' / 'off' */
   llmThinking: string;
@@ -29,6 +30,7 @@ export interface ConfigValues {
   coderLlmApiBase: string;
   coderLlmModel: string;
   coderLlmApiType?: 'openai' | 'anthropic' | '';
+  coderLlmTemperature?: string;
   coderLlmThinkingFormat?: string;
   /** coder 角色的 thinking 开关：'' = 沿用默认 LLM 的取值 / 'on' / 'off' */
   coderLlmThinking: string;

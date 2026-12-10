@@ -19,6 +19,7 @@ If any answer is no, improve content before `record-attestation`.
 
 - Research question is **falsifiable** on available data.
 - Primary metrics match hypothesis wording (not vague “outcomes”).
+- For goal-specific references, paired decisions, or incomplete returns, use the corresponding guidance in [Analysis Methods](analysis-methods.md).
 - Confirmatory claims are listed **before** deep exploration.
 
 ### Explore

@@ -37,10 +37,73 @@ def _load_workspace_env(workspace_path: Path) -> None:
         load_dotenv(env_file, override=True)
 
 
+def run_batch_command(action: str, argv: list[str]) -> int:
+    """登记或执行一个批次，复用 SDK 的种子、恢复与清单校验逻辑。
+
+    :param action: 登记、执行或查询批次的子命令。
+    :param argv: 子命令之后的参数。
+    :returns: 成功时为零，执行或校验失败时为一。
+    """
+    import sqlite3
+
+    import yaml
+
+    parser = argparse.ArgumentParser(prog=f"run-experiment {action}")
+    parser.add_argument("--workspace", type=Path, default=Path.cwd())
+    parser.add_argument("--batch", type=Path, required=True)
+    if action == "plan-batch":
+        parser.add_argument("--init-config", type=Path, required=True)
+        parser.add_argument("--steps", type=Path, required=True)
+        parser.add_argument(
+            "--max-run-attempts", type=int,
+            help="Maximum attempts per seed across batch invocations",
+        )
+        parser.add_argument("--seed", type=int, required=True)
+        parser.add_argument("--repetitions", type=int, required=True)
+    args = parser.parse_args(argv)
+    workspace = args.workspace.resolve()
+    _load_workspace_env(workspace)
+    from agentsociety2.society.replications import batch_plan, batch_status, execute
+
+    batch = workspace / args.batch
+    try:
+        if action == "plan-batch":
+            with batch_plan(
+                batch,
+                workspace / args.init_config,
+                workspace / args.steps,
+                args.repetitions,
+                args.seed,
+                workspace=workspace,
+                max_run_attempts=args.max_run_attempts,
+            ) as (_, plan):
+                result = plan
+        elif action == "batch-status":
+            result = {"batches": [batch_status(batch)]}
+        else:
+            result = {"runs": [str(path) for path in execute(batch)]}
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        sqlite3.Error,
+        yaml.YAMLError,
+    ) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 async def main():
+    if len(sys.argv) > 1 and sys.argv[1] in {"plan-batch", "run-batch", "batch-status"}:
+        return run_batch_command(sys.argv[1], sys.argv[2:])
     parser = argparse.ArgumentParser(
         description="Run experiment commands",
         epilog="""
+Batch commands: plan-batch --help, run-batch --help, batch-status --help
+
 Examples:
   # List all experiments
   $PYTHON_PATH .agentsociety/bin/ags.py run-experiment list

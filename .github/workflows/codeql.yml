@@ -10,7 +10,8 @@ on:
     branches: [main, develop]
     paths:
       - "examples/v2/daily_mobility/**"
-      - "extension/skills/docx/scripts/**"
+      - "extension/skills/**"
+      - "extension/runtime/**"
       - "packages/agentsociety2/scripts/**"
       - "packages/agentsociety2/experiments/**"
       - "packages/agentsociety2/agentsociety2/**"
@@ -30,7 +31,8 @@ on:
     branches: [main, develop]
     paths:
       - "examples/v2/daily_mobility/**"
-      - "extension/skills/docx/scripts/**"
+      - "extension/skills/**"
+      - "extension/runtime/**"
       - "packages/agentsociety2/scripts/**"
       - "packages/agentsociety2/experiments/**"
       - "packages/agentsociety2/agentsociety2/**"

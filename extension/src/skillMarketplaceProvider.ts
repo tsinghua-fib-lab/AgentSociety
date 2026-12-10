@@ -619,7 +619,7 @@ export class SkillMarketplacePanel {
 
       plugins.push({
         name: manifest.name || pluginName,
-        version: manifest.version || '0.0.0',
+        version: manifest.version || '',
         description: manifest.description || '',
         author: manifest.author?.name || manifest.author || '',
         path: pluginPath,

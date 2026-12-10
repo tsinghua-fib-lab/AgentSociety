@@ -52,4 +52,22 @@ workspace-root/
 └── paper/           # Paper workspace
 ```
 
+### Inspect repeated runs
+
+Under **Research topic → Hypothesis → Experiment**, use the experiment’s context menu to create a group of repeated runs. Enter a name, first seed and repetition count. Three runs starting at 101 use seeds 101, 102 and 103. **Single run** opens the independent run for this experiment. Multiple replication groups share one folder. Each group shows its completed and registered seed counts. The overview counts single runs separately. Expand a seed to see its own results, even when its questionnaire has the same filename as the single run’s questionnaire.
+
+Open step results or replay from the run. A single step output opens directly. Failed runs show the log first when available. Earlier attempts are grouped under their seed, which counts at most once. Right-click a seed and choose **View Run Details** for its status, start time and duration. The end time appears once recorded. To inspect another attempt, right-click it under the seed’s attempt history. Use **Reveal in Explorer** on a run or seed to inspect its manifest, model usage and input snapshots.
+
+Hover over a group to see its registered temperatures. Right-click it and select **View group settings** to inspect the seeds, temperatures and input digests in `plan.json`. Continuing a group uses its frozen inputs and reuses verified results. To compare temperatures, create another group with the same seeds.
+
+```text
+experiment_1/
+├── init/                         Editable experiment inputs
+├── run/                          Single-run results
+└── batches/pilot/                Repeated runs in the pilot group
+    ├── plan.json                 Group settings
+    ├── config.json, steps.yaml   Inputs frozen at registration
+    └── runs/101/attempt-1/       First attempt for seed 101
+```
+
 [Open Sidebar](command:projectStructureView.focus)

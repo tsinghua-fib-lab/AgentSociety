@@ -3,67 +3,8 @@
 import json
 import os
 import random
-from pathlib import Path
 
 from agentsociety2.society.provenance import build_run_manifest, write_run_manifest
-
-
-def test_run_manifest_records_hashes_and_seed(tmp_path: Path) -> None:
-    config = tmp_path / "init_config.json"
-    steps = tmp_path / "steps.yaml"
-    config.write_text('{"agents": [], "env_modules": []}', encoding="utf-8")
-    steps.write_text("steps: []\nstart_t: '2026-01-01T00:00:00'\n", encoding="utf-8")
-
-    manifest = build_run_manifest(
-        config,
-        steps,
-        seed=7,
-        batch_size=4,
-        replay_disabled=False,
-        experiment_id="exp",
-    )
-    path = write_run_manifest(tmp_path, manifest, resume=False)
-    saved = json.loads(path.read_text(encoding="utf-8"))
-
-    assert saved["seed"] == 7
-    assert saved["config"]["sha256"] == manifest["config"]["sha256"]
-    assert saved["steps"]["sha256"] == manifest["steps"]["sha256"]
-    assert saved["runtime"]["agentsociety2_version"]
-    # Code provenance comes from the installed package, not the config location,
-    # so a workspace outside the repo still records the dependency lock.
-    assert saved["runtime"]["dependency_lock"]["sha256"]
-    assert "workspace_git" in saved
-
-
-def test_resume_manifest_does_not_overwrite_original(tmp_path: Path) -> None:
-    config = tmp_path / "init_config.json"
-    steps = tmp_path / "steps.yaml"
-    config.write_text("{}", encoding="utf-8")
-    steps.write_text("steps: [1]\n", encoding="utf-8")
-    first = build_run_manifest(
-        config,
-        steps,
-        seed=1,
-        batch_size=None,
-        replay_disabled=False,
-        experiment_id=None,
-    )
-    write_run_manifest(tmp_path, first, resume=False)
-
-    steps.write_text("steps: [2]\n", encoding="utf-8")
-    second = build_run_manifest(
-        config,
-        steps,
-        seed=1,
-        batch_size=None,
-        replay_disabled=False,
-        experiment_id=None,
-    )
-    path = write_run_manifest(tmp_path, second, resume=True)
-
-    assert path.name == "run_manifest.resume.json"
-    original = json.loads((tmp_path / "run_manifest.json").read_text(encoding="utf-8"))
-    assert original["steps"]["sha256"] == first["steps"]["sha256"]
 
 
 def test_resume_manifest_records_changed_seed_with_identical_inputs(tmp_path):
@@ -104,3 +45,112 @@ def test_shared_run_manifest_records_only_public_llm_settings(monkeypatch):
     assert llm["api_base"] == "https://localhost:8443"
     assert llm["extra_body_configured"] is True
     assert "sample" not in json.dumps(llm) and "private-value" not in json.dumps(llm)
+
+
+def test_input_snapshot_matches_parsed_bytes_across_resume(tmp_path):
+    import hashlib
+    import subprocess
+
+    config = tmp_path / "config.json"
+    steps = tmp_path / "steps.yaml"
+    raw = (b"{}\r\n", b"# original\r\nsteps: []\r\n")
+    config.write_bytes(b'{"edited": true}')
+    steps.write_bytes(b"steps: []\n")
+    run = tmp_path / "run"
+    kwargs = {
+        "seed": 19,
+        "batch_size": 2,
+        "replay_disabled": False,
+        "experiment_id": None,
+        "run_dir": run,
+    }
+    initial = build_run_manifest(config, steps, input_bytes=raw, **kwargs)
+    primary = write_run_manifest(run, initial, resume=False)
+    first = primary.read_bytes()
+    saved = json.loads(first)
+    assert saved["seed"] == 19
+    assert saved["runtime"]["agentsociety2_version"]
+    assert saved["runtime"]["dependency_lock"]["sha256"]
+    assert "workspace_git" in saved
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    for key, content in zip(("config", "steps"), raw, strict=True):
+        snapshot = run / initial[key]["snapshot"]
+        assert snapshot.read_bytes() == content
+        assert saved[key]["sha256"] == hashlib.sha256(content).hexdigest()
+        subprocess.run(
+            ["git", "check-ignore", "--quiet", snapshot], cwd=tmp_path, check=True
+        )
+    config.write_bytes(raw[0])
+    second = build_run_manifest(config, steps, **kwargs)
+    resumed = write_run_manifest(run, second, resume=True)
+    assert resumed.name == "run_manifest.resume.json"
+    assert primary.read_bytes() == first
+    assert (run / initial["config"]["snapshot"]).read_bytes() == raw[0]
+    assert (run / second["steps"]["snapshot"]).read_bytes() == steps.read_bytes()
+
+
+def test_wheel_inside_workspace_has_its_own_provenance(tmp_path):
+    from agentsociety2.society.provenance import collect_runtime_provenance
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "uv.lock").write_text("unrelated workspace")
+    package = tmp_path / ".venv/lib/site-packages/agentsociety2"
+    runtime = collect_runtime_provenance(package / "__init__.py")
+    assert runtime["git"] == {"commit": None, "dirty": None, "root": None}
+    assert runtime["dependency_lock"]["sha256"] is None
+    assert len(runtime["sdk_source_sha256"]) == 64
+    assert runtime["package_versions"]["litellm"]
+
+
+def test_role_settings_and_legacy_resume(tmp_path, monkeypatch):
+    from agentsociety2.config import Config
+    from agentsociety2.society.provenance import collect_llm_provenance
+
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_API_TYPE", "anthropic")
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_THINKING", "on")
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_THINKING_FORMAT", "thinking")
+    monkeypatch.setenv(
+        "AGENTSOCIETY_CODER_LLM_EXTRA_BODY", '{"secret_key":"never-save-this"}'
+    )
+    monkeypatch.setattr(
+        Config, "CODER_LLM_API_BASE", "https://u:never-save-this@example.org/private"
+    )
+    llm = collect_llm_provenance()
+    role = llm["roles"]["coder"]
+    assert (role["api_base"], role["api_type"], role["policy"], role["format"]) == (
+        "https://example.org",
+        "anthropic",
+        "on",
+        "thinking",
+    )
+    assert "never-save-this" not in json.dumps(llm)
+    current = {
+        "config": {"sha256": "a"},
+        "steps": {"sha256": "b"},
+        "llm": llm,
+        "runtime": {"sdk_source_sha256": "abc"},
+        "execution": {"ray_worker_limit": 2},
+    }
+    old_llm = dict(llm, api_type=None, coder_api_type=None)
+    del old_llm["roles"]
+    path = write_run_manifest(
+        tmp_path,
+        {**current, "llm": old_llm, "runtime": {}, "execution": {}},
+        resume=False,
+    )
+    assert write_run_manifest(tmp_path, current, resume=True) == path
+    write_run_manifest(tmp_path, current, resume=False)
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_THINKING", "off")
+    resumed = write_run_manifest(
+        tmp_path,
+        {
+            **current,
+            "llm": collect_llm_provenance(),
+            "runtime": {"sdk_source_sha256": "def"},
+        },
+        resume=True,
+    )
+    assert json.loads(resumed.read_bytes())["resume_of"]["changed_settings"] == [
+        "llm",
+        "runtime",
+    ]

@@ -132,6 +132,12 @@ AgentSociety 2 需要 Python 3.11.5–3.13。
    export AGENTSOCIETY_CODER_LLM_REASONING_EFFORT=""    # Optional
    export AGENTSOCIETY_CODER_LLM_EXTRA_BODY=""          # Optional
 
+在插件的「仿真 LLM → 采样与推理设置」里填写温度，或设置 ``AGENTSOCIETY_LLM_TEMPERATURE``。留空时使用服务默认值，填 ``0`` 会明确请求零温度。「代码生成」沿用仿真温度，也可以通过 ``AGENTSOCIETY_CODER_LLM_TEMPERATURE`` 单独设置。
+
+旧工作区可能在启用的 JSON 请求体中也填过 ``temperature``。要恢复服务默认值，请把这项和专用温度字段一起清空。各项设置的优先级见 :doc:`api/config`。
+
+做重复实验时，先设好温度再登记批次。每档温度使用同一组本地种子，运行清单会记下各角色请求的温度。取值示例见 :ref:`sampling-temperature-example`。
+
 **数据目录**
 
 .. code-block:: bash
@@ -285,6 +291,101 @@ AgentSociety 2 通过 LiteLLM 路由模型调用；文档中的默认示例使�
 - ``AGENTSOCIETY_LLM_MODEL=gpt-5.5``
 
 如果你使用其它 LiteLLM 支持的 OpenAI 兼容网关，请保持同样的环境变量结构，并把 ``AGENTSOCIETY_LLM_API_BASE`` 与模型名替换为该网关提供的值。
+
+.. _sampling-temperature-example:
+
+温度怎样影响选词
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+给模型半句话“今天天气真……”。假设它只考虑“好”“热”“差”，给出的原始分数（logits）分别为 4、2、1。温度 T 大于 0 时，先把各分数除以 T，再用 softmax 换算成概率。以 T = 1 为例，“好”占的份额是 exp(4) / (exp(4) + exp(2) + exp(1))，约为 84.4%。
+
+.. list-table::
+   :header-rows: 1
+
+   * - 温度 T
+     - 除以 T 后的分数
+     - 好
+     - 热
+     - 差
+   * - 0.5
+     - 8, 4, 2
+     - 98.0%
+     - 1.8%
+     - 0.2%
+   * - 1.0
+     - 4, 2, 1
+     - 84.4%
+     - 11.4%
+     - 4.2%
+   * - 2.0
+     - 2, 1, 0.5
+     - 62.9%
+     - 23.1%
+     - 14.0%
+
+按表中从左到右的顺序抽词。假设这一次抽到了 0.90，也就是概率区间的 90% 处。温度为 0.5 时，光是“好”就占了前 98.0%，所以选“好”。温度为 1 时，“好”只占前 84.4%，接下来的 11.4% 属于“热”，这次就选“热”。温度升到 2，前两个词合起来也只占约 86.0%，于是选“差”。“好”一直排第一，升温后另外两个词有了更多机会。
+
+T = 1 保留原来的概率分布。T 越接近 0，选中最高分词的概率就越接近 100%（这里是“好”）。公式不能直接代入 0；支持零温度的服务通常倾向于选最高分词，重复请求仍可能得到不同答案。
+
+**为什么有的接口写 0～1，有的写 0～2？** 这是各接口接受的取值范围。两边填 0.7 都是请求 T = 0.7，经过 LiteLLM 网关也不用换算。要确认设置有没有用，还得看网关最终调用的模型、API 版本和推理模式。
+
+例如，OpenAI Chat Completions 的温度字段和 Gemini 2.5 Flash 都标为 0～2。Claude 的旧版接口在支持调温的模型上接受 0～1；使用 ``2026-10-21`` 版 Messages API 时应省略 ``temperature``，连 1.0 也会被拒绝。DeepSeek Chat Completions 接受 0～2，但在思考模式下会忽略温度。
+
+.. _deepseek-routing:
+
+LiteLLM 网关与 DeepSeek 直连
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+通过自己的 LiteLLM Proxy 运行实验时，在运行 AgentSociety 的环境中填写代理地址、代理签发的密钥和代理公开的模型别名。以下命令假定相应密钥已在 shell 中设置。
+
+.. code-block:: bash
+
+   export AGENTSOCIETY_LLM_API_TYPE=openai
+   export AGENTSOCIETY_LLM_API_BASE=https://gateway.example/v1
+   export AGENTSOCIETY_LLM_API_KEY="$LITELLM_API_KEY"
+   export AGENTSOCIETY_LLM_MODEL=study-flash
+
+在代理的 ``config.yaml`` 中，将公开别名映射到下一跳提供的模型 ID。下面的部署使用 DeepSeek 适配器，``api_base`` 可以指向另一个支持 DeepSeek 请求字段的兼容网关。请把示例地址和 ``upstream-flash`` 换成下一跳提供的基础地址和模型名，并在代理进程中设置该上游的密钥。
+
+.. code-block:: yaml
+
+   model_list:
+     - model_name: study-flash
+       litellm_params:
+         model: deepseek/upstream-flash
+         api_base: https://upstream.example/v1
+         api_key: os.environ/UPSTREAM_API_KEY
+
+在 LiteLLM 1.103.10 的代理中，通用 ``openai/`` 适配器会拒绝显式的 ``thinking``。测试中使用上述 ``deepseek/`` 适配器后，开关和温度可穿过两层代理。其他上游请核对其支持的请求字段。
+
+代理直接对接 DeepSeek 官方时，上例的 ``model`` 填 ``deepseek/deepseek-flash``，``api_base`` 填 ``https://api.deepseek.com``，上游使用 DeepSeek 签发的密钥。代理侧的 ``deepseek/`` 前缀选择适配器。AgentSociety 在客户端发送代理公布的别名。
+
+如果实验直接调用 DeepSeek 官方 API，请改用以下客户端设置。基础地址填到 API 根路径，SDK 会追加 ``/chat/completions``。Coder 共用同一部署时，将 ``AGENTSOCIETY_CODER_LLM_*`` 覆盖项留空。
+
+.. code-block:: bash
+
+   export AGENTSOCIETY_LLM_API_TYPE=openai
+   export AGENTSOCIETY_LLM_API_BASE=https://api.deepseek.com
+   export AGENTSOCIETY_LLM_API_KEY="$DEEPSEEK_API_KEY"
+   export AGENTSOCIETY_LLM_MODEL=deepseek-flash
+
+对比 DeepSeek 的不同温度时，先关闭思考模式，再为每档温度单独登记批次。保持模型、题面、种子和其他采样参数（如 ``top_p``）一致。若要研究思考模式本身，设置 ``AGENTSOCIETY_LLM_THINKING=on``，温度留空。
+
+.. code-block:: bash
+
+   export AGENTSOCIETY_LLM_THINKING_FORMAT=thinking
+   export AGENTSOCIETY_LLM_THINKING=off
+   export AGENTSOCIETY_LLM_TEMPERATURE=0.7
+
+如果经过多层网关，可以在能查看的最后一跳核对 ``model``、``temperature`` 和 ``thinking.type``。按上例，后两个字段应分别是数字 ``0.7`` 和 ``disabled``。网关返回成功只能说明它接受了请求。
+
+.. rubric:: 官方文档
+
+- `OpenAI Chat Completions：采样参数 <https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create>`_
+- `Gemini 2.5 Flash：模型参数 <https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash>`_
+- `Claude Messages：API 版本迁移与采样参数 <https://platform.claude.com/docs/en/api/migration-2026-10-21>`_
+- `DeepSeek Chat Completions：温度 <https://api-docs.deepseek.com/api/create-chat-completion/>`_、`思考模式 <https://api-docs.deepseek.com/guides/thinking_mode/>`_
+- `LiteLLM：代理路由配置 <https://docs.litellm.ai/docs/proxy/configs>`_
 
 .. _litellm: https://github.com/BerriAI/litellm
 .. _litellm 文档: https://docs.litellm.ai/

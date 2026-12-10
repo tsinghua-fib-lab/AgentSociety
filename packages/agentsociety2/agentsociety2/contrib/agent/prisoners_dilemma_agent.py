@@ -153,13 +153,10 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
 
             # Parse and update local history
             round_history = self._parse_round_history(history_result, history_response)
-            self._sync_history(round_history)
+            opponent_name = self._sync_history(round_history)
 
             # Determine current round number (next round = len(history) + 1)
-            current_round = len(self.history) + 1
-
-            # Extract opponent name from history if available
-            opponent_name = self._extract_opponent_name()
+            current_round = len(round_history) + 1
 
             # Step 2: Decide action using LLM
             action, explanation = await self._decide_action(
@@ -315,32 +312,29 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
         rounds = self._extract_env_list_result(env_result, response, "round_history")
         return [round_data for round_data in rounds if isinstance(round_data, dict)]
 
-    def _sync_history(self, round_history: list):
-        """Sync local history with environment round history"""
-        # Update local history from environment round history
-        # Convert environment format to local format: (my_action, opponent_action)
+    def _sync_history(self, round_history: list) -> str:
+        """按每轮记录的身份重建自己的动作和对手动作，返回对手称呼。"""
         self.history = []
-        for round_data in round_history:
-            agent_a_action = round_data.get("agent_a_action", "")
-            agent_b_action = round_data.get("agent_b_action", "")
-
-            # Determine which action is mine based on agent name
-            if agent_a_action and agent_b_action:
-                # For now, assume we're Agent A (will be determined by actual agent name)
-                # This will be fixed when we extract opponent name properly
-                if self.name == "Agent A":
-                    self.history.append((agent_a_action, agent_b_action))
-                else:
-                    self.history.append((agent_b_action, agent_a_action))
-
-    def _extract_opponent_name(self) -> str:
-        """Extract opponent name from history"""
-        # For Prisoner's Dilemma, there's only one opponent
-        # Check if we're Agent A or Agent B
-        if self.name == "Agent A":
-            return "Agent B"
-        else:
-            return "Agent A"
+        opponent = "your opponent"
+        for row in round_history:
+            a, b = row.get("agent_a_action"), row.get("agent_b_action")
+            if not a or not b:
+                continue
+            name_a, name_b = row.get("agent_a_name"), row.get("agent_b_name")
+            if self.name == name_a:
+                self.history.append((a, b))
+                opponent = name_b or opponent
+            elif self.name == name_b:
+                self.history.append((b, a))
+                opponent = name_a or opponent
+            elif not name_a or not name_b:
+                # Nameless records from older workspaces used the default A/B convention.
+                self.history.append((a, b) if self.name == "Agent A" else (b, a))
+            elif name_b == "Agent-B":
+                # Older partial rounds used this placeholder for the missing player.
+                self.history.append((b, a))
+                opponent = name_a
+        return opponent
 
     def _build_history_string(self, opponent_name: str) -> str:
         """Build history string"""

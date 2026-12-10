@@ -18,6 +18,7 @@ import { mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './servi
  * - @packages/agentsociety2/agentsociety2/backend/app.py - FastAPI后端
  */
 
+import { parseSamplingTemperature } from './shared/samplingTemperature';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -429,12 +430,14 @@ export class ConfigPageViewProvider {
       llmModel: envConfig.llmModel || DEFAULT_LLM_MODEL,
       backendLogLevel: envConfig.backendLogLevel || 'info',
       llmThinking: envConfig.llmThinking || '',
+      llmTemperature: envConfig.llmTemperature ?? '',
       llmThinkingFormat: envConfig.llmThinkingFormat || '',
       llmApiType: envConfig.llmApiType === 'anthropic' ? 'anthropic' : 'openai',
       coderLlmApiKey: envConfig.coderLlmApiKey || '',
       coderLlmApiBase: envConfig.coderLlmApiBase || '',
       coderLlmModel: envConfig.coderLlmModel || '',
       coderLlmThinking: envConfig.coderLlmThinking || '',
+      coderLlmTemperature: envConfig.coderLlmTemperature ?? '',
       coderLlmThinkingFormat: envConfig.coderLlmThinkingFormat || '',
       coderLlmApiType: envConfig.coderLlmApiType as ConfigValues['coderLlmApiType'] || '',
       embeddingApiKey: envConfig.embeddingApiKey || '',
@@ -1375,6 +1378,8 @@ export class ConfigPageViewProvider {
       throw new Error(localize('configPage.noWorkspace'));
     }
 
+    parseSamplingTemperature(config.llmTemperature);
+    parseSamplingTemperature(config.coderLlmTemperature);
     // Write to .env file instead of VSCode settings
     this._envManager.writeEnv({
       llmApiKey: config.llmApiKey,
@@ -1385,12 +1390,14 @@ export class ConfigPageViewProvider {
       llmModel: (config.llmModel ?? '').trim() || DEFAULT_LLM_MODEL,
       backendLogLevel: config.backendLogLevel,
       llmThinking: config.llmThinking,
+      llmTemperature: config.llmTemperature,
       llmThinkingFormat: config.llmThinkingFormat,
       llmApiType: config.llmApiType,
       coderLlmApiKey: config.coderLlmApiKey,
       coderLlmApiBase: config.coderLlmApiBase,
       coderLlmModel: config.coderLlmModel,
       coderLlmThinking: config.coderLlmThinking,
+      coderLlmTemperature: config.coderLlmTemperature,
       coderLlmThinkingFormat: config.coderLlmThinkingFormat,
       coderLlmApiType: config.coderLlmApiType,
       embeddingApiKey: config.embeddingApiKey,
@@ -1458,7 +1465,12 @@ export class ConfigPageViewProvider {
     const thinking = coder ? config.coderLlmThinking || config.llmThinking : config.llmThinking;
     const effort = coder ? saved.coderLlmReasoningEffort || saved.llmReasoningEffort : saved.llmReasoningEffort;
     const extra = coder ? saved.coderLlmExtraBody || saved.llmExtraBody : saved.llmExtraBody;
-    const result = await validator.validate({ apiKey, apiBase, model, apiType, thinking, thinkingFormat: coder ? config.coderLlmThinkingFormat || config.llmThinkingFormat : config.llmThinkingFormat, reasoningEffort: effort, extraBody: extra }, validationType);
+    const temperature = coder ? config.coderLlmTemperature?.trim() || config.llmTemperature : config.llmTemperature;
+    const result = await validator.validate({
+      apiKey, apiBase, model, apiType, thinking, temperature,
+      thinkingFormat: coder ? config.coderLlmThinkingFormat || config.llmThinkingFormat : config.llmThinkingFormat,
+      reasoningEffort: effort, extraBody: extra,
+    }, validationType);
 
     if (llmType === 'default') {
       ConfigPageViewProvider.configHealthStatus?.updateFromValidation(

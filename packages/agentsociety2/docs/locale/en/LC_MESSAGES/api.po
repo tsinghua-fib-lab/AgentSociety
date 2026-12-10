@@ -1217,13 +1217,12 @@ msgid "查询实验回放数据。"
 msgstr "Query experiment replay data."
 
 #: agentsociety2.backend.routers.replay:3 of
-msgid ""
-"为回放界面提供实验元信息、数据集目录与记录查询。底层读取接口见 "
-":class:`agentsociety2.storage.ReplayReader`，数据布局见 :doc:`/storage`。"
-msgstr ""
-"Provides experiment metadata, dataset catalogs and record queries for replay"
-" interfaces. See :class:`agentsociety2.storage.ReplayReader` for the reader "
-"and :doc:`/storage` for the data layout."
+msgid "普通运行使用 ``/api/v1/replay/{hypothesis_id}/{experiment_id}``。读取重复运行时，在此前缀后添加 ``/replications/{batch_name}/{seed}/{attempt}``，例如 ``/api/v1/replay/1/2/replications/framing/42/attempt-2/timeline``。两组接口均通过 ``workspace_path`` 指定工作区，支持相同的概览、时间线、数据集和面板查询。"
+msgstr "A single run uses ``/api/v1/replay/{hypothesis_id}/{experiment_id}``. For a repeated run, append ``/replications/{batch_name}/{seed}/{attempt}``, for example ``/api/v1/replay/1/2/replications/framing/42/attempt-2/timeline``. Both routes take ``workspace_path`` and expose the same summary, timeline, datasets and panels."
+
+#: agentsociety2.backend.routers.replay:7 of
+msgid "批次目录位于对应实验的 ``batches/<batch_name>/``，种子须已登记。接口读取指定尝试的 ``replay/``；缺失时返回 HTTP 404。底层查询见 :class:`agentsociety2.storage.ReplayReader`，数据布局见 :doc:`/storage`。"
+msgstr "The batch must be in the experiment’s ``batches/<batch_name>/`` directory and the seed must be registered. The API reads the selected attempt’s ``replay/`` directory and returns HTTP 404 if the replay is missing. See :class:`agentsociety2.storage.ReplayReader` for the reader and :doc:`/storage` for the layout."
 
 #: ../../api/backend.rst:44
 msgid "自定义模块路由"
@@ -1767,8 +1766,8 @@ msgstr ""
 "unchanged. ``inherit`` adds no request parameters."
 
 #: agentsociety2.config.config.get_llm_router:1 of
-msgid "获取（并缓存）指定用途的 LLM Router。"
-msgstr "Get (and cache) the LLM Router for a specific purpose."
+msgid "按角色复用 Router，切换请求温度后使用新的部署配置。"
+msgstr "Reuse the role router until its requested temperature or reasoning settings change."
 
 #: agentsociety2.config.config.Config.get_router:3
 #: agentsociety2.config.config.get_llm_router:3
@@ -1777,10 +1776,8 @@ msgid "``default`` / ``coder`` 。"
 msgstr "``default`` / ``coder``."
 
 #: agentsociety2.config.config.get_llm_router:4 of
-msgid "LiteLLM :class:`litellm.router.Router` 实例（进程内单例缓存）。"
-msgstr ""
-"LiteLLM :class:`litellm.router.Router` instance (in-process singleton "
-"cache)."
+msgid "当前角色与温度对应的 LiteLLM Router。"
+msgstr "The LiteLLM Router for the current role and temperature."
 
 #: agentsociety2.config.config.get_llm_router_and_model:1 of
 msgid "同时获取 Router 与模型名（Router 使用缓存）。"
@@ -2388,13 +2385,6 @@ msgstr "Utility function"
 #: agentsociety2.config.config.extract_json:1 of
 msgid "从文本中尽量稳健地提取 JSON 字符串片段。"
 msgstr "Extract JSON string fragments from text as robustly as possible."
-
-#: agentsociety2.config.config.extract_json:3 of
-msgid "该函数只做“截取”，不负责修复不合法 JSON；若需要修复，请配合 ``json_repair`` 等工具。"
-msgstr ""
-"This function only \"intercepts\" and is not responsible for repairing "
-"illegal JSON; if it needs to be repaired, please cooperate with tools such "
-"as ``json_repair``."
 
 #: agentsociety2.config.config.extract_json:5 of
 msgid "可能包含 JSON 的文本（例如 LLM 输出，可能夹杂 Markdown code fences）。"
@@ -6837,8 +6827,8 @@ msgstr ""
 " be double-counted."
 
 #: agentsociety2.society.society.AgentSociety.all_token_stats:1 of
-msgid "agent 侧 + env router 侧的 token 用量合并快照。"
-msgstr "Merged token usage snapshot: agent side + env router side."
+msgid "智能体、环境路由和提问协调器的 token 用量合并快照。"
+msgstr "Combined token usage for agents, the environment router and the society helper."
 
 #: agentsociety2.society.society.AgentSociety.cache_hit_rate:1 of
 msgid "Prompt 前缀缓存命中率（``cached_input / input`` ，全部调用合计）。"
@@ -6879,10 +6869,10 @@ msgstr ""
 
 #: agentsociety2.society.society.AgentSociety.write_llm_stats_json:3 of
 msgid ""
-"含 agent 侧与 env router（coder）侧的合并快照、逐模型明细、以及聚合命中率。原始计数器一并保留——不同网关对 ``input`` "
+"含智能体、环境路由和提问协调器的合并快照、逐模型明细和聚合命中率。原始计数器一并保留——不同网关对 ``input`` "
 "是否含 cache read 的口径不同，保留原值便于自行换算。"
 msgstr ""
-"Contains the merged snapshot of agent side + env router (coder) side, per-"
+"Contains usage for agents, the environment router and the society helper, per-"
 "model breakdowns, and the aggregate hit rate. Raw counters are also kept — "
 "gateways disagree on whether ``input`` includes cache reads, so the original"
 " values let you convert yourself."
@@ -7650,8 +7640,8 @@ msgstr "Positions, agent states, and environment states for a simulation step."
 
 #: of
 #: agentsociety2.backend.routers.replay.get_replay_dir:1
-msgid "解析工作区中指定实验的回放目录。"
-msgstr "Resolve the replay directory for an experiment in the workspace."
+msgid "解析工作区中指定实验的普通运行回放目录。"
+msgstr "Resolve the replay directory for the experiment’s single run."
 
 #: of
 #: agentsociety2.backend.routers.replay.get_replay_reader:1
@@ -8153,3 +8143,85 @@ msgstr ""
 
 #~ msgid "启动一个实验"
 #~ msgstr "Start an experiment"
+
+#: agentsociety2.config.config.extract_json:3 of
+msgid "需要把模型输出解析为 Python 对象时，可使用 ``agentsociety2.agent.json_utils.loads_llm_json`` 处理格式修复与工具调用键名归一化。"
+msgstr "To parse model output into Python values, use ``agentsociety2.agent.json_utils.loads_llm_json`` for format repair and tool-call key normalization."
+
+msgid "返回协调器规划和总结请求的累计用量。"
+msgstr "Return cumulative usage for planning and synthesis requests made by the society helper."
+
+msgid "``build_run_manifest()`` 的产物。"
+msgstr "The manifest returned by ``build_run_manifest()``."
+
+msgid "``default`` 读取仿真温度。``coder`` 优先使用代码生成温度，留空时继承仿真温度。 两者均未设置时，读取该角色当前启用的 JSON 请求体中的 ``temperature``。"
+msgstr "``default`` reads the simulation temperature. ``coder`` uses the code generation temperature if set and otherwise inherits the simulation temperature. If neither is set, the role uses ``temperature`` from its active JSON request body."
+
+msgid "从检查点恢复时传入真值。函数会比较配置文件和步骤文件的摘要，以及种子、模型和执行设置。"
+msgstr "Pass true when resuming from a checkpoint. The function compares the configuration and steps file digests, seed, model settings, and execution settings."
+
+msgid "写出运行清单，resume 时保留原始清单。"
+msgstr "Write the run manifest and preserve the original when resuming."
+
+msgid "分配给本次运行的种子，同时用于核对进程的 ``PYTHONHASHSEED``。"
+msgstr "The seed assigned to this run, also checked against the process's ``PYTHONHASHSEED``."
+
+msgid "可传给模型客户端的关键字参数。若顶层和请求体均有温度，只保留顶层值。"
+msgstr "Keyword arguments for the model client. When both the top level and the request body specify a temperature, only the top-level value is retained."
+
+msgid "可计入批次的原始运行清单。"
+msgstr "The original run manifest eligible for inclusion in the batch."
+
+msgid "含有数值 ``temperature`` 的字典，显式指定的零会保留。 未配置温度或角色为 ``embedding`` 时返回空字典。"
+msgstr "A dictionary containing the numeric ``temperature``, including an explicit zero. Returns an empty dictionary when the temperature is unset or the role is ``embedding``."
+
+msgid "批次登记计划，提供输入文件摘要及登记时记录的配置和角色温度。"
+msgstr "The registered batch plan with input file digests and any recorded configuration and role temperatures."
+
+msgid "收集批次计划和运行清单中用于核对的请求温度。"
+msgstr "Collect the request temperatures used to compare a batch plan with a run manifest."
+
+msgid "本次调用使用的推理策略，留空时沿用角色配置。"
+msgstr "Reasoning policy for this call. Leave unset to use the role's policy."
+
+msgid "本次调用显式传入的参数。顶层或 ``extra_body`` 中的温度优先于角色温度。"
+msgstr "Explicit arguments for this call. A temperature at the top level or in ``extra_body`` takes precedence over the role temperature."
+
+msgid "本次运行尝试的目录。"
+msgstr "Directory for this run attempt."
+
+msgid "核验单次运行的完成状态、种子和配置来源。"
+msgstr "Verify that a run completed with the registered seed and configuration."
+
+msgid "温度不是有限数值，或超出闭区间 [0, 2]。模型支持的范围由服务商决定。"
+msgstr "The temperature is not a finite number in the inclusive range [0, 2]. Providers determine the range supported by each model."
+
+msgid "生成一次模型请求的推理与采样参数。"
+msgstr "Build the reasoning and sampling arguments for a model request."
+
+msgid "缺少原始运行清单或进程状态文件。"
+msgstr "The original run manifest or process status file is missing."
+
+msgid "角色名到温度的映射，包括 Coder 继承的温度。未指定温度的角色省略，显式零值保留。"
+msgstr "Mapping of role names to temperatures, including the temperature inherited by Coder. Roles with no configured temperature are omitted. Explicit zero values are retained."
+
+msgid "角色的请求温度。传入 ``None`` 时保留请求体已有的采样设置。"
+msgstr "The role temperature. Pass ``None`` to retain sampling settings already present in the request body."
+
+msgid "该角色使用的接口协议。"
+msgstr "API protocol for this role."
+
+msgid "读取生成角色发送给模型服务的采样温度。"
+msgstr "Read the sampling temperature a generation role sends to the model service."
+
+msgid "运行未正常完成、存在恢复差异清单，或输入、种子及已登记的设置与计划不符。"
+msgstr "The run did not finish successfully, a resume manifest records changed settings, or the inputs, seed, or registered settings differ from the plan."
+
+msgid "运行清单与批次核验"
+msgstr "Run manifests and batch verification"
+
+msgid "运行目录。"
+msgstr "Run directory."
+
+msgid "首次运行或恢复设置一致时返回 ``run_manifest.json`` 的路径。 设置有变化时保留原始清单，差异写入 ``run_manifest.resume.json`` 并返回其路径。"
+msgstr "Path to ``run_manifest.json`` for a new run or a resume with matching settings. When settings change, the original manifest is preserved and the function returns the path to ``run_manifest.resume.json``, which records the differences."

@@ -289,10 +289,11 @@ class AgentSociety:
         return {model: s for model, s in stats.items() if s["calls"] or s["input"]}
 
     def all_token_stats(self) -> dict[str, dict[str, int]]:
-        """agent 侧 + env router 侧的 token 用量合并快照。"""
+        """智能体、环境路由和提问协调器的 token 用量合并快照。"""
         from agentsociety2.config.llm_dispatcher import merge_token_stats
 
-        return merge_token_stats(self.token_stats, self.router_token_stats)
+        helper = self._helper.token_usage_snapshot() if self._helper is not None else {}
+        return merge_token_stats(self.token_stats, self.router_token_stats, helper)
 
     def cache_hit_rate(self) -> float:
         """Prompt 前缀缓存命中率（``cached_input / input`` ，全部调用合计）。
@@ -770,7 +771,7 @@ class AgentSociety:
     def write_llm_stats_json(self) -> dict[str, Any] | None:
         """把 LLM token 用量与缓存命中率写到 ``run_dir/LLM_STATS.json`` 。
 
-        含 agent 侧与 env router（coder）侧的合并快照、逐模型明细、以及聚合命中率。原始计数器一并保留——不同网关对 ``input`` 是否含 cache read 的口径不同，保留原值便于自行换算。
+        含智能体、环境路由和提问协调器的合并快照、逐模型明细和聚合命中率。原始计数器一并保留——不同网关对 ``input`` 是否含 cache read 的口径不同，保留原值便于自行换算。
 
         :returns: 写入的 payload；无 ``run_dir`` 时返回 ``None`` 。
         """
@@ -791,7 +792,8 @@ class AgentSociety:
             router_available, router_stats = False, {}
         else:
             router_available = True
-        combined = merge_token_stats(agent_stats, router_stats)
+        helper_stats = self._helper.token_usage_snapshot() if self._helper is not None else {}
+        combined = merge_token_stats(agent_stats, router_stats, helper_stats)
 
         def _totals(stats: dict[str, dict[str, int]]) -> dict[str, int]:
             return {
@@ -815,6 +817,11 @@ class AgentSociety:
                 "models": agent_stats,
                 "totals": _totals(agent_stats),
                 "cache_hit_rate": cache_hit_rate(agent_stats),
+            },
+            "helper_side": {
+                "models": helper_stats,
+                "totals": _totals(helper_stats),
+                "cache_hit_rate": cache_hit_rate(helper_stats),
             },
             "router_side": {
                 "available": router_available,

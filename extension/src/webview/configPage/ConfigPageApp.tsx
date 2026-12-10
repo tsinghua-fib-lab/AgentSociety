@@ -75,6 +75,7 @@ const DEFAULT_VALUES: ConfigValues = {
   llmModel: 'gpt-5.5',
   llmThinking: '',
   llmApiType: 'openai',
+  llmTemperature: '',
   llmThinkingFormat: '',
   backendLogLevel: 'info',
   coderLlmApiKey: '',
@@ -82,6 +83,7 @@ const DEFAULT_VALUES: ConfigValues = {
   coderLlmModel: '',
   coderLlmThinking: '',
   coderLlmApiType: '',
+  coderLlmTemperature: '',
   coderLlmThinkingFormat: '',
   embeddingApiKey: '',
   embeddingApiBase: 'https://api.openai.com/v1',
@@ -320,8 +322,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         llmApiType: values.llmApiType || 'openai',
         llmThinking: values.llmThinking || '',
         llmThinkingFormat: values.llmThinkingFormat || '',
+        llmTemperature: values.llmTemperature || '',
       }),
-    [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmModel, effectiveConfigValues.llmApiType, effectiveConfigValues.llmThinking, effectiveConfigValues.llmThinkingFormat]
+    [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmModel, effectiveConfigValues.llmApiType, effectiveConfigValues.llmThinking, effectiveConfigValues.llmThinkingFormat, effectiveConfigValues.llmTemperature]
   );
 
   React.useEffect(() => {
@@ -1223,6 +1226,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           llmApiType: config.llmApiType || 'openai',
           llmThinking: config.llmThinking || '',
           llmThinkingFormat: config.llmThinkingFormat || '',
+          llmTemperature: config.llmTemperature || '',
         });
         if (cache?.fingerprint && cache.fingerprint === fingerprint) {
           defaultValidFingerprintRef.current = fingerprint;

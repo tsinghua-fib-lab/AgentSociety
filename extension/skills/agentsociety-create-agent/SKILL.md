@@ -69,8 +69,8 @@ digraph create_agent_flow {
 
 | Class | When to use |
 |-------|-------------|
-| `AgentBase` | 简单行为、游戏/基准；自行管理状态 |
-| `PersonAgent` | Skills、工具循环、workspace、checkpoint；内置 skill 仅 **`daily-guidance`** |
+| `AgentBase` | Simple behavior, games and benchmarks with agent-managed state |
+| `PersonAgent` | Skills, tool loops, workspaces and checkpoints; the built-in skill is **`daily-guidance`** |
 
 **Inherit ONLY from `AgentBase` or `PersonAgent`.** Never subclass an existing agent — neither a contrib agent (e.g. `PublicGoodsAgent`) nor another custom agent in `custom/agents/`. If a similar agent already exists, read it as a **reference** and re-implement the methods (`ask`, `step`, `restore`, `to_workspace`, `build_react_messages`, …) yourself in the new file. The validator rejects anything that is not a **direct** `AgentBase`/`PersonAgent` subclass, but more importantly: env `@tool` discovery and the agent's own registration treat each class by its own namespace, so an agent that "inherits to reuse" behaviour silently loses the inherited contract. Rewrite from scratch.
 

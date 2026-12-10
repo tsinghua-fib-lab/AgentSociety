@@ -14,6 +14,8 @@ from agentsociety2.config.config import get_llm_thinking
 from agentsociety2.config.llm_dispatcher import LLMClient, ThinkingSettings
 
 _THINKING_VARS = (
+    "AGENTSOCIETY_LLM_TEMPERATURE",
+    "AGENTSOCIETY_CODER_LLM_TEMPERATURE",
     "AGENTSOCIETY_LLM_THINKING",
     "AGENTSOCIETY_LLM_THINKING_FORMAT",
     "AGENTSOCIETY_CODER_LLM_THINKING_FORMAT",
@@ -347,6 +349,7 @@ async def test_thinking_wire_parameters_reach_the_selected_endpoint(
             base_url=f"http://127.0.0.1:{port}/v1",
             api_key="owned-fixture",
             api_type=api_type,
+            temperature=0.0 if policy == "off" else None,
             thinking=ThinkingSettings(policy=policy, format=control_format),
         )
         response = await client.call(
@@ -359,6 +362,10 @@ async def test_thinking_wire_parameters_reach_the_selected_endpoint(
         api_type == "anthropic" or policy == "on"
     )
     path, body = requests[0]
+    if policy == "off":
+        assert body["temperature"] == 0.0
+    else:
+        assert "temperature" not in body
     assert path.split()[1] == (
         "/v1/messages" if api_type == "anthropic" else "/v1/chat/completions"
     )
@@ -438,3 +445,82 @@ def test_llm_protocol_role_inheritance_and_serialization(monkeypatch):
     assert restored._resolve_thinking_kwargs("inherit", {})["thinking"] == {
         "type": "disabled"
     }
+
+
+def test_temperature_roles_and_request_overrides(monkeypatch):
+    from agentsociety2.config.config import get_llm_sampling_params
+    from agentsociety2.config.llm_dispatcher import build_client_for_role
+    from agentsociety2.society.provenance import collect_llm_provenance
+
+    monkeypatch.delenv("AGENTSOCIETY_LLM_TEMPERATURE", raising=False)
+    monkeypatch.delenv("AGENTSOCIETY_CODER_LLM_TEMPERATURE", raising=False)
+    default = build_client_for_role("default")
+    assert "temperature" not in default._resolve_thinking_kwargs("inherit", {})
+    assert "temperatures" not in collect_llm_provenance()
+
+    monkeypatch.setenv("AGENTSOCIETY_LLM_TEMPERATURE", "0")
+    assert build_client_for_role("coder").temperature == 0
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_TEMPERATURE", "0.7")
+    assert collect_llm_provenance()["temperatures"] == {"default": 0, "coder": 0.7}
+    assert get_llm_sampling_params("embedding") == {}
+    coder = pickle.loads(pickle.dumps(build_client_for_role("coder")))
+    assert coder._resolve_thinking_kwargs("inherit", {}) == {"temperature": 0.7}
+    assert coder._resolve_thinking_kwargs("inherit", {"temperature": 0}) == {"temperature": 0}
+    assert coder._resolve_thinking_kwargs("inherit", {"extra_body": {"temperature": 1}}) == {
+        "extra_body": {"temperature": 1}
+    }
+    legacy = coder.__getstate__()
+    del legacy["temperature"]
+    coder.__setstate__(legacy)
+    assert "temperature" not in coder._resolve_thinking_kwargs("inherit", {})
+
+
+@pytest.mark.parametrize("value", ["NaN", "-0.1", "2.01", "warm"])
+def test_invalid_temperature_fails_before_dispatch(monkeypatch, value):
+    from agentsociety2.config.config import get_llm_sampling_params
+
+    monkeypatch.setenv("AGENTSOCIETY_LLM_TEMPERATURE", value)
+    with pytest.raises(ValueError, match="TEMPERATURE"):
+        get_llm_sampling_params()
+
+
+def test_active_json_temperature_matches_manifest_and_request(monkeypatch):
+    from agentsociety2.config.llm_dispatcher import build_client_for_role
+    from agentsociety2.society.provenance import collect_sampling_temperatures
+
+    monkeypatch.setenv("AGENTSOCIETY_LLM_EXTRA_BODY", '{"temperature":0.8,"custom":7}')
+    assert collect_sampling_temperatures() == {}
+    monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING", "off")
+    monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING_FORMAT", "thinking")
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_TEMPERATURE", "0")
+    assert collect_sampling_temperatures() == {"default": 0.8, "coder": 0}
+    client = build_client_for_role("default")
+    resolved = client._resolve_thinking_kwargs("inherit", {"temperature": 0})
+    assert resolved["temperature"] == 0
+    assert resolved["extra_body"] == {"thinking": {"type": "disabled"}, "custom": 7}
+
+
+def test_reused_public_router_tracks_role_and_does_not_cache_answers(monkeypatch):
+    from agentsociety2.config import config
+
+    monkeypatch.setattr(config, "_role_routers", {})
+    monkeypatch.setattr(config, "Router", lambda **options: options)
+    monkeypatch.setattr(config.Config, "LLM_API_KEY", "fixture-default")
+    monkeypatch.setattr(config.Config, "CODER_LLM_API_KEY", "fixture-coder")
+    monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING", "off")
+    monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING_FORMAT", "thinking")
+    for raw, expected in [("0", 0), ("0.7", 0.7), ("", None), ("1", 1)]:
+        monkeypatch.setenv("AGENTSOCIETY_LLM_TEMPERATURE", raw)
+        router = config.get_llm_router()
+        assert router is config.get_llm_router()
+        assert not router["cache_responses"]
+        params = router["model_list"][0]["litellm_params"]
+        assert params.get("temperature") == expected
+        assert params["extra_body"]["thinking"] == {"type": "disabled"}
+
+    monkeypatch.setenv("AGENTSOCIETY_CODER_LLM_TEMPERATURE", "0")
+    for deploy in config.get_llm_router("coder")["model_list"]:
+        assert deploy["litellm_params"]["temperature"] == 0
+    monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING", "on")
+    params = config.get_llm_router()["model_list"][0]["litellm_params"]
+    assert params["extra_body"]["thinking"] == {"type": "enabled"}

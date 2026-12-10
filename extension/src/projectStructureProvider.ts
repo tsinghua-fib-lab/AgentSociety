@@ -7,6 +7,10 @@ import * as fs from 'fs';
 import * as yaml from 'js-yaml';
 import { localize, isExtensionZh } from './i18n';
 import { ApiClient } from './apiClient';
+import type { ReplayRepetition } from './replayWebviewProvider';
+import {
+  type AttemptSummary, type BatchSummary, findReplicationBatches, isLocalResultPath, readAttempt, readReplicationBatch, type SeedResult,
+} from './replicationTree';
 import { WorkspaceManager } from './workspaceManager';
 import { getMainOutputChannel } from './shared/outputChannels';
 import {
@@ -858,10 +862,11 @@ function getPresentationChartsFileDescription(fileName: string): string | undefi
   return undefined;
 }
 
-const unfinishedStates = ['failed', 'unknown', 'running', 'pending'] as const;
-type ExperimentStatus = typeof unfinishedStates[number] | 'completed';
+const overviewStates = ['failed', 'unknown', 'running', 'pending', 'batches'] as const;
+type ExperimentStatus = typeof overviewStates[number] | 'completed';
 
 interface ExperimentRun {
+  hasBatches: boolean;
   directory: string;
   status: ExperimentStatus;
   statusPath?: string;
@@ -880,6 +885,10 @@ export class ProjectItem extends vscode.TreeItem {
   /** 假设或实验分组的目录，与可选的 Markdown 说明文件分别记录。 */
   public directoryPath?: string;
   public runStatusPath?: string;
+  public runDir?: string;
+  public seedResult?: SeedResult;
+  public runState?: AttemptSummary['state'];
+  public repetition?: ReplayRepetition;
   public unfinishedRuns?: ExperimentRun[];
   // Custom module properties
   public isCustom?: boolean;
@@ -899,7 +908,7 @@ export class ProjectItem extends vscode.TreeItem {
   constructor(
     public readonly label: string,
     public readonly collapsibleState: vscode.TreeItemCollapsibleState,
-    public readonly type: 'initWorkspace' | 'configureEnv' | 'fixWorkspace' | 'aiChat' | 'topic' | 'hypothesis' | 'experiment' | 'paper' | 'file' | 'papers' | 'userdata' | 'prefillParams' | 'prefillParamsGroup' | 'prefillParamsEnv' | 'prefillParamsAgent' | 'settings' | 'custom' | 'customScan' | 'customTest' | 'customClean' | 'customAgentItem' | 'customEnvItem' | 'customAgentsGroup' | 'customEnvsGroup' | 'customWorkspace' | 'presentation' | 'presentationHypothesis' | 'presentationExperiment' | 'synthesis' | 'analysisPhaseGroup' | 'analysisPhaseStep' | 'synthesisPhaseGroup' | 'reportHtml' | 'reportMd' | 'skillManagement' | 'datasets' | 'datasetItem' | 'paperPdfGroup' | 'paperMdGroup' | 'paperJsonGroup' | 'experimentInitGroup' | 'experimentRunGroup' | 'projectStats' | 'paperWorkspace' | 'paperSections' | 'paperFigures' | 'paperFigureSpecs' | 'paperTables' | 'paperTableSpecs' | 'paperCompileRuns' | 'paperCompileRun' | 'paperReviews' | 'paperReviewRound' | 'paperReviewer' | 'paperLit' | 'paperArtifact' | 'analysisWorkspace' | 'analysisHypothesis' | 'analysisExperiment' | 'analysisEda',
+    public readonly type: 'initWorkspace' | 'configureEnv' | 'fixWorkspace' | 'aiChat' | 'topic' | 'hypothesis' | 'experiment' | 'paper' | 'file' | 'papers' | 'userdata' | 'prefillParams' | 'prefillParamsGroup' | 'prefillParamsEnv' | 'prefillParamsAgent' | 'settings' | 'custom' | 'customScan' | 'customTest' | 'customClean' | 'customAgentItem' | 'customEnvItem' | 'customAgentsGroup' | 'customEnvsGroup' | 'customWorkspace' | 'presentation' | 'presentationHypothesis' | 'presentationExperiment' | 'synthesis' | 'analysisPhaseGroup' | 'analysisPhaseStep' | 'synthesisPhaseGroup' | 'reportHtml' | 'reportMd' | 'skillManagement' | 'datasets' | 'datasetItem' | 'paperPdfGroup' | 'paperMdGroup' | 'paperJsonGroup' | 'experimentInitGroup' | 'experimentRunGroup' | 'replicationGroups' | 'replicationBatch' | 'replicationSeed' | 'attemptHistory' | 'projectStats' | 'paperWorkspace' | 'paperSections' | 'paperFigures' | 'paperFigureSpecs' | 'paperTables' | 'paperTableSpecs' | 'paperCompileRuns' | 'paperCompileRun' | 'paperReviews' | 'paperReviewRound' | 'paperReviewer' | 'paperLit' | 'paperArtifact' | 'analysisWorkspace' | 'analysisHypothesis' | 'analysisExperiment' | 'analysisEda',
     public readonly filePath?: string,
     entry?: fs.Dirent
   ) {
@@ -1008,6 +1017,10 @@ export class ProjectItem extends vscode.TreeItem {
       'paperMdGroup': 'markdown',
       'paperJsonGroup': 'list-tree',
       'experimentInitGroup': 'settings-gear', // 实验配置文件组
+      'replicationGroups': 'folder',
+      'replicationBatch': 'layers',
+      'replicationSeed': 'symbol-number',
+      'attemptHistory': 'history',
       'experimentRunGroup': 'graph-line', // 实验运行结果组
       'projectStats': 'graph', // 项目统计概览
       'paperWorkspace': 'file-text',
@@ -1245,6 +1258,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
   // 缓存过期时间（5秒）
   private readonly CACHE_TTL = 5000;
+  private batchSummaries = new WeakMap<ProjectItem, { data?: BatchSummary; timestamp: number }>();
 
   // Workspace Manager - 本地文件操作
   private workspaceManager: WorkspaceManager;
@@ -1459,6 +1473,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       this.refreshTimer = undefined;
     }
     this.treeItemCache = new Map();
+    this.batchSummaries = new WeakMap();
     this._onDidChangeTreeData.fire(undefined);
   }
 
@@ -1532,6 +1547,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     }
     const items = await this.loadChildren(element);
     for (const item of items) {
+      if (element?.repetition && !item.repetition) { item.repetition = element.repetition; }
       if (!item.filePath && !item.directoryPath) { continue; }
       item.contextValue += ' hasPath';
       // 预览文件可另行打开源码；实验和假设分组可直接编辑对应说明。
@@ -1559,6 +1575,8 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     }
 
     const workspacePath = workspaceFolder.uri.fsPath;
+    const resultPath = element?.filePath ?? element?.runDir;
+    if (element?.repetition && resultPath && !isLocalResultPath(workspacePath, resultPath)) { return []; }
 
     // 根节点：显示研究话题
     // element为undefined表示这是根节点
@@ -1845,9 +1863,13 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           let completedExperiments = 0;
           let runningExperiments = 0;
           let failedExperiments = 0;
+          let batchExperiments = 0;
+          let singleRuns = 0;
 
           for (const expDir of experimentDirs) {
-            const { status } = this.readExperimentRun(expDir);
+            const { status, hasBatches } = this.readExperimentRun(expDir, workspacePath);
+            if (hasBatches) { batchExperiments++; }
+            if (status !== 'batches') { singleRuns++; }
             if (status === 'completed') { completedExperiments++; }
             else if (status === 'running') { runningExperiments++; }
             else if (status === 'failed') { failedExperiments++; }
@@ -1879,7 +1901,14 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
           // 将状态信息放到 description，避免 label 过长/混入符号
           if (totalExperiments > 0) {
-            const bits: string[] = [`${completedExperiments}/${totalExperiments}`];
+            const bits = singleRuns ? [batchExperiments
+              ? localize('projectStructure.singleRunStatus', `${completedExperiments}/${singleRuns}`)
+              : `${completedExperiments}/${singleRuns}`] : [];
+            if (batchExperiments) {
+              const batches = localize('projectStructure.batchExperimentCount', batchExperiments);
+              bits.push(batches);
+              item.tooltip += '\n' + batches;
+            }
             if (runningExperiments > 0) {
               bits.push(`${localize('projectStructure.running')}:${runningExperiments}`);
             }
@@ -2424,6 +2453,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
         for (const entry of entries) {
           const fullPath = path.join(filePath, entry);
+          if (element.repetition && !isLocalResultPath(workspacePath, fullPath)) { continue; }
           const stat = safeStatSync(fullPath);
           if (!stat) {
             continue;
@@ -2580,7 +2610,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
       // 为每个实验目录创建节点
       for (const dir of experimentDirs) {
-        items.push(this.buildExperimentItem(this.readExperimentRun(dir)));
+        items.push(this.buildExperimentItem(this.readExperimentRun(dir, workspacePath)));
       }
 
       // 添加SIM_SETTINGS.json文件节点（如果存在）
@@ -2633,37 +2663,63 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         }
       }
 
-      // 检查run目录（运行结果分组）
       const runDir = path.join(experimentDir, 'run');
-      if (fs.existsSync(runDir)) {
-        const runFiles = fs.readdirSync(runDir);
-        // 运行中常见仅有子目录（如 agents/）尚无顶层日志文件，仍需展示「运行结果」
-        const hasRunContent = runFiles.some(file => {
-          if (file === 'pid.json') { return false; }
-          const filePath = path.join(runDir, file);
-          try {
-            const st = fs.statSync(filePath);
-            return st.isFile() || st.isDirectory();
-          } catch {
-            return false;
-          }
-        });
-
-        if (hasRunContent) {
-          // 创建运行结果分组节点
-          const runGroup = new ProjectItem(
-            isChinese ? '运行结果' : 'Run Results',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'experimentRunGroup',
-            undefined  // 不传递路径
-          );
-          (runGroup as any).runDir = runDir;
-          (runGroup as any).hypothesisId = element.hypothesisId;
-          (runGroup as any).experimentId = element.experimentId;
-          items.push(runGroup);
-        }
+      if (isLocalResultPath(workspacePath, runDir)) {
+        const run = new ProjectItem(localize('projectStructure.singleRun'),
+          vscode.TreeItemCollapsibleState.Collapsed, 'experimentRunGroup');
+        run.directoryPath = run.runDir = runDir;
+        run.hypothesisId = element.hypothesisId;
+        run.experimentId = element.experimentId;
+        const { status } = this.readExperimentRun(experimentDir, workspacePath);
+        run.runState = status === 'batches' ? 'pending' : status;
+        if (this.runResultItems(workspacePath, run).length) { items.push(run); }
       }
 
+      const batches = findReplicationBatches(workspacePath, experimentDir);
+      if (batches.length === 1) {
+        items.push(await this.buildBatchItem(workspacePath, batches[0], element));
+      } else if (batches.length > 1) {
+        const groups = new ProjectItem(localize('projectStructure.replicationGroups', batches.length),
+          vscode.TreeItemCollapsibleState.Collapsed, 'replicationGroups');
+        groups.directoryPath = path.join(experimentDir, 'batches');
+        groups.hypothesisId = element.hypothesisId;
+        groups.experimentId = element.experimentId;
+        items.push(groups);
+      }
+      return items;
+    }
+
+    if (element.type === 'replicationGroups' && element.directoryPath) {
+      const items: ProjectItem[] = [];
+      for (const batch of findReplicationBatches(workspacePath, path.dirname(element.directoryPath))) {
+        items.push(await this.buildBatchItem(workspacePath, batch, element));
+      }
+      return items;
+    }
+
+    if (element.type === 'replicationBatch' && element.directoryPath) {
+      const batch = element.directoryPath;
+      if (!isLocalResultPath(workspacePath, batch)) { return []; }
+      const registered = await this.readBatchSummary(workspacePath, element);
+      const rows = registered?.seeds;
+      const items: ProjectItem[] = [];
+      for (const row of rows ?? []) {
+        const expandable = row.selected !== undefined || Boolean(row.receipt);
+        const item = new ProjectItem(localize('projectStructure.replicationSeed', row.seed),
+          expandable ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None, 'replicationSeed');
+        item.seedResult = row;
+        item.hypothesisId = element.hypothesisId;
+        item.experimentId = element.experimentId;
+        if (row.selected !== undefined) {
+          item.runDir = path.join(row.slot, 'attempt-' + row.selected);
+          item.repetition = { batch: path.basename(batch), seed: row.seed, attempt: row.selected };
+          item.directoryPath = item.runDir;
+        } else if (row.receipt) {
+          item.directoryPath = row.slot;
+        }
+        this.describeRepetition(item, row, row.attempts.length > 1 || (row.selected ?? 0) > 1 ? row.selected : undefined);
+        items.push(item);
+      }
       return items;
     }
 
@@ -2700,104 +2756,41 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     }
 
     // 实验运行结果分组
-    if (element.type === 'experimentRunGroup') {
-      const runDir = (element as any).runDir;
-      if (!runDir || !fs.existsSync(runDir)) {
-        return [];
-      }
+    if (element.type === 'experimentRunGroup' || element.type === 'replicationSeed') {
       const items: ProjectItem[] = [];
-
-      // output.log（实验运行主日志）
-      const outputLog = path.join(runDir, 'output.log');
-      if (fs.existsSync(outputLog)) {
-        const logItem = new ProjectItem(
-          'output.log',
-          vscode.TreeItemCollapsibleState.None,
-          'file',
-          outputLog
-        );
-        logItem.tooltip = 'Experiment log (output.log)';
-        logItem.iconPath = makeThemeIcon('output', 'descriptionForeground');
-        items.push(logItem);
+      const row = element.seedResult;
+      if (row?.receipt && !element.runDir && isLocalResultPath(workspacePath, row.receipt)) {
+        items.push(new ProjectItem(path.basename(row.receipt), vscode.TreeItemCollapsibleState.None, 'file', row.receipt));
       }
-
-      // artifacts/（ask 等步骤产物）
-      const artifactsDir = path.join(runDir, 'artifacts');
-      if (fs.existsSync(artifactsDir) && fs.statSync(artifactsDir).isDirectory()) {
-        const artifactsItem = new ProjectItem(
-          'artifacts',
-          vscode.TreeItemCollapsibleState.Collapsed,
-          'file',
-          artifactsDir
-        );
-        artifactsItem.tooltip = 'Run artifacts';
-        artifactsItem.iconPath = makeThemeIcon('archive', 'charts.purple');
-        items.push(artifactsItem);
+      items.push(...this.runResultItems(workspacePath, element));
+      if (row && element.repetition && row.attempts.length > 1) {
+        const history = new ProjectItem(localize('projectStructure.attemptHistory', row.attempts.length - 1),
+          vscode.TreeItemCollapsibleState.Collapsed, 'attemptHistory');
+        history.seedResult = row;
+        history.repetition = element.repetition;
+        history.hypothesisId = element.hypothesisId;
+        history.experimentId = element.experimentId;
+        items.push(history);
       }
+      return items;
+    }
 
-      // replay/_schema.json
-      const replayDir = path.join(runDir, 'replay');
-      const replaySchema = path.join(replayDir, '_schema.json');
-      if (fs.existsSync(replaySchema)) {
-        const item = new ProjectItem(
-          localize('projectStructure.resultsDatabase'),
-          vscode.TreeItemCollapsibleState.Collapsed,
-          'file',
-          replayDir
-        );
-
-        if (element.hypothesisId && element.experimentId) {
-          item.command = {
-            command: 'aiSocialScientist.openReplay',
-            title: localize('projectStructure.openReplay'),
-            arguments: [{
-              hypothesisId: element.hypothesisId,
-              experimentId: element.experimentId,
-              filePath: replayDir
-            }]
-          };
-          item.contextValue = 'replayableDatabase';
-        }
-
-        items.push(item);
+    if (element.type === 'attemptHistory' && element.seedResult && element.repetition) {
+      const items: ProjectItem[] = [];
+      const row = element.seedResult;
+      for (const attempt of row.attempts) {
+        if (attempt === row.selected) { continue; }
+        const directory = path.join(row.slot, 'attempt-' + attempt);
+        if (!isLocalResultPath(workspacePath, directory)) { continue; }
+        const previous = new ProjectItem(localize('projectStructure.replicationAttempt', attempt),
+          vscode.TreeItemCollapsibleState.Collapsed, 'experimentRunGroup');
+        previous.runDir = previous.directoryPath = directory;
+        previous.hypothesisId = element.hypothesisId;
+        previous.experimentId = element.experimentId;
+        previous.repetition = { ...element.repetition, attempt };
+        this.describeRepetition(previous, await readAttempt(workspacePath, directory));
+        items.push(previous);
       }
-
-      // 其他可读产物（避免把大文件/缓存塞满）
-      const known = new Set(['replay', 'trace', 'agents', 'experiment_results.json', 'pid.json', 'output.log', 'artifacts']);
-      const maxBytes = 50 * 1024 * 1024; // 50MB
-      const others = listDirEntriesSafe(runDir)
-        .filter(name => !shouldHideFsEntry(name))
-        .filter(name => !known.has(name))
-        .map(name => ({ name, fullPath: path.join(runDir, name) }))
-        .filter(({ name, fullPath }) => {
-          const stat = safeStatSync(fullPath);
-          if (!stat) {
-            return false;
-          }
-          if (stat.isDirectory()) {
-            return true;
-          }
-          if (!stat.isFile()) {
-            return false;
-          }
-          if (stat.size > maxBytes) {
-            return false;
-          }
-          return shouldShowFileByExt(name);
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
-
-      for (const { name, fullPath } of others) {
-        const stat = safeStatSync(fullPath);
-        if (!stat) {
-          continue;
-        }
-        const collapsible = stat.isDirectory()
-          ? vscode.TreeItemCollapsibleState.Collapsed
-          : vscode.TreeItemCollapsibleState.None;
-        items.push(new ProjectItem(name, collapsible, 'file', fullPath));
-      }
-
       return items;
     }
 
@@ -3115,14 +3108,138 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     return [];
   }
 
-  private readExperimentRun(directory: string): ExperimentRun {
+  /** 单次运行和每个种子的尝试共用同一套结果入口。原始记录由资源管理器提供。 */
+  private runResultItems(workspace: string, run: ProjectItem): ProjectItem[] {
+    const dir = run.runDir;
+    if (!dir || !isLocalResultPath(workspace, dir)) { return []; }
+    const items: ProjectItem[] = [];
+    const leaf = vscode.TreeItemCollapsibleState.None;
+    const folder = vscode.TreeItemCollapsibleState.Collapsed;
+    const artifacts = path.join(dir, 'artifacts');
+    if (isLocalResultPath(workspace, artifacts)) {
+      const entries = listDirEntriesSafe(artifacts).filter(name => {
+        const file = path.join(artifacts, name);
+        return !shouldHideFsEntry(name) && isLocalResultPath(workspace, file)
+          && (safeStatSync(file)?.isDirectory() || shouldShowFileInTreeListing(artifacts, name, workspace));
+      });
+      if (entries.length) {
+        const target = entries.length === 1 ? path.join(artifacts, entries[0]) : artifacts;
+        items.push(new ProjectItem(localize('projectStructure.stepResults'),
+          safeStatSync(target)?.isDirectory() ? folder : leaf, 'file', target));
+      }
+    }
+
+    const replayDir = path.join(dir, 'replay');
+    if (run.hypothesisId && run.experimentId && isLocalResultPath(workspace, path.join(replayDir, '_schema.json'))) {
+      const replay = new ProjectItem(localize('projectStructure.resultsDatabase'), leaf, 'file', replayDir);
+      replay.command = {
+        command: 'aiSocialScientist.openReplay', title: localize('projectStructure.openReplay'),
+        arguments: [{ hypothesisId: run.hypothesisId, experimentId: run.experimentId, filePath: replayDir,
+          ...(run.repetition && { repetition: run.repetition }) }],
+      };
+      replay.contextValue = 'replayableDatabase';
+      items.push(replay);
+    }
+
+    // 兼容直接在运行目录写出的问卷、汇总表和图。快照与恢复文件仅在原始目录中展示。
+    const runtimeFiles = new Set(['agents', 'artifacts', 'env', 'trace', 'replay', 'input_snapshots',
+      'SOCIETY.json', 'SOCIETY_STEP.json', 'LLM_STATS.json', 'run_manifest.json',
+      'run_manifest.resume.json', 'pid.json', 'exit.json']);
+    for (const name of listDirEntriesSafe(dir).sort()) {
+      if (runtimeFiles.has(name) || shouldHideFsEntry(name) || name.startsWith('.')) { continue; }
+      const file = path.join(dir, name);
+      if (!isLocalResultPath(workspace, file)) { continue; }
+      const stat = safeStatSync(file);
+      if (stat?.isDirectory() && listDirEntriesSafe(file).some(entry => !shouldHideFsEntry(entry))) {
+        items.push(new ProjectItem(name, folder, 'file', file));
+      } else if (stat?.isFile() && stat.size <= 50 * 1024 * 1024 && shouldShowUserFacingArtifact(name)) {
+        items.push(new ProjectItem(name, leaf, 'file', file));
+      }
+    }
+    if (run.runState !== 'completed' || !items.length) {
+      const log = ['console.log', 'stderr.log', 'output.log', 'stdout.log', 'launcher.log']
+        .map(name => path.join(dir, name))
+        .filter(file => isLocalResultPath(workspace, file) && safeStatSync(file)?.isFile());
+      const selected = log.find(file => safeStatSync(file)?.size) ?? log[0];
+      if (selected) { items.unshift(new ProjectItem(localize('projectStructure.runLog'), leaf, 'file', selected)); }
+      else if (run.repetition && !items.length) {
+        const record = ['exit.json', 'pid.json'].map(name => path.join(dir, name)).find(file => isLocalResultPath(workspace, file));
+        if (record) { items.push(new ProjectItem(path.basename(record), leaf, 'file', record)); }
+      }
+    }
+    return items;
+  }
+
+  private async buildBatchItem(workspacePath: string, batch: string, parent: ProjectItem): Promise<ProjectItem> {
+    const cache = this.batchSummaries;
+    const summary = await readReplicationBatch(workspacePath, batch);
+    const item = new ProjectItem(parent.type === 'replicationGroups' ? path.basename(batch) : localize('projectStructure.replicationBatch', path.basename(batch)),
+      summary?.seeds.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
+      'replicationBatch');
+    cache.set(item, { data: summary, timestamp: Date.now() });
+    item.directoryPath = batch;
+    item.hypothesisId = parent.hypothesisId;
+    item.experimentId = parent.experimentId;
+    const tooltip: string[] = [];
+    if (summary) {
+      const counts = new Map<string, number>();
+      for (const row of summary.seeds) { counts.set(row.state, (counts.get(row.state) ?? 0) + 1); }
+      const progress = [localize('projectStructure.replicationCompleted', counts.get('completed') ?? 0, summary.seeds.length)];
+      for (const state of ['failed', 'unknown', 'running', 'awaiting_receipt', 'not_run', 'pending']) {
+        if (counts.has(state)) { progress.push(localize('projectStructure.replication.' + state) + ' ' + counts.get(state)); }
+      }
+      item.description = progress.join(' · ');
+      if (summary.temperatures) {
+        const { default: base, coder } = summary.temperatures;
+        const fallback = localize('projectStructure.providerDefault');
+        tooltip.push(localize('projectStructure.requestedTemperature', base ?? fallback));
+        if (coder !== base) { tooltip.push(localize('projectStructure.coderTemperature', coder ?? fallback)); }
+      }
+    } else {
+      item.description = localize('projectStructure.replication.invalidPlan');
+    }
+    item.tooltip = [item.description, ...tooltip, workspaceRelativeTreeTooltip(workspacePath, batch)].join('\n');
+    return item;
+  }
+
+  private async readBatchSummary(workspace: string, item: ProjectItem): Promise<BatchSummary | undefined> {
+    const cache = this.batchSummaries;
+    const previous = cache.get(item);
+    if (previous && Date.now() - previous.timestamp < this.CACHE_TTL) { return previous.data; }
+    const data = await readReplicationBatch(workspace, item.directoryPath!);
+    cache.set(item, { data, timestamp: Date.now() });
+    return data;
+  }
+
+  private describeRepetition(item: ProjectItem, summary: AttemptSummary, attempt?: number): void {
+    const details = [localize('projectStructure.replication.' + summary.state)];
+    if (attempt !== undefined) { details.push(localize('projectStructure.replicationAttempt', attempt)); }
+    item.runState = summary.state;
+    if (summary.statusPath) {
+      item.runStatusPath = summary.statusPath;
+      item.contextValue += ' hasRunStatus';
+    }
+    item.description = details.join(' · ');
+    if (summary.steps !== undefined) { details.push(localize('projectStructure.replicationSteps', summary.steps)); }
+    if (summary.seconds !== undefined) { details.push(localize('projectStructure.replicationSeconds', summary.seconds)); }
+    if (item.directoryPath) { details.push(item.directoryPath); }
+    item.tooltip = details.join('\n');
+    const state = summary.state;
+    item.iconPath = this.getExperimentStatusIcon(
+      state === 'awaiting_receipt' || state === 'not_run' ? 'pending' : state);
+  }
+
+  private readExperimentRun(directory: string, workspace: string): ExperimentRun {
+    const hasBatches = findReplicationBatches(workspace, directory).length > 0;
     const statusPath = path.join(directory, 'run', 'pid.json');
-    if (!fs.existsSync(statusPath)) { return { directory, status: 'pending' }; }
+    if (!fs.existsSync(statusPath)) {
+      return { directory, hasBatches, status: hasBatches ? 'batches' : 'pending' };
+    }
     try {
       const record = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
-      return { directory, status: this.normalizeExperimentStatus(record.status), statusPath };
+      return { directory, hasBatches, status: this.normalizeExperimentStatus(record.status), statusPath };
     } catch {
-      return { directory, status: 'unknown' };
+      return { directory, hasBatches, status: 'unknown' };
     }
   }
 
@@ -3138,7 +3255,12 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     item.directoryPath = run.directory;
     item.experimentId = experimentId;
     item.hypothesisId = hypothesisId;
-    item.description = this.getExperimentStatusLabel(run.status, isExtensionZh());
+    if (safeStatSync(path.join(run.directory, 'run', 'replay', '_schema.json'))?.isFile()) {
+      item.contextValue += ' hasReplay';
+    }
+    const status = this.getExperimentStatusLabel(run.status, isExtensionZh());
+    item.description = run.hasBatches && run.status !== 'batches'
+      ? localize('projectStructure.singleRunStatus', status) : status;
     item.iconPath = this.getExperimentStatusIcon(run.status);
     if (run.statusPath) {
       item.runStatusPath = run.statusPath;
@@ -3148,29 +3270,39 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
   }
 
   private getProjectStats(workspacePath: string): ProjectItem | undefined {
-    const groups: Record<typeof unfinishedStates[number], ExperimentRun[]> = {
-      failed: [], unknown: [], running: [], pending: [],
+    const groups: Record<typeof overviewStates[number], ExperimentRun[]> = {
+      failed: [], unknown: [], running: [], pending: [], batches: [],
     };
     let completed = 0;
-    let total = 0;
+    let singleRuns = 0;
+    let batchExperiments = 0;
     for (const hypothesis of this.findDirectories(workspacePath, /^hypothesis_\d+$/)) {
       for (const directory of this.findDirectories(hypothesis, /^experiment_\d+$/)) {
-        const run = this.readExperimentRun(directory);
-        total++;
-        if (run.status === 'completed') { completed++; }
-        else { groups[run.status].push(run); }
+        const run = this.readExperimentRun(directory, workspacePath);
+        if (run.status !== 'batches') { singleRuns++; }
+        if (run.hasBatches) { batchExperiments++; }
+        if (run.status === 'completed') {
+          completed++;
+          if (run.hasBatches) { groups.batches.push(run); }
+        } else { groups[run.status].push(run); }
       }
     }
-    if (!total) { return undefined; }
-    const active = unfinishedStates.filter(status => groups[status].length > 0);
+    if (!singleRuns && !batchExperiments) { return undefined; }
+    const active = overviewStates.filter(status => groups[status].length > 0);
     const item = new ProjectItem(localize('projectStructure.experimentStats.label'),
       active.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
       'projectStats');
-    const done = localize('projectStructure.experimentStats.done', completed, total);
-    const statuses = active.map(status =>
-      `${this.getExperimentStatusLabel(status, isExtensionZh())} ${groups[status].length}`);
-    item.description = statuses.length ? `${done} · ${statuses[0]}` : done;
-    item.tooltip = [done, ...statuses].join('\n');
+    const progress: string[] = [];
+    if (singleRuns) {
+      const done = localize('projectStructure.experimentStats.done', completed, singleRuns);
+      progress.push(batchExperiments ? localize('projectStructure.singleRunStatus', done) : done);
+    }
+    for (const status of active) {
+      if (status !== 'batches') { progress.push(`${this.getExperimentStatusLabel(status, isExtensionZh())} ${groups[status].length}`); }
+    }
+    if (batchExperiments) { progress.push(localize('projectStructure.batchExperimentCount', batchExperiments)); }
+    item.description = progress.slice(0, 2).join(' · ');
+    item.tooltip = progress.join('\n');
     item.iconPath = this.getExperimentStatusIcon(active[0] ?? 'completed');
     item.unfinishedRuns = active.flatMap(status => groups[status]);
     return item;
@@ -3194,6 +3326,8 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     switch (status) {
       case 'completed':
         return makeThemeIcon('pass-filled', 'charts.green');
+      case 'batches':
+        return makeThemeIcon('layers', 'charts.blue');
       case 'running':
         return makeThemeIcon('sync', 'charts.yellow');
       case 'failed':
@@ -3209,6 +3343,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     status: ExperimentStatus,
     isChinese: boolean
   ): string {
+    if (status === 'batches') { return localize('projectStructure.batchExperiments'); }
     if (isChinese) {
       if (status === 'completed') { return '已完成'; }
       if (status === 'running') { return '运行中'; }

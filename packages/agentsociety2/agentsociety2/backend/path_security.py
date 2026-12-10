@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -14,7 +16,9 @@ _SAFE_SEGMENT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 _SAFE_PATH_PART_RE = re.compile(
     r"^(?:[A-Za-z0-9_]|[.][A-Za-z0-9_])(?:[A-Za-z0-9_-]|[.][A-Za-z0-9_-])*$"
 )
-_ARTIFACT_NAME_RE = re.compile(r"^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*\.md|questionnaire_step_[0-9]+_[0-9]{8}_[0-9]{6}\.json)$")
+_ARTIFACT_NAME_RE = re.compile(
+    r"^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*\.md|questionnaire_step_[0-9]+_[0-9]{8}_[0-9]{6}\.json)$"
+)
 
 
 def _configured_workspace_root() -> str:
@@ -134,6 +138,95 @@ def resolve_experiment_replay_dir(
         raise HTTPException(
             status_code=404, detail=f"Replay schema not found: {schema_path}"
         )
+    return replay_dir
+
+
+def _unlinked_path(root: Path, *parts: str) -> Path:
+    target = resolve_under_root(root, *parts)
+    if target != root.joinpath(*parts):
+        raise HTTPException(400, "Replication path must not contain symbolic links")
+    return target
+
+
+def _find_batch_directory(parent: Path, batch_name: str) -> Path:
+    if parent.is_dir():
+        # 批次名由研究者指定，允许空格、中文和标点，直接匹配真实目录项。
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                if entry.name == batch_name:
+                    if entry.is_symlink():
+                        raise HTTPException(400, "Batch must not be a symbolic link")
+                    if entry.is_dir(follow_symlinks=False):
+                        return Path(entry.path)
+                    break
+    raise HTTPException(404, "Replication batch not found")
+
+
+def resolve_replication_replay_dir(
+    workspace_path: str,
+    hypothesis_id: str,
+    experiment_id: str,
+    batch_name: str,
+    seed: int,
+    attempt: str,
+) -> Path:
+    """定位实验批次内某个已登记种子的指定尝试。
+
+    :param workspace_path: 服务配置的研究工作区根目录。
+    :param hypothesis_id: 工作区中的假设编号。
+    :param experiment_id: 假设下的实验编号。
+    :param batch_name: 实验目录下 ``batches/`` 的直接子目录名。
+    :param seed: 登记计划中的 uint32 种子。
+    :param attempt: 尝试目录名，例如 ``attempt-2``。
+    :returns: 含有 ``_schema.json`` 的真实回放目录。
+    :raises HTTPException: 路径越界、计划损坏，或该种子、尝试或回放文件不存在。
+    """
+    root = resolve_workspace_root(workspace_path)
+    require_safe_segment(hypothesis_id, field="hypothesis_id")
+    require_safe_segment(experiment_id, field="experiment_id")
+    if not 0 <= seed < 2**32 or not re.fullmatch(r"attempt-[1-9][0-9]*", attempt):
+        raise HTTPException(400, "Invalid seed or attempt")
+    batches = _unlinked_path(
+        root,
+        f"hypothesis_{hypothesis_id}",
+        f"experiment_{experiment_id}",
+        "batches",
+    )
+    batch = _find_batch_directory(batches, batch_name)
+    plan_file = _unlinked_path(batch, "plan.json")
+    digest_file = _unlinked_path(batch, "plan.sha256")
+    if not (plan_file.is_file() and digest_file.is_file()):
+        raise HTTPException(404, "Replication plan not found")
+    try:
+        payload = plan_file.read_bytes()
+        if (
+            hashlib.sha256(payload).hexdigest()
+            != digest_file.read_text("ascii").strip()
+        ):
+            raise ValueError("Plan digest mismatch")
+        plan = json.loads(payload)
+        if not isinstance(plan, dict) or plan.get("schema_version") != 1:
+            raise ValueError("Unsupported plan")
+        seeds = plan.get("seeds")
+        if not isinstance(seeds, list):
+            raise ValueError("Invalid plan seeds")
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, "Invalid replication plan") from exc
+    if seed not in seeds:
+        raise HTTPException(404, "Seed is not registered in this batch")
+
+    run_dir = _unlinked_path(batch, "runs", str(seed), attempt)
+    replay_dir = _unlinked_path(run_dir, "replay")
+    schema = _unlinked_path(replay_dir, "_schema.json")
+    if not (replay_dir.is_dir() and schema.is_file()):
+        raise HTTPException(404, "Replay not found for this attempt")
+    # DuckDB 按文件模式打开分片，只允许本次尝试目录中的常规文件。
+    with os.scandir(replay_dir) as entries:
+        if any(
+            entry.name.endswith(".jsonl") and not entry.is_file(follow_symlinks=False)
+            for entry in entries
+        ):
+            raise HTTPException(400, "Replay shards must be regular files")
     return replay_dir
 
 

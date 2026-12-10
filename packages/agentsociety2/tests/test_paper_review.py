@@ -3,15 +3,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT_PATH = (
-    REPO_ROOT
-    / "extension/skills/agentsociety-paper-review/scripts/prepare_pdf_review.py"
-)
+SKILL_ROOT = REPO_ROOT / "extension/skills/agentsociety-paper-review"
+SCRIPT_PATH = SKILL_ROOT / "scripts/prepare_pdf_review.py"
+
+
+def test_bundled_review_references_exist():
+    guide = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+    references = set(re.findall(r"`(references/[^`]+?\.md)`", guide))
+    assert references
+    assert not [name for name in sorted(references) if not (SKILL_ROOT / name).is_file()]
 
 
 FAKE_POPPLER = r"""#!/usr/bin/env python3

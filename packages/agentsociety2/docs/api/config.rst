@@ -54,6 +54,10 @@ LLM Router
    :no-members:
    :no-special-members:
 
+.. autofunction:: agentsociety2.config.config.get_llm_sampling_params
+
+.. automethod:: agentsociety2.config.llm_dispatcher.ThinkingSettings.generation_kwargs
+
 .. autofunction:: agentsociety2.config.config.get_llm_router
 
 .. autofunction:: agentsociety2.config.config.get_llm_router_and_model

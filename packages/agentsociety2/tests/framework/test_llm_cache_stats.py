@@ -185,3 +185,25 @@ def test_cache_hit_rate_without_input_is_zero(stats):
 
 def test_cache_hit_rate_accepts_old_shape_stats():
     assert cache_hit_rate({"m": {"input": 100, "output": 5}}) == 0.0
+
+
+def test_society_reports_helper_usage_without_draining_or_double_counting(tmp_path):
+    from datetime import datetime
+    from unittest.mock import Mock
+
+    from agentsociety2.society import AgentSociety
+
+    router = Mock()
+    router.get_token_usages.return_value = {}
+    society = AgentSociety([], "PersonAgent", router, datetime(2026, 1, 1), tmp_path)
+    assert society.all_token_stats() == {}
+    assert society._helper is None
+    client = society._get_helper()._dispatcher
+    client._record_tokens("m", _Response(_Obj(prompt_tokens=30, completion_tokens=4)))
+    society._token_stats = {"m": {"calls": 1, "input": 10, "output": 2, "cached_input": 0}}
+    for _ in range(2):
+        assert society.all_token_stats()["m"] == {"calls": 2, "input": 40, "output": 6, "cached_input": 0}
+        saved = society.write_llm_stats_json()
+        assert saved["models"] == society.all_token_stats()
+        assert saved["helper_side"]["totals"]["calls"] == 1
+        assert saved["agent_side"]["totals"]["calls"] == 1

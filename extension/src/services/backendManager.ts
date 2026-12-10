@@ -330,6 +330,7 @@ export class BackendManager {
 
     // 显式空值覆盖父进程同名变量，避免清空设置后仍沿用旧的推理开关。
     if (envConfig.llmApiType !== undefined) { env.AGENTSOCIETY_LLM_API_TYPE = envConfig.llmApiType; }
+    if (envConfig.llmTemperature !== undefined) { env.AGENTSOCIETY_LLM_TEMPERATURE = envConfig.llmTemperature; }
     if (envConfig.llmThinkingFormat !== undefined) { env.AGENTSOCIETY_LLM_THINKING_FORMAT = envConfig.llmThinkingFormat; }
     if (envConfig.llmThinking !== undefined) { env.AGENTSOCIETY_LLM_THINKING = envConfig.llmThinking; }
     if (envConfig.llmReasoningEffort !== undefined) { env.AGENTSOCIETY_LLM_REASONING_EFFORT = envConfig.llmReasoningEffort; }
@@ -340,6 +341,7 @@ export class BackendManager {
     if (envConfig.coderLlmApiBase) { env.AGENTSOCIETY_CODER_LLM_API_BASE = envConfig.coderLlmApiBase; }
     if (envConfig.coderLlmModel) { env.AGENTSOCIETY_CODER_LLM_MODEL = envConfig.coderLlmModel; }
     if (envConfig.coderLlmApiType !== undefined) { env.AGENTSOCIETY_CODER_LLM_API_TYPE = envConfig.coderLlmApiType; }
+    if (envConfig.coderLlmTemperature !== undefined) { env.AGENTSOCIETY_CODER_LLM_TEMPERATURE = envConfig.coderLlmTemperature; }
     if (envConfig.coderLlmThinkingFormat !== undefined) { env.AGENTSOCIETY_CODER_LLM_THINKING_FORMAT = envConfig.coderLlmThinkingFormat; }
     if (envConfig.coderLlmThinking !== undefined) { env.AGENTSOCIETY_CODER_LLM_THINKING = envConfig.coderLlmThinking; }
     if (envConfig.coderLlmReasoningEffort !== undefined) { env.AGENTSOCIETY_CODER_LLM_REASONING_EFFORT = envConfig.coderLlmReasoningEffort; }

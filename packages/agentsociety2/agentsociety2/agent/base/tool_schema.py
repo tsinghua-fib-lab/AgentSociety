@@ -25,6 +25,7 @@ def react_tool_schemas(
     disable_skills: bool = False,
     readonly: bool = False,
     overrides: dict[str, dict[str, Any]] | None = None,
+    readonly_allowlist: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """为 ReAct 动作构建 OpenAI tool schema。
 
@@ -32,6 +33,7 @@ def react_tool_schemas(
     :param enable_memory: 是否暴露 memory 检索工具。
     :param disable_skills: 是否隐藏技能激活与执行工具。
     :param readonly: 是否过滤为 readonly 安全的工具。
+    :param readonly_allowlist: 只读提问可选的更小工具集合。
     :param overrides: 可选的 tool name -> 完整 tool schema dict 映射。名字
         命中键的工具被替换为给定 schema(不存在则追加)。在 ``readonly``
         过滤之前应用,因此子类可按模式替换工具(如 PersonAgent 在 ask
@@ -352,6 +354,8 @@ def react_tool_schemas(
                 tools.append(schema)
     if readonly:
         allowed = readonly_tool_names()
+        if readonly_allowlist is not None:
+            allowed.intersection_update(readonly_allowlist)
         return [item for item in tools if item["function"]["name"] in allowed]
     return tools
 
