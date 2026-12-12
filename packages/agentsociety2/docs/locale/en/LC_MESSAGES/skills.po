@@ -414,286 +414,158 @@ msgstr ""
 "# Code generation for experiment design and analysis\n"
 "export AGENTSOCIETY_CODER_LLM_MODEL=\"gpt-5.5\""
 
-#: ../../skills/literature.rst:7
-msgid "学术文献检索"
-msgstr "Literature search service"
-
 #: ../../skills/literature.rst:9
-msgid ""
-"``agentsociety-literature-search`` 通过统一的远程检索服务收集学术文献，并把结果保存到工作区 ``papers/`` "
-"目录。默认检索所有已配置数据源：``local``、``arxiv``、``crossref``、``openalex``。"
-msgstr ""
-"``agentsociety-literature-search`` Collect academic literature through a "
-"unified remote search service and save the results to the workspace "
-"``papers/`` directory. All configured data sources are retrieved by default:"
-" ``local``, ``arxiv``, ``crossref``, ``openalex``."
+msgid "文献检索"
+msgstr "Literature search"
 
 #: ../../skills/literature.rst:11
-msgid "配置项："
-msgstr "Configuration:"
+msgid "在工作区配置 LiteLLM 文献读者虚拟密钥，扩展通过共享网关选择 ``Literature``，验证其八项工具并显示可检索馆藏数。"
+msgstr ""
+"Set the LiteLLM literature reader virtual key in your workspace. The "
+"extension selects ``Literature`` through the shared gateway, verifies all "
+"eight tools, and displays the number of searchable records."
 
-#: ../../skills/literature.rst:13 ../../skills/literature.rst:115
+#: ../../skills/literature.rst:13
 msgid ""
 "LITERATURE_SEARCH_MCP_URL=https://llmapi.fiblab.net/mcp/\n"
-"LITERATURE_SEARCH_API_KEY=your-literature-search-key"
+"LITERATURE_SEARCH_API_KEY=<虚拟密钥>"
 msgstr ""
 "LITERATURE_SEARCH_MCP_URL=https://llmapi.fiblab.net/mcp/\n"
-"LITERATURE_SEARCH_API_KEY=your-literature-search-key"
+"LITERATURE_SEARCH_API_KEY=<virtual-key>"
 
 #: ../../skills/literature.rst:18
-msgid "搜索命令示例："
-msgstr "Search command example:"
-
-#: ../../skills/literature.rst:20
 msgid ""
-"python .agentsociety/bin/ags.py literature-search \"agent-based modeling social networks\"\n"
-"python .agentsociety/bin/ags.py literature-search \"urban mobility simulation LLM agents\" --year-from 2020 --year-to 2026 --multi-query"
+"python .agentsociety/bin/ags.py literature-search \"负面词汇如何影响新闻点击率\" "
+"--source local --limit 5\n"
+"python .agentsociety/bin/ags.py literature-search --tool get_paper "
+"--arguments '{\"paper_id\":\"10.1038/s41562-023-01538-4\"}'"
 msgstr ""
-"python .agentsociety/bin/ags.py literature-search \"agent-based modeling social networks\"\n"
-"python .agentsociety/bin/ags.py literature-search \"urban mobility simulation LLM agents\" --year-from 2020 --year-to 2026 --multi-query"
+"python .agentsociety/bin/ags.py literature-search \"How do negative words "
+"affect news clicks?\" --source local --limit 5\n"
+"python .agentsociety/bin/ags.py literature-search --tool get_paper "
+"--arguments '{\"paper_id\":\"10.1038/s41562-023-01538-4\"}'"
 
-#: ../../skills/literature.rst:25
-msgid "输出约定："
-msgstr "Output convention:"
-
-#: ../../skills/literature.rst:27
-msgid ""
-"``papers/literature_index.json`` 是稳定索引，记录标题、作者、年份、来源、query、分数和本地 "
-"``file_path``。"
+#: ../../skills/literature.rst:23
+msgid "文献服务提供八个只读工具。下面列的是工具名；在 LiteLLM 的调用列表中，它们带有 ``Literature-`` 前缀。"
 msgstr ""
-"``papers/literature_index.json`` is a stable index, recording title, author,"
-" year, source, query, score and local ``file_path``."
-
-#: ../../skills/literature.rst:28
-msgid ""
-"每篇文献保存为 ``papers/<title>_<timestamp>.md``，这是后续 hypothesis、analysis 与外部 "
-"``paper-toolkit`` 写作流程引用的主要本地笔记。"
-msgstr ""
-"Each document is saved as ``papers/<title>_<timestamp>.md``, which is the "
-"main local note cited by subsequent hypothesis, analysis, and the external "
-"``paper-toolkit`` writing workflow."
+"The literature service provides eight read-only tools. LiteLLM adds the "
+"``Literature-`` prefix to the tool names listed below."
 
 #: ../../skills/literature.rst:29
-msgid ""
-"检索完成后会自动尝试下载开放获取 PDF 到 ``papers/full_texts/``，路径写入 "
-"``extra_fields.full_text.file_path``；不要把索引中的 ``file_path`` 从 Markdown 笔记替换成 "
-"PDF。"
-msgstr ""
-"If the original PDF is to be downloaded, it should be placed in "
-"``papers/full_texts/`` and recorded in ``extra_fields.full_text.file_path``;"
-" do not replace ``file_path`` in the index from Markdown notes to PDF."
+msgid "工具"
+msgstr "Tool"
 
 #: ../../skills/literature.rst:30
-msgid ""
-"文献检索不会自动绕过出版商权限。PDF 下载只处理开放获取或用户授权的文件；没有开放 PDF 时，可以补充本地 Markdown 笔记并记录来源。"
+msgid "何时使用"
+msgstr "When to use it"
+
+#: ../../skills/literature.rst:31
+msgid "``literature_search``"
+msgstr "``literature_search``"
+
+#: ../../skills/literature.rst:32
+msgid "按研究问题、题名、作者或 DOI 找论文，生成待读清单。"
 msgstr ""
-"Literature search does not bypass publisher access controls. PDF downloads "
-"only process open-access or user-authorized files. If no open PDF is "
-"available, local Markdown notes may be added together with the recorded "
-"source."
+"Find papers by research question, title, author, or DOI and build a reading"
+" list."
+
+#: ../../skills/literature.rst:33
+msgid "``literature_list_journals``"
+msgstr "``literature_list_journals``"
+
+#: ../../skills/literature.rst:34
+msgid "查看馆藏期刊及其收录数量，确定期刊筛选条件。"
+msgstr ""
+"Browse the journals in the collection and their record counts to choose a "
+"journal filter."
 
 #: ../../skills/literature.rst:35
-msgid "文献技能 (literature)"
-msgstr "Literature Skill"
+msgid "``literature_resolve_dois``"
+msgstr "``literature_resolve_dois``"
+
+#: ../../skills/literature.rst:36
+msgid "一次核对 1 至 50 个 DOI，查看馆藏匹配、材料状态和引用信息。"
+msgstr ""
+"Look up 1 to 50 DOIs at a time to check collection matches, available "
+"materials, and citation details."
 
 #: ../../skills/literature.rst:37
-msgid ""
-"文献技能通过 **MCP 协议** 连接学术文献检索网关，使用工作区 ``.env`` 中的 ``LITERATURE_SEARCH_MCP_URL``"
-" 和 ``LITERATURE_SEARCH_API_KEY``（无需单独配置 Claude ``mcp.json``）。网关上的其他 MCP "
-"工具不会被文献技能调用。推荐优先使用 ``search_literature_and_save``，而不是直接调用底层 "
-"``search_literature``：前者会把检索结果落到工作区中，确保后续 Agent、Claude Code "
-"和论文写作技能都能通过本地文件继续引用这些文献。"
+msgid "``literature_get_paper``"
+msgstr "``literature_get_paper``"
+
+#: ../../skills/literature.rst:38
+msgid "查看一篇论文的题录、章节目录、PDF 页数与可用附件。"
 msgstr ""
-"The literature skill connects to the academic literature search gateway "
-"through the **MCP protocol**, using ``LITERATURE_SEARCH_MCP_URL`` and "
-"``LITERATURE_SEARCH_API_KEY`` from the workspace ``.env`` (no separate "
-"Claude ``mcp.json`` configuration needed). Other MCP tools on the gateway "
-"are not called by the literature skill. It is recommended to use "
-"``search_literature_and_save`` instead of calling the underlying "
-"``search_literature`` directly: the former will drop the search results into"
-" the workspace, ensuring that subsequent Agents, Claude Code and paper "
-"writing skills can continue to reference these documents through local "
-"files."
+"Inspect a paper’s bibliographic record, table of contents, PDF page count, "
+"and available attachments."
+
+#: ../../skills/literature.rst:39
+msgid "``literature_read``"
+msgstr "``literature_read``"
+
+#: ../../skills/literature.rst:40
+msgid "按章节或 PDF 页码读取原文，可用字符偏移续读。"
+msgstr ""
+"Read a section or PDF page. Use a character offset to continue where you "
+"left off."
+
+#: ../../skills/literature.rst:41
+msgid "``literature_search_passages``"
+msgstr "``literature_search_passages``"
 
 #: ../../skills/literature.rst:42
+msgid "跨论文检索与问题相关的原文段落。"
+msgstr "Search across papers for passages relevant to a question."
+
+#: ../../skills/literature.rst:43
+msgid "``literature_find_evidence``"
+msgstr "``literature_find_evidence``"
+
+#: ../../skills/literature.rst:44
+msgid "在指定论文中查找支持某项说法的原句，再回读上下文。"
+msgstr ""
+"Locate evidence for a claim in a specific paper, then read the surrounding "
+"text."
+
+#: ../../skills/literature.rst:45
+msgid "``literature_status``"
+msgstr "``literature_status``"
+
+#: ../../skills/literature.rst:46
+msgid "检查馆藏规模、检索来源及索引状态。"
+msgstr "Check collection size, search sources, and index status."
+
+#: ../../skills/literature.rst:48
 msgid ""
-"from pathlib import Path\n"
-"from agentsociety2.skills.literature import search_literature_and_save, load_literature_index\n"
-"\n"
-"# 搜索并保存文献（默认 10 篇、已配置数据源，并更新 papers/literature_index.json）\n"
-"result = await search_literature_and_save(\n"
-"    workspace_path=Path(\"./workspace\"),\n"
-"    query=\"agent-based modeling social networks\",\n"
-"    year_from=2020,      # 可选：年份筛选\n"
-"    year_to=2024,\n"
-"    enable_multi_query=True,  # 可选：启用多查询模式\n"
-")\n"
-"\n"
-"# 指定数据源搜索\n"
-"await search_literature_and_save(\n"
-"    workspace_path=Path(\"./workspace\"),\n"
-"    query=\"machine learning\",\n"
-"    sources=[\"local\", \"arxiv\"],  # 可选：指定数据源\n"
-")\n"
-"\n"
-"# 加载文献索引\n"
-"index = load_literature_index(workspace_path=Path(\"./workspace\"))"
+"默认检索馆藏，并单列 arXiv 预印本。筛选题录时加 ``--no-pdf``，只查本馆时加 ``--source "
+"local``。结果与引用笔记保存在工作区 ``papers/``。"
 msgstr ""
-"from pathlib import Path\n"
-"from agentsociety2.skills.hypothesis import add_hypothesis, get_hypothesis, list_hypotheses\n"
-"\n"
-"# Add a hypothesis\n"
-"add_hypothesis(\n"
-"    workspace_path=Path(\"./workspace\"),\n"
-"    hypothesis_data={\n"
-"        \"hypothesis\": {\n"
-"            \"description\": \"Higher network density leads to faster information propagation\",\n"
-"            \"rationale\": \"Higher density provides more propagation paths\",\n"
-"        },\n"
-"        \"groups\": [\n"
-"            {\n"
-"                \"name\": \"high_density\",\n"
-"                \"group_type\": \"treatment\",\n"
-"                \"description\": \"High-density network\",\n"
-"            }\n"
-"        ],\n"
-"    },\n"
-")\n"
-"\n"
-"# List hypotheses\n"
-"hypotheses = list_hypotheses(workspace_path=Path(\"./workspace\"))"
+"By default, the service searches the collection and lists arXiv preprints "
+"separately. Use ``--no-pdf`` to screen records and ``--source local`` to "
+"search only the collection. Results and citation notes are saved in the "
+"workspace’s ``papers/`` directory."
 
-#: ../../skills/literature.rst:66
-msgid "**保存结果**:"
-msgstr "**Save results**:"
-
-#: ../../skills/literature.rst:68
+#: ../../skills/literature.rst:50
 msgid ""
-"每篇检索结果都会保存为 ``papers/<title>_<timestamp>.md``。这个 Markdown "
-"文件是稳定的本地文献笔记，包含标题、检索词、年份、期刊、 DOI/URL、摘要、作者和相关内容片段。"
+"**核对原句**。跨论文查段落用 ``search_passages``；在一篇论文中查证据用 ``find_evidence``。把返回的馆藏 "
+"ID、章节或页码和字符偏移传给 ``read``，可回到引用位置。"
 msgstr ""
-"Each search result will be saved as ``papers/<title>_<timestamp>.md``. This "
-"Markdown file is a stable local literature note that contains title, search "
-"terms, year, journal, DOI/URL, abstract, author, and related content "
-"fragments."
+"**Verify a quotation.** Use ``search_passages`` to search across papers or "
+"``find_evidence`` to find evidence within one paper. Pass the returned "
+"paper ID, section or page number, and character offset to ``read`` to "
+"revisit the cited passage."
 
-#: ../../skills/literature.rst:70
+#: ../../skills/literature.rst:52
 msgid ""
-"``papers/literature_index.json`` 会同步更新。索引中的 ``file_path`` 指向本地 Markdown "
-"文献笔记，因此插件中的 ``@引用`` 可以复制为 ``@papers/<title>_<timestamp>.md``，供 Claude Code 或"
-" Agent 读取。"
+"**获取原文**。``get_paper`` 列出已有章节、PDF 页数和附件状态。馆藏有不超过 4 MiB 的 PDF "
+"时，可以通过同一网关保存原件；较大的 PDF 可阅读已提取的页文本。工作区的附件管理与引用导出见 :doc:`/user_guide"
+"/research-project`。"
 msgstr ""
-"``papers/literature_index.json`` will be updated simultaneously. "
-"``file_path`` in the index points to the local Markdown literature note, so "
-"the ``@cite`` button in the plug-in can be copied as "
-"``@papers/<title>_<timestamp>.md`` for Claude Code or Agent to read."
-
-#: ../../skills/literature.rst:73
-msgid "重复运行检索时会生成新的本地文献笔记，并追加到索引中，便于保留不同检索轮次的上下文。"
-msgstr ""
-"When a search is run repeatedly, new local literature notes are generated "
-"and appended to the index, allowing context to be retained across different "
-"search rounds."
-
-#: ../../skills/literature.rst:75
-msgid "**原文下载（由 Claude/Agent 按需执行）**:"
-msgstr "**Full-text download (on demand by Claude/Agent)**:"
-
-#: ../../skills/literature.rst:77
-msgid ""
-"``search_literature_and_save`` 默认会尝试下载开放获取的原文，可用 "
-"``download_full_text=False`` 关闭；下载失败不会把元数据笔记替换成错误文件。检索结果会尽量保留 "
-"``doi``、``url``、``pdf_url``、``full_text_url``、``download_url``、 "
-"``open_access``、``best_oa_location`` 等元信息；Claude Code 或 Agent "
-"可以基于这些线索按需下载开放获取原文。"
-msgstr ""
-"``search_literature_and_save`` attempts open-access downloads by default; "
-"set ``download_full_text=False`` to disable them. Failed downloads do not "
-"replace metadata notes with error files. Results retain metadata such as "
-"``doi``, ``url``, ``pdf_url``, ``full_text_url``, ``download_url``, "
-"``open_access`` and ``best_oa_location``; Claude Code or an agent can use "
-"these to obtain open-access full text as needed."
-
-#: ../../skills/literature.rst:82
-msgid "建议的下载约定："
-msgstr "Recommended download conventions:"
-
-#: ../../skills/literature.rst:84
-msgid "原文 PDF 放在 ``papers/full_texts/*.pdf``。"
-msgstr "The original PDF is located at ``papers/full_texts/*.pdf``."
-
-#: ../../skills/literature.rst:85
-msgid ""
-"优先使用 API 返回的 PDF 直链；arXiv 论文可从 ``/abs/<id>`` 转为 "
-"``https://arxiv.org/pdf/<id>.pdf``。"
-msgstr ""
-"Priority is given to PDF direct links returned by the API; arXiv papers can "
-"be converted from ``/abs/<id>`` to ``https://arxiv.org/pdf/<id>.pdf``."
-
-#: ../../skills/literature.rst:87
-msgid "DOI 仅作为落地页线索，不保证能直接得到 PDF；如果需要下载，应确认最终响应确实是 PDF。"
-msgstr ""
-"The DOI is only used as a landing page clue, and there is no guarantee that "
-"the PDF will be obtained directly; if you need to download it, you should "
-"confirm that the final response is indeed a PDF."
-
-#: ../../skills/literature.rst:88
-msgid "下载完成后，可在对应索引条目的 ``extra_fields[\"full_text\"]`` 中记录:"
-msgstr ""
-"After the download is completed, it can be recorded in "
-"``extra_fields[\"full_text\"]`` of the corresponding index entry:"
-
-#: ../../skills/literature.rst:90
-#, python-brace-format
-msgid ""
-"{\n"
-"  \"status\": \"downloaded\",\n"
-"  \"file_path\": \"papers/full_texts/example.pdf\",\n"
-"  \"source_url\": \"https://arxiv.org/pdf/2401.01234.pdf\"\n"
-"}"
-msgstr ""
-"{\n"
-"  \"status\": \"downloaded\",\n"
-"  \"file_path\": \"papers/full_texts/example.pdf\",\n"
-"  \"source_url\": \"https://arxiv.org/pdf/2401.01234.pdf\"\n"
-"}"
-
-#: ../../skills/literature.rst:98
-#, python-brace-format
-msgid ""
-"如果没有找到开放原文，也可以记录 ``{\"status\": \"no_candidate\"}`` 或 ``{\"status\": "
-"\"failed\", \"reason\": \"...\"}``，便于插件页面显示状态。"
-msgstr ""
-"If the open original text is not found, you can also record ``{\"status\": "
-"\"no_candidate\"}`` or ``{\"status\": \"failed\", \"reason\": \"...\"}`` to "
-"facilitate the plug-in page to display the status."
-
-#: ../../skills/literature.rst:103
-msgid ""
-"许多 CrossRef/OpenAlex 结果只提供 DOI 或落地页，不一定有开放 PDF。 Claude/Agent 不应绕过出版商权限，也不应把 "
-"HTML 落地页当作 PDF 保存。"
-msgstr ""
-"Many CrossRef/OpenAlex results only offer a DOI or landing page, not "
-"necessarily an open PDF. Claude/Agent should not bypass publisher "
-"permissions or save HTML landing pages as PDFs."
-
-#: ../../skills/literature.rst:106
-msgid ""
-"**数据源**: - ``local``: RAGFlow 本地知识库 - ``arxiv``: arXiv 预印本平台 - ``crossref``:"
-" CrossRef DOI 元数据库 - ``openalex``: OpenAlex 学术图谱"
-msgstr ""
-"**Data sources**: - ``local``: RAGFlow knowledge base - ``arxiv``: arXiv "
-"preprints - ``crossref``: CrossRef DOI metadata - ``openalex``: OpenAlex "
-"scholarly graph"
-
-#: ../../skills/literature.rst:112
-msgid ""
-"**配置**: 在 workspace ``.env`` 中配置 MCP（无需 Claude ``mcp.json``，除非要让 Claude "
-"独立连接同一网关）:"
-msgstr ""
-"**Configuration**: configure MCP in workspace ``.env``. Claude ``mcp.json`` "
-"is not needed unless Claude should independently connect to the same "
-"gateway:"
+"**Get the full text.** ``get_paper`` lists available sections, the PDF page"
+" count, and attachment status. If the collection has a PDF of up to 4 MiB, "
+"you can save the original through the same gateway. For larger PDFs, you "
+"can read the extracted page text. See :doc:`/user_guide/research-project` "
+"for workspace attachments and citation export."
 
 #: ../../skills/literature.rst:123
 msgid "假设技能 (hypothesis)"

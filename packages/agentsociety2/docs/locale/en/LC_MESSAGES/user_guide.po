@@ -1123,32 +1123,37 @@ msgid "管理文献"
 msgstr "Manage literature"
 
 #: ../../user_guide/research-project.rst:99
-msgid "侧边栏 **文献库** 用于管理本地论文资产（与 CLI ``literature-search`` 主题检索互补）："
+msgid "侧边栏的 **文献库** 管理当前研究项目的参考文献。主题检索和原文回读见 :doc:`/skills/literature`。"
 msgstr ""
-"The sidebar **Literature Library** manages local paper assets (complementary to CLI "
-"``literature-search`` topic retrieval):"
+"Use the **Literature Library** in the sidebar to manage references for the "
+"current research project. See :doc:`/skills/literature` for topic searches "
+"and reading source passages."
 
 #: ../../user_guide/research-project.rst:101
-msgid "可 **上传 PDF**；扩展会尽量从文件内容扫描 DOI / arXiv ID，并调用公开接口补全标题、作者等元数据"
+msgid ""
+"**添加已有材料**。可导入 PDF、Markdown 或输入 DOI、arXiv 编号。已有笔记需要补原件时，点该条目的「关联本地 "
+"PDF」。索引和笔记保存在 ``papers/``，附件保存在 ``papers/full_texts/``。"
 msgstr ""
-"You can **upload PDFs**; the extension best-effort scans DOI / arXiv IDs from the "
-"file and looks up title, authors, and other metadata via public APIs"
+"**Add existing materials.** Import a PDF or Markdown file, or enter a DOI "
+"or arXiv ID. To add an original file to an existing note, select **Attach "
+"local PDF** on that entry. The index and notes are stored in ``papers/`` "
+"and attachments in ``papers/full_texts/``."
 
 #: ../../user_guide/research-project.rst:102
-msgid "也可 **粘贴 DOI 或 arXiv ID** 直接入库并查找元数据"
-msgstr "You can also **paste a DOI or arXiv ID** to ingest and look up metadata"
+msgid ""
+"**阅读与保存**。「阅读馆藏正文」可选择已有章节或已索引的 PDF 页。「保存馆藏 "
+"PDF」将可获取的附件保存到工作区。只有题录时，可从「打开来源页面」查看出版方提供的材料。"
+msgstr ""
+"**Read and save.** Select **Read catalogue text** to open an available "
+"section or indexed PDF page. Use **Save catalogue PDF** to save an "
+"available attachment to the workspace. For a bibliographic record with no "
+"full text, select **Open source page** to see what the publisher offers."
 
 #: ../../user_guide/research-project.rst:103
-msgid "索引与笔记写在 ``papers/``（如 ``literature_index.json``）；全文 PDF 通常落在 ``papers/full_texts/``"
+msgid "**引用**。勾选条目后可复制 BibTeX，或写入 ``papers/library.bib``。"
 msgstr ""
-"Indexes and notes live under ``papers/`` (for example ``literature_index.json``); "
-"full-text PDFs usually land in ``papers/full_texts/``"
-
-#: ../../user_guide/research-project.rst:104
-msgid "按主题批量检索、开放获取下载仍走文献技能 / MCP，见 :doc:`/skills`"
-msgstr ""
-"Topic search and open-access downloads still go through the literature skill / MCP; see "
-":doc:`/skills`"
+"**Cite papers.** Select entries to copy their BibTeX citations or write "
+"them to ``papers/library.bib``."
 
 #: ../../user_guide/troubleshooting.rst:4
 msgid "常见问题"
