@@ -36,7 +36,7 @@
     "react-i18next": "^17.1.9",
     "react-map-gl": "^8.1.1",
     "react-plotly.js": "^4.0.0",
-    "react-router": "^8.5.2"
+    "react-router": "^8.5.3"
   },
   "devDependencies": {
     "@ant-design/pro-table": "^3.21.0",
