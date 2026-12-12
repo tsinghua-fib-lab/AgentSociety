@@ -546,6 +546,10 @@ msgstr ""
 "workspace’s ``papers/`` directory."
 
 #: ../../skills/literature.rst:50
+msgid "**本地馆藏**。截至 2026-12-12，服务有 35,457 条读者可见的去重记录。图中 26 本期刊分属 6 个学科，按刊计数合计 35,458 条。"
+msgstr "**Local holdings.** On 2026-12-12 the service reported 35,457 deduplicated records visible to readers. The 26 journals shown span six disciplines and their individual counts sum to 35,458."
+
+#: ../../skills/literature.rst:62
 msgid ""
 "**核对原句**。跨论文查段落用 ``search_passages``；在一篇论文中查证据用 ``find_evidence``。把返回的馆藏 "
 "ID、章节或页码和字符偏移传给 ``read``，可回到引用位置。"
@@ -555,7 +559,7 @@ msgstr ""
 "paper ID, section or page number, and character offset to ``read`` to "
 "revisit the cited passage."
 
-#: ../../skills/literature.rst:52
+#: ../../skills/literature.rst:64
 msgid ""
 "**获取原文**。``get_paper`` 列出已有章节、PDF 页数和附件状态。馆藏有不超过 4 MiB 的 PDF "
 "时，可以通过同一网关保存原件；较大的 PDF 可阅读已提取的页文本。工作区的附件管理与引用导出见 :doc:`/user_guide"
@@ -567,21 +571,21 @@ msgstr ""
 "can read the extracted page text. See :doc:`/user_guide/research-project` "
 "for workspace attachments and citation export."
 
-#: ../../skills/literature.rst:123
+#: ../../skills/literature.rst:68
 msgid "假设技能 (hypothesis)"
 msgstr "Hypothesis Skill"
 
-#: ../../skills/literature.rst:125 ../../skills/literature.rst:131
+#: ../../skills/literature.rst:71 ../../skills/literature.rst:77
 msgid "从文献证据到可检验假设"
 msgstr "From Literature Evidence to a Testable Hypothesis"
 
-#: ../../skills/literature.rst:133
+#: ../../skills/literature.rst:79
 msgid "检索文献后整理依据，生成假设并写入 ``HYPOTHESIS.md``，再进入实验设计。"
 msgstr ""
 "Collect literature, organize the rationale and write the hypothesis to "
 "``HYPOTHESIS.md``, then proceed to experiment design."
 
-#: ../../skills/literature.rst:135
+#: ../../skills/literature.rst:81
 #, python-brace-format
 msgid ""
 "from pathlib import Path\n"
