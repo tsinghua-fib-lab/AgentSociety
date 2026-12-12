@@ -13,13 +13,15 @@ import { filePathToAtReference } from './atReference';
 import { openWorkspaceFile } from './openWorkspaceFile';
 import { isExtensionZh } from './i18n';
 import {
+  attachLiteraturePdf,
   downloadLiteraturePdfs,
   exportLiteratureBibtex,
   importLiteratureBibtex,
   ingestByIdentifier,
   ingestLocalFile,
+  readCatalogueMaterial,
   syncLiteratureLibrary,
-  type LiteratureSyncPayload,
+  formatLiteratureSyncSummary,
 } from './services/literatureIngest';
 
 interface LiteratureEntry {
@@ -182,8 +184,43 @@ export class LiteratureIndexViewer {
       );
     } else if (duplicates > 0) {
       vscode.window.showWarningMessage(
-        isZh ? `全部为重复条目（${duplicates}）` : `All ${duplicates} item(s) already in library`
+        isZh ? `已存在 ${duplicates} 条。如要为已有题录补全文件，请点「关联本地 PDF」。` : `Already in library (${duplicates}). Use Attach local PDF on the existing entry.`
       );
+    }
+  }
+
+  private static async readCatalogue(paperId: string): Promise<void> {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root || !paperId) { return; }
+    const zh = isExtensionZh();
+    try {
+      const load = (id: string, source?: 'section' | 'page', number?: number) =>
+        vscode.window.withProgress({
+          location: vscode.ProgressLocation.Notification,
+          title: zh ? '正在读取馆藏正文…' : 'Reading catalogue text…',
+        }, () => readCatalogueMaterial(root, id, source, number));
+      const detail = await load(paperId);
+      if (!detail.ok || !detail.paper_id) { throw new Error(detail.error || paperId); }
+      const items = (detail.contents ?? []).map(part => ({
+        label: (zh ? '章节 ' : 'Section ') + part.number + ' · ' + part.title,
+        source: 'section' as 'section' | 'page', number: part.number,
+      }));
+      for (let page = 1; page <= (detail.pdf_pages ?? 0); page++) {
+        items.push({ label: (zh ? 'PDF 页 ' : 'PDF page ') + page, source: 'page', number: page });
+      }
+      if (!items.length) {
+        await vscode.window.showInformationMessage(zh ? '本篇尚无可读章节或 PDF 页。' : 'No indexed sections or PDF pages are available.');
+        return;
+      }
+      const choice = await vscode.window.showQuickPick(items, { placeHolder: detail.title || paperId });
+      if (!choice) { return; }
+      const passage = await load(detail.paper_id, choice.source, choice.number);
+      if (!passage.ok) { throw new Error(passage.error || paperId); }
+      const content = [detail.title, detail.paper_id, choice.label, '', passage.text].join('\n');
+      const doc = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
+      await vscode.window.showTextDocument(doc);
+    } catch (error) {
+      void vscode.window.showErrorMessage((zh ? '读取馆藏正文失败：' : 'Could not read catalogue text: ') + String(error));
     }
   }
 
@@ -195,23 +232,6 @@ export class LiteratureIndexViewer {
       .map((value) => Number(value))
       .filter((value) => Number.isInteger(value) && value >= 0);
     return ids.length > 0 ? ids : undefined;
-  }
-
-  private static formatSyncSummary(payload: LiteratureSyncPayload, isZh: boolean): string {
-    const meta = payload.metadata_updated ?? 0;
-    const pdf = payload.pdf_downloaded ?? 0;
-    const noCand = payload.pdf_no_candidate ?? 0;
-    const failed = (payload.metadata_failed ?? 0) + (payload.pdf_failed ?? 0);
-    if (isZh) {
-      return `同步完成：补全元数据 ${meta}，下载原文 ${pdf}`
-        + (noCand ? `，无开放 PDF ${noCand}` : '')
-        + (failed ? `，失败 ${failed}` : '')
-        + '（公开接口，不使用文献 MCP）';
-    }
-    return `Sync done: metadata ${meta}, PDFs ${pdf}`
-      + (noCand ? `, no OA PDF ${noCand}` : '')
-      + (failed ? `, failed ${failed}` : '')
-      + ' (public APIs only; literature MCP not used)';
   }
 
   private static async handleSyncLibrary(
@@ -230,8 +250,8 @@ export class LiteratureIndexViewer {
       {
         location: vscode.ProgressLocation.Notification,
         title: isZh
-          ? '正在同步完善（公开元数据 + 开放 PDF）…'
-          : 'Syncing library (public metadata + OA PDFs)…',
+          ? '正在同步完善（馆藏题录与 PDF）…'
+          : 'Syncing library (catalogue metadata and PDFs)…',
       },
       async () => {
         try {
@@ -240,7 +260,7 @@ export class LiteratureIndexViewer {
             throw new Error(payload.error || 'Sync failed');
           }
           this.refreshPanel(panel, indexPath);
-          vscode.window.showInformationMessage(this.formatSyncSummary(payload, isZh));
+          vscode.window.showInformationMessage(formatLiteratureSyncSummary(payload, isZh));
         } catch (error: any) {
           vscode.window.showErrorMessage(
             isZh
@@ -269,7 +289,7 @@ export class LiteratureIndexViewer {
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: isZh ? '正在尝试下载开放原文…' : 'Trying open-access PDF download…',
+        title: isZh ? '正在获取馆藏 PDF…' : 'Fetching catalogue PDF…',
       },
       async () => {
         try {
@@ -282,7 +302,7 @@ export class LiteratureIndexViewer {
             throw new Error(payload.error || 'Download failed');
           }
           this.refreshPanel(panel, indexPath);
-          vscode.window.showInformationMessage(this.formatSyncSummary(payload, isZh));
+          vscode.window.showInformationMessage(formatLiteratureSyncSummary(payload, isZh));
         } catch (error: any) {
           vscode.window.showErrorMessage(
             isZh
@@ -501,6 +521,25 @@ export class LiteratureIndexViewer {
           await this.handleUploadFiles(panel, filePath);
         } else if (message.command === 'syncLibrary') {
           await this.handleSyncLibrary(panel, filePath, this.parseEntryIds(message.entryIds));
+        } else if (message.command === 'attachPdf' && typeof message.note === 'string') {
+          const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          const zh = isExtensionZh();
+          if (!root) { return; }
+          const selected = await vscode.window.showOpenDialog({
+            canSelectMany: false, filters: { PDF: ['pdf'] },
+            openLabel: zh ? '关联到这篇文献' : 'Attach to this entry',
+          });
+          if (!selected?.length) { return; }
+          try {
+            const result = await attachLiteraturePdf(root, message.note, selected[0].fsPath);
+            if (!result.ok) { throw new Error(result.error); }
+            this.refreshPanel(panel, filePath);
+            void vscode.window.showInformationMessage(zh ? '已关联到工作区文献。' : 'PDF attached to the workspace entry.');
+          } catch (error) {
+            void vscode.window.showErrorMessage(String(error));
+          }
+        } else if (message.command === 'readCatalogue' && typeof message.paperId === 'string') {
+          await this.readCatalogue(message.paperId);
         } else if (message.command === 'downloadPdfs') {
           const ids = this.parseEntryIds(message.entryIds) || [];
           await this.handleDownloadPdfs(panel, filePath, ids);
@@ -1052,7 +1091,7 @@ export class LiteratureIndexViewer {
   <div class="header">
     <div>
       <h1>${isChinese ? '文献库' : 'Literature Library'}</h1>
-      <div class="subtitle">${isChinese ? '上传 PDF、粘贴 DOI 或导入 Bib；可同步补全元数据与开放原文。主题检索请用文献技能。' : 'Upload PDFs, paste a DOI, or import BibTeX. Sync fills metadata and open-access PDFs. Use the literature skill for topic search.'}</div>
+      <div class="subtitle">${isChinese ? '将 PDF、DOI 或 BibTeX 导入当前工作区；可从共享馆藏补全题录、阅读正文和保存 PDF。' : 'Import PDFs, DOIs or BibTeX into this workspace. Use the shared catalogue to fill metadata, read text and save PDFs.'}</div>
     </div>
     <div class="stats">
       ${isChinese ? `共 ${total} 篇文献` : `${total} articles`}
@@ -1063,9 +1102,9 @@ export class LiteratureIndexViewer {
   <div class="ingest-bar">
     <input type="text" id="doiInput" placeholder="${isChinese ? '粘贴 DOI 或 arXiv 编号，例如 10.1038/... 或 1706.03762' : 'Paste DOI or arXiv id, e.g. 10.1038/... or 1706.03762'}" />
     <button class="batch-btn primary" id="addDoiBtn">${isChinese ? '用 DOI 添加' : 'Add by DOI'}</button>
-    <button class="batch-btn" id="uploadBtn">${isChinese ? '上传 PDF / MD' : 'Upload PDF / MD'}</button>
+    <button class="batch-btn" id="uploadBtn">${isChinese ? '导入工作区 PDF / MD' : 'Import PDF / MD to workspace'}</button>
     <button class="batch-btn" id="importBibBtn">${isChinese ? '导入 Bib' : 'Import Bib'}</button>
-    <button class="batch-btn" id="syncBtn" title="${isChinese ? '补全缺失的作者/年份/摘要等，并尝试下载开放获取 PDF' : 'Fill missing authors/year/abstract and try open-access PDF download'}">${isChinese ? '同步完善' : 'Sync & Fill'}</button>
+    <button class="batch-btn" id="syncBtn" title="${isChinese ? '补全题录并获取可用的馆藏 PDF' : 'Fill missing metadata and save available catalogue PDFs'}">${isChinese ? '同步完善' : 'Sync & Fill'}</button>
     <button class="batch-btn" id="refreshBtn">${isChinese ? '刷新' : 'Refresh'}</button>
   </div>
 
@@ -1098,7 +1137,7 @@ export class LiteratureIndexViewer {
     <label for="selectAll" style="font-size: 12px; margin-right: 12px;">${isChinese ? '全选当前页' : 'Select this page'}</label>
     <button class="batch-btn" id="clearSelectionBtn">${isChinese ? '清除选择' : 'Clear selection'}</button>
     <button class="batch-btn primary" id="copySelectedBtn">${isChinese ? '复制选中 @引用' : 'Copy Selected @Refs'}</button>
-    <button class="batch-btn" id="downloadSelectedBtn">${isChinese ? '下载选中原文' : 'Download Selected PDFs'}</button>
+    <button class="batch-btn" id="downloadSelectedBtn">${isChinese ? '保存选中馆藏 PDF' : 'Download Selected PDFs'}</button>
     <button class="batch-btn" id="copyBibBtn">${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
     <button class="batch-btn" id="writeBibBtn">${isChinese ? '写入 library.bib' : 'Write library.bib'}</button>
     <button class="batch-btn" id="exportBtn">${isChinese ? '复制列表 CSV' : 'Copy List CSV'}</button>
@@ -1245,11 +1284,11 @@ export class LiteratureIndexViewer {
             '<div class="empty-state">' +
             '<h2>' + (isChinese ? '还没有文献' : 'No papers yet') + '</h2>' +
             '<p>' + (isChinese
-              ? '上传 PDF / Markdown，或粘贴 DOI、arXiv 编号添加。主题检索仍可用 Claude 技能 /agentsociety-literature-search。'
+              ? '可从本地导入 PDF 或 Markdown，也可按 DOI、arXiv 编号添加文献。'
               : 'Upload a PDF / Markdown file, or paste a DOI or arXiv id. Topic search still uses the /agentsociety-literature-search skill.') +
             '</p>' +
             '<div class="empty-actions">' +
-            '<button class="batch-btn primary" id="emptyUploadBtn">' + (isChinese ? '上传 PDF / MD' : 'Upload PDF / MD') + '</button>' +
+            '<button class="batch-btn primary" id="emptyUploadBtn">' + (isChinese ? '导入工作区 PDF / MD' : 'Import PDF / MD to workspace') + '</button>' +
             '<button class="batch-btn" id="emptyFocusDoiBtn">' + (isChinese ? '填写 DOI' : 'Focus DOI field') + '</button>' +
             '</div></div>';
           const emptyUpload = document.getElementById('emptyUploadBtn');
@@ -1296,10 +1335,11 @@ export class LiteratureIndexViewer {
         const url = getEntryUrl(entry);
         const fullText = extraFields.full_text || {};
         const fullTextPath = typeof fullText.file_path === 'string' ? fullText.file_path : '';
-        const sourceUrl = typeof fullText.source_url === 'string' && fullText.source_url
+        const sourceUrl = typeof fullText.source_url === 'string' && /^https?:/i.test(fullText.source_url)
           ? fullText.source_url
           : (url || doiUrl);
         const originalTarget = fullTextPath || sourceUrl;
+        const readerId = extraFields.paper_id || doi || (entry.source === 'local' ? articleId : '');
         const fullTextEnriched = fullText.enriched === true;
         const fullTextStatus = typeof fullText.status === 'string' ? fullText.status : '';
         const fullTextLabel = fullTextPath
@@ -1307,7 +1347,7 @@ export class LiteratureIndexViewer {
           : fullTextEnriched
             ? (isChinese ? '原文不可下载，笔记已人工补充' : 'PDF unavailable; note manually supplemented')
             : fullTextStatus === 'no_candidate'
-              ? (isChinese ? '未找到开放 PDF' : 'No open PDF found')
+              ? (isChinese ? '未取得馆藏 PDF 附件' : 'Catalogue PDF attachment unavailable')
               : fullTextStatus === 'failed'
                 ? (isChinese ? '原文 PDF 下载失败' : 'Full-text PDF download failed')
                 : sourceUrl
@@ -1323,7 +1363,7 @@ export class LiteratureIndexViewer {
             <div class="entry-abstract">
               <div class="abstract-preview" id="abstract-preview-\${index}">\${escapeHtml(abstract.substring(0, 300))}\${needsTruncate ? '...' : ''}</div>
               <div class="abstract-full" id="abstract-full-\${index}">\${escapeHtml(abstract)}</div>
-              \${needsTruncate ? \`<button type="button" class="abstract-toggle" onclick="toggleAbstract(\${index})">\${isChinese ? '展开全文' : 'Show more'}</button>\` : ''}
+              \${needsTruncate ? \`<button type="button" class="abstract-toggle" onclick="toggleAbstract(\${index})">\${isChinese ? '展开摘要' : 'Show full abstract'}</button>\` : ''}
             </div>
           \`;
         }
@@ -1344,8 +1384,10 @@ export class LiteratureIndexViewer {
           \${sourceUrl ? \`<div class="file-path">🔗 \${isChinese ? '原文链接' : 'Source'}: \${escapeHtml(sourceUrl)}</div>\` : ''}
           <div class="file-path">\${fullTextPath ? '📎' : 'ⓘ'} \${escapeHtml(fullTextLabel)}\${fullTextPath ? \`: \${escapeHtml(fullTextPath)}\` : ''}\${fullTextReason ? \` · \${escapeHtml(fullTextReason)}\` : ''}</div>
           <div class="entry-actions">
-            \${originalTarget ? \`<button class="action-btn primary" data-original-target="\${escapeHtml(originalTarget)}" data-is-local-file="\${fullTextPath ? 'true' : 'false'}" onclick="handleOpenOriginal(this)">\${isChinese ? '查看原文' : 'View Original'}</button>\` : ''}
-            \${!fullTextPath ? \`<button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleDownloadEntry(this)">\${isChinese ? '获取原文' : 'Fetch PDF'}</button>\` : ''}
+            \${originalTarget ? \`<button class="action-btn primary" data-original-target="\${escapeHtml(originalTarget)}" data-is-local-file="\${fullTextPath ? 'true' : 'false'}" onclick="handleOpenOriginal(this)">\${isChinese ? (fullTextPath ? '打开本地 PDF' : '打开来源页面') : (fullTextPath ? 'Open local PDF' : 'Open source page')}</button>\` : ''}
+            \${readerId ? \`<button class="action-btn" data-paper-id="\${escapeHtml(String(readerId))}" onclick="vscodeApi.postMessage({command: 'readCatalogue', paperId: this.dataset.paperId})">\${isChinese ? '阅读馆藏正文' : 'Read catalogue text'}</button>\` : ''}
+            \${filePath && !fullTextPath ? \`<button class="action-btn" data-note="\${escapeHtml(filePath)}" onclick="vscodeApi.postMessage({command:'attachPdf',note:this.dataset.note})">\${isChinese ? '关联本地 PDF' : 'Attach local PDF'}</button>\` : ''}
+            \${!fullTextPath ? \`<button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleDownloadEntry(this)">\${isChinese ? '保存馆藏 PDF' : 'Save catalogue PDF'}</button>\` : ''}
             \${filePath ? \`<button class="action-btn" data-original-target="\${escapeHtml(filePath)}" data-is-local-file="true" onclick="handleOpenOriginal(this)">\${isChinese ? '查看笔记' : 'View Note'}</button>\` : ''}
             \${filePath ? \`<button class="action-btn" onclick="copyAtReferenceForEntry(this)">\${isChinese ? '复制 @引用' : 'Copy @Ref'}</button>\` : ''}
             <button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleCopyEntryBib(this)">\${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
@@ -1367,7 +1409,7 @@ export class LiteratureIndexViewer {
       if (full.classList.contains('show')) {
         full.classList.remove('show');
         preview.classList.remove('hide');
-        toggle.textContent = isChinese ? '展开全文' : 'Show more';
+        toggle.textContent = isChinese ? '展开摘要' : 'Show full abstract';
       } else {
         full.classList.add('show');
         preview.classList.add('hide');

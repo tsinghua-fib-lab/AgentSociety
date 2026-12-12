@@ -1,12 +1,12 @@
 """文献库同步、PDF 下载与 BibTeX 导入导出的扩展端辅助函数。
 
-仅插件侧使用：公共元数据 API + 本地文件，**不**调用文献 MCP 网关
-（主题检索仍走付费技能路径）。
+通过 LiteLLM 文献读者获取题录和 PDF，工作区文件用于索引和引用导出。
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import re
 from dataclasses import asdict, dataclass
@@ -27,9 +27,9 @@ from agentsociety2.skills.literature.formatter import (
 from agentsociety2.skills.literature.full_text import (
     download_entry_pdf,
     entry_extra_fields,
-    full_text_status,
     index_entries,
     load_literature_index_dict,
+    register_pdf,
     save_literature_index_dict,
 )
 from agentsociety2.skills.literature.ingest import (
@@ -38,6 +38,7 @@ from agentsociety2.skills.literature.ingest import (
     find_duplicate_index,
     load_or_create_index,
 )
+from agentsociety2.skills.literature.mcp_client import call_literature_mcp_tool
 from agentsociety2.skills.literature.models import LiteratureEntry
 
 
@@ -274,9 +275,6 @@ def download_missing_pdfs(
     downloaded = skipped = failed = no_candidate = 0
 
     for _, entry in _select_entries(data, entry_ids):
-        if not force and full_text_status(entry) == "downloaded":
-            skipped += 1
-            continue
         outcome = download_entry_pdf(
             workspace,
             entry,
@@ -506,6 +504,48 @@ def import_bibtex(workspace: Path, bib_path: Path) -> dict[str, Any]:
     return {"added": added, "duplicates": duplicates, "parsed": len(records)}
 
 
+async def read_material(
+    paper_id: str, source: str | None, number: int
+) -> dict[str, Any]:
+    """Return the catalogue contents, or the complete text of one selected section or page."""
+    if source is None:
+        detail = await call_literature_mcp_tool(
+            kind="get_paper", arguments={"paper_id": paper_id}
+        )
+        return {
+            key: detail.get(key)
+            for key in ("paper_id", "title", "contents", "pdf_pages")
+        }
+    offset = 0
+    parts = []
+    while True:
+        result = await call_literature_mcp_tool(
+            kind="read",
+            arguments={
+                "paper_id": paper_id,
+                "source": source,
+                "number": number,
+                "offset": offset,
+                "limit": 16000,
+            },
+        )
+        text = result["text"]
+        if (
+            result["paper_id"],
+            result["source"],
+            result["number"],
+            result["offset"],
+        ) != (paper_id, source, number, offset):
+            raise ValueError("The returned passage location does not match the request")
+        parts.append(text)
+        following = result["next_offset"]
+        if following is None:
+            return {"text": "".join(parts)}
+        if not text or following != offset + len(text):
+            raise ValueError("Invalid continuation offset for the selected passage")
+        offset = following
+
+
 def _parse_entry_ids(raw: str | None) -> list[int] | None:
     if not raw:
         return None
@@ -531,6 +571,19 @@ def _build_parser() -> argparse.ArgumentParser:
     dl = sub.add_parser("download-pdf", help="Download OA PDF for entries")
     dl.add_argument("--entries", help="Comma-separated 0-based entry ids")
     dl.add_argument("--force", action="store_true")
+
+    attach = sub.add_parser(
+        "attach-pdf", help="Attach a local PDF to an existing workspace note"
+    )
+    attach.add_argument("note")
+    attach.add_argument("file", type=Path)
+
+    read = sub.add_parser(
+        "read-material", help="List contents or read one catalogue section or PDF page"
+    )
+    read.add_argument("paper_id")
+    read.add_argument("--source", choices=("section", "page"))
+    read.add_argument("--number", type=int, default=1)
 
     export_bib = sub.add_parser("export-bib", help="Export BibTeX / write library.bib")
     export_bib.add_argument("--entries", help="Comma-separated 0-based entry ids")
@@ -567,6 +620,23 @@ def main(argv: list[str] | None = None) -> int:
                 force=args.force,
             )
             payload = {"ok": True, **stats.to_dict()}
+        elif args.command == "attach-pdf":
+            index_path, data = load_literature_index_dict(workspace)
+            matches = [
+                entry
+                for entry in index_entries(data)
+                if entry.get("file_path") == args.note
+            ]
+            if len(matches) != 1:
+                raise ValueError("Select a single existing workspace note")
+            rel = register_pdf(workspace, matches[0], args.file)
+            save_literature_index_dict(index_path, data)
+            payload = {"ok": True, "file_path": rel}
+        elif args.command == "read-material":
+            payload = {
+                "ok": True,
+                **asyncio.run(read_material(args.paper_id, args.source, args.number)),
+            }
         elif args.command == "export-bib":
             result = export_bibtex(
                 workspace,
@@ -577,7 +647,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = import_bibtex(workspace, args.file)
             payload = {"ok": True, **result}
-    except (ValueError, FileNotFoundError, OSError, IndexError, TypeError) as exc:
+    except (
+        ValueError,
+        OSError,
+        IndexError,
+        TypeError,
+        RuntimeError,
+        ExceptionGroup,
+    ) as exc:
         payload = {"ok": False, "error": str(exc)}
         if args.json:
             print(json.dumps(payload, ensure_ascii=False))

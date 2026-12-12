@@ -26,4 +26,4 @@ When a project is ready to hand off, use **Export Workspace** in the sidebar. Th
 
 ### Literature library tip
 
-The sidebar **Literature Library** can upload PDFs or ingest a pasted DOI / arXiv ID, with best-effort metadata lookup. Topic-wide search still goes through the literature skill / MCP.
+In the **Literature Library**, import a PDF or enter a DOI or arXiv ID. Use **Attach local PDF** to add a file to an existing entry, **Read catalogue text** to open a section or indexed PDF page, or select entries to copy their BibTeX citations.

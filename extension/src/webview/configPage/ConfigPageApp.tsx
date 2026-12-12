@@ -560,6 +560,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       }
     }
     advancedKeyValidateTimersRef.current = {};
+    delete pendingLlmValidationRef.current.literature;
     advancedKeyPrevFingerprintRef.current = {};
     advancedKeyValidFingerprintRef.current = {};
     defaultValidFingerprintRef.current = null;
@@ -1085,7 +1086,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           literature: { validating: true, valid: null, error: null },
         }));
-        vscode.postMessage({ command: 'validateLiteratureSearch', config: values });
+        const requestId = ++validationSequenceRef.current;
+        pendingLlmValidationRef.current.literature = { requestId, fingerprint: getAdvancedKeyFingerprint('literature', values) };
+        vscode.postMessage({ command: 'validateLiteratureSearch', config: values, requestId });
       }
     },
     [t, vscode, getDefaultLlmFingerprint]
@@ -1669,19 +1672,25 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           vscode.postMessage({ command: 'clearDefaultLlmValidation' });
         }
       } else if (message.command === 'literatureValidationResult') {
-        const msg = message as { success?: boolean; error?: string; sources?: Record<string, unknown> };
+        const msg = message as { requestId?: number; success?: boolean; error?: string; statusTool?: string; toolCount?: number; records?: number };
+        const pending = pendingLlmValidationRef.current.literature;
+        if (!pending || pending.requestId !== msg.requestId || pending.fingerprint !== getAdvancedKeyFingerprint('literature', effectiveConfigRef.current)) { return; }
+        delete pendingLlmValidationRef.current.literature;
+        const readerStatus = msg.success && msg.statusTool && msg.toolCount !== undefined && msg.records !== undefined
+          ? { statusTool: msg.statusTool, toolCount: msg.toolCount, records: msg.records }
+          : undefined;
         setValidationState(prev => ({
           ...prev,
-          literature: { validating: false, valid: msg.success ?? false, error: msg.error || null },
+          literature: { validating: false, valid: msg.success ?? false, error: msg.error || null, readerStatus },
         }));
         if (msg.success) {
           markValidFingerprint('literature');
         }
-        if (msg.success && msg.sources && literatureValidateManualRef.current) {
+        if (msg.success && msg.statusTool && literatureValidateManualRef.current) {
           notification.success({
             message: t('configPage.validation.literatureValidateSuccess'),
             description: t('configPage.validation.literatureValidateSuccessDesc', {
-              sources: Object.keys(msg.sources).join(', '),
+              tool: msg.statusTool, count: msg.toolCount, records: msg.records?.toLocaleString(),
             }),
             placement: 'top',
           });

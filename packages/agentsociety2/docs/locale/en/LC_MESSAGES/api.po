@@ -5841,17 +5841,17 @@ msgstr "Sanitized filename safe for filesystem"
 msgid "通过 MCP 网关检索学术文献。"
 msgstr "Search academic literature through the MCP gateway."
 
-#: agentsociety2.skills.literature.core.search_literature:3 of
-msgid "检索词；检测到中文时会先翻译成英文。"
-msgstr "Search query (supports Chinese, will be translated to English)"
+#: of agentsociety2.skills.literature.core.search_literature:3
+msgid "检索词；中文问题原样提交给网关。"
+msgstr "Search query. Chinese questions are sent to the gateway as written."
 
 #: agentsociety2.skills.literature.core.search_literature:4 of
 msgid "每个子查询返回的文章数上限（默认 10）。"
 msgstr "Number of articles to return (default: 10)"
 
-#: agentsociety2.skills.literature.core.search_literature:5 of
-msgid "用于翻译与查询拆分的 LLM router。"
-msgstr "LLM router for translation and query splitting."
+#: of agentsociety2.skills.literature.core.search_literature:5
+msgid "启用多查询时用于拆分的 LLM router。"
+msgstr "LLM router used to split a query when multi-query search is enabled."
 
 #: agentsociety2.skills.literature.core.search_literature:6 of
 msgid "可选的起始发表年份过滤。"
@@ -5861,19 +5861,21 @@ msgstr "Filter by publication year (start)"
 msgid "可选的结束发表年份过滤。"
 msgstr "Filter by publication year (end)"
 
-#: agentsociety2.skills.literature.core.search_literature:8 of
-msgid "可选数据源列表（``local`` 、``arxiv`` 、``crossref`` 、``openalex`` ）；默认全部。"
+#: of agentsociety2.skills.literature.core.search_literature:8
+msgid "可选来源 local、arxiv、crossref、openalex、pubmed、doaj，省略时由读者服务选择。"
 msgstr ""
-"Optional source list (``local``, ``arxiv``, ``crossref``, ``openalex``); "
-"default all."
+"Optional sources: local, arxiv, crossref, openalex, pubmed, and doaj. Omit "
+"this parameter to let the reader service choose."
 
-#: agentsociety2.skills.literature.core.search_literature:9 of
-msgid "本地索引相似度阈值（0.0–1.0）。"
-msgstr "Local index similarity threshold (0.0–1.0)."
+#: of agentsociety2.skills.literature.core.search_literature:9
+msgid "旧版相似度阈值。新版使用服务端排序，传入此参数会报错。"
+msgstr ""
+"Legacy similarity threshold. The service ranks results and raises an error "
+"if this parameter is supplied."
 
-#: agentsociety2.skills.literature.core.search_literature:10 of
-msgid "本地混合检索的向量权重（0.0–1.0）。"
-msgstr "Vector weight for hybrid local search (0.0–1.0)."
+#: of agentsociety2.skills.literature.core.search_literature:10
+msgid "旧版向量权重。传入此参数会报错。"
+msgstr "Legacy vector weight. Supplying this parameter raises an error."
 
 #: agentsociety2.skills.literature.core.search_literature:11 of
 msgid "响应中每个 chunk 的最大字符数。"
@@ -5923,9 +5925,9 @@ msgstr ""
 msgid "检索文献并将结果保存到工作区"
 msgstr "Search for literature and save results to workspace"
 
-#: agentsociety2.skills.literature.search.search_literature_and_save:3 of
-msgid "检索词（支持中文，会自动翻译成英文）"
-msgstr "Search query (supports Chinese, will be translated to English)"
+#: of agentsociety2.skills.literature.search.search_literature_and_save:3
+msgid "检索词（支持直接提交中文问题）"
+msgstr "Search query (Chinese questions can be submitted directly)"
 
 #: agentsociety2.skills.literature.search.search_literature_and_save:5 of
 msgid "可选的 litellm router；省略时使用默认的 LLM dispatcher。"
@@ -5944,9 +5946,9 @@ msgstr "Filter by publication year (start)"
 msgid "按发表年份过滤（结束）"
 msgstr "Filter by publication year (end)"
 
-#: agentsociety2.skills.literature.search.search_literature_and_save:9 of
-msgid "要检索的数据源（默认：全部来源）"
-msgstr "Data sources to search (default: all sources)"
+#: of agentsociety2.skills.literature.search.search_literature_and_save:9
+msgid "要检索的数据源（默认：本地馆藏与 arXiv）"
+msgstr "Sources to search (defaults to the local collection and arXiv)"
 
 #: agentsociety2.skills.literature.search.search_literature_and_save:10 of
 msgid "启用多查询模式，将复杂查询拆分为子主题"

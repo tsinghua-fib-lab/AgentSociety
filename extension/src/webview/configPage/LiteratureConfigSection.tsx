@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Collapse } from 'antd';
+import { Collapse, Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type { ValidationState } from './types';
@@ -46,6 +46,15 @@ export function LiteratureConfigSection({
           size="small"
           primary={false}
         />
+        {validationState.readerStatus && (
+          <Typography.Paragraph role="status" type="secondary" style={{ margin: '8px 0 0', overflowWrap: 'anywhere' }}>
+            {t('configPage.validation.literatureValidateSuccessDesc', {
+              tool: validationState.readerStatus.statusTool,
+              count: validationState.readerStatus.toolCount,
+              records: validationState.readerStatus.records.toLocaleString(),
+            })}
+          </Typography.Paragraph>
+        )}
       </div>
     </div>
   );

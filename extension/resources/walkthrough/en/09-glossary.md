@@ -52,7 +52,7 @@ Quick index: [A](#a) · [B-C](#b-c) · [D-E](#d-e) · [F-I](#f-i) · [L-M](#l-m)
 
 | Term | Meaning |
 |------|---------|
-| **Literature Library** | The project area for paper PDFs, Markdown notes, literature indexes, and research materials. Supports PDF upload or pasted DOI / arXiv IDs with best-effort metadata lookup. |
+| **Literature Library** | The project area for paper PDFs, Markdown notes, literature indexes, and research materials. Import a local PDF or look up a reference by DOI or arXiv ID. |
 | **LLM** | A large language model such as GPT, Claude, DeepSeek, or Qwen. |
 | **MCP** | Model Context Protocol, which lets coding assistants such as Claude Code connect to external tools, remote HTTP/SSE services, or local backends. |
 | **Model** | The model name used for requests. Model names differ across providers. |

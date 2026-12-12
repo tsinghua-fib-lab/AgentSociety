@@ -392,7 +392,7 @@
       "simulationIntroTitle": "Default model for the simulation backend",
       "simulationIntroBody": "Saved to workspace .env for experiments and backend calls. Independent from CLI gateway settings below.",
       "literatureIntroTitle": "Academic literature search",
-      "literatureIntroBody": "Set the literature search service URL and API key for topic search. You can reuse the Fiblab LLM API key above."
+      "literatureIntroBody": "Enter the service URL and your LiteLLM key, then select Validate Configuration. Once connected, you can search for papers, read full text and find passages to cite."
     },
     "setupGuide": {
       "wizardTitle": "Setup wizard",
@@ -713,7 +713,7 @@
     },
     "literature": {
       "title": "Academic Literature Search",
-      "hint": "Connect to the academic literature search gateway via MCP",
+      "hint": "Search the catalogue, read full text and find evidence through LiteLLM.",
       "validateConfig": "Validate Configuration",
       "validateSuccess": "Validation Successful"
     },
@@ -752,10 +752,10 @@
       },
       "literature": {
         "title": "Academic literature search",
-        "apiUrl": "Academic literature search MCP URL",
+        "apiUrl": "LiteLLM literature MCP URL",
         "apiUrlPlaceholder": "https://llmapi.fiblab.net/mcp/",
-        "apiKey": "Academic literature search API Key",
-        "apiKeyPlaceholder": "sk-... (LiteLLM virtual key with academic literature search access)"
+        "apiKey": "LiteLLM virtual key",
+        "apiKeyPlaceholder": "Enter a key with access to literature search"
       }
     },
     "notifications": {
@@ -786,7 +786,7 @@
       "needsApiBase": "Please enter the current API URL, or fill in the default LLM API URL above",
       "literatureUrlRequired": "Please enter the academic literature search MCP URL",
       "literatureValidateSuccess": "Academic literature search configuration validated",
-      "literatureValidateSuccessDesc": "Connected. Data sources: {{sources}}",
+      "literatureValidateSuccessDesc": "Called {{tool}}. Verified {{count}} reader tools and {{records}} searchable catalogue records.",
       "literatureAuthRequired": "API key is required",
       "literatureAuthInvalid": "API key is invalid or expired",
       "literatureGatewayError": "Literature search gateway unavailable (HTTP {{status}}). Check the MCP URL and ensure your key has literature search access.",
@@ -1092,7 +1092,7 @@
     "mcpBuiltinEmpty": "Literature MCP not configured yet (set URL and Key on the config page)",
     "mcpCustomSection": "Custom MCP",
     "mcpCustomSectionHint": "Saving or selecting a client syncs automatically. Supports local stdio and remote HTTP services.",
-    "mcpBuiltinLiteratureDesc": "Academic literature search (HTTP); URL/Key on config page",
+    "mcpBuiltinLiteratureDesc": "Eight Literature reader tools. Check the connection in the Literature MCP configuration tab.",
     "mcpRecommended": "Recommended presets",
     "mcpAddPresetAction": "Click to add",
     "mcpPresetAgentsocietyDesc": "Local FastAPI backend via uv + agentsociety2. Best for experiments and replay tools.",

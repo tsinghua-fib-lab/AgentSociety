@@ -89,7 +89,7 @@ hypothesis_1/experiment_1/
 - **研究工作区**：项目树、文献索引、假设与实验目录、技能管理
 - **分享工作区**：选择研究问题、实验、数据、报告和技能生成分享包；导入时新建项目目录且不覆盖已有内容（不含密钥、`.env`、本地 IDE 状态）
 - **配置向导**：仿真 LLM（含可选 thinking 开关与推理力度）、工作区 `.env`、后端、文献 MCP、CLI 网关；支持从 agentsociety2.fiblab.net 导入 Web 端配置（含网关供应商）
-- **文献库**：上传 PDF 或粘贴 DOI / arXiv ID，尽量补全元数据；主题检索仍走文献技能 / MCP
+- **文献库**：用 DOI 或 arXiv 编号查找题录，给已有笔记关联本地 PDF，阅读馆藏章节或 PDF 页，按所选文献导出 BibTeX
 - **技能市场**：统一技能卡片；Agent 技能与 Claude 技能安装、版本管理，支持 GitHub / GitLab / Gitee 技能源；MCP 市场支持外部注册源浏览、MCP 导入（Claude / Codex / 文件 / 粘贴）与授权入口管理
 - **本地 AI Gateway**：Anthropic Messages / OpenAI Chat / Responses 协议转换、用量统计、故障转移、请求整流
 - **Claude Code / Codex**：共享供应商池；官方订阅支持 CLI 登录与 Codex 设备登录；供应商余额 / 额度查询；Codex 模型目录自动写入 `~/.codex/agentsociety-model-catalog.json`
@@ -148,7 +148,7 @@ npm run build            # 或 npm run dev（watch）
 3. 按向导完成：仿真 LLM（可设 thinking）→ 保存 `.env` → 启动后端 →（可选）文献 / CLI 网关
 4. 也可运行 **「AI Social Scientist: 打开快速入门」** 查看入门指南（标题与正文随界面语言切换）
 5. 需要把项目交给同事时，用侧边栏 **导出工作区** 选择关键研究内容；对方用 **导入工作区** 选择上级目录并新建项目，打开后再填写自己的密钥
-6. 侧边栏 **文献库** 可上传 PDF 或粘贴 DOI / arXiv ID；主题检索仍用文献技能 / MCP
+6. 在配置页的 **文献 MCP** 填写网关地址和密钥，点击 **验证配置** 查看连接状态。按主题找论文可使用[文献检索技能](skills/agentsociety-literature-search/SKILL.md)；阅读章节、管理 PDF 和导出引用请打开侧边栏 **文献库**。
 
 ### 前置要求
 
@@ -170,7 +170,8 @@ npm run build            # 或 npm run dev（watch）
 | `AGENTSOCIETY_LLM_TEMPERATURE` / `AGENTSOCIETY_CODER_LLM_TEMPERATURE` | 生成请求温度，留空使用服务端默认值，Coder 留空继承默认角色。配置页的“采样与推理设置”可修改并验证。 |
 | `AGENTSOCIETY_LLM_THINKING_FORMAT`                                                  | 推理控制字段名（可选；留空 = 不发送该参数）                   |
 | `AGENTSOCIETY_LLM_EXTRA_BODY`                                                       | 附加请求体 JSON（可选；留空 = 不发送该参数）                  |
-| `LITERATURE_SEARCH_API_KEY`                                                         | 文献 MCP（可选）                                              |
+| `LITERATURE_SEARCH_MCP_URL` | 文献读者网关，默认 `https://llmapi.fiblab.net/mcp/` |
+| `LITERATURE_SEARCH_API_KEY`                                                         | 获准访问 `Literature` 八项读者工具的 LiteLLM 虚拟密钥                                              |
 | `PYTHON_PATH`                                                                       | Python 解释器（可自动检测；Coder 上建议显式设置以加快激活）   |
 | `BACKEND_HOST`                                                                      | 后端地址（默认 `127.0.0.1`）                                  |
 | `BACKEND_PORT`                                                                      | 本地后端端口                                                  |

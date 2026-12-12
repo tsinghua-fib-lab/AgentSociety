@@ -10,7 +10,7 @@ Open the config page and follow the **setup wizard** on first use:
 2. **Simulation LLM** — API base, key, and model; optional reasoning (thinking) on/off
 3. **Save** — write workspace `.env`
 4. **Start backend** — save and start the local service
-5. **Literature MCP** (optional)
+5. **Literature MCP** (optional) — Enter the LiteLLM literature service URL and an authorized key, then select **Validate Configuration** to see the available tool count and searchable catalogue size.
 6. **EasyPaper** (optional) — LLM and optional VLM for paper generation
 7. **CLI gateway** (optional) — Claude Code / Codex
 

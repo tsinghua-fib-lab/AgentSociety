@@ -97,6 +97,17 @@ export function normalizeMcpHttpEndpoint(mcpUrl: string): string | null {
   } catch { return null; }
 }
 
+/** Scope the shared Fiblab gateway to the current literature reader for raw MCP clients as well. */
+export function literatureGatewayHeaders(url: string, apiKey: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = apiKey.trim();
+  if (token) { headers.Authorization = /^bearer /i.test(token) ? token : `Bearer ${token}`; }
+  if (normalizeMcpHttpEndpoint(url)?.replace(/\/$/, '') === 'https://llmapi.fiblab.net/mcp') {
+    headers['x-mcp-servers'] = 'Literature';
+  }
+  return headers;
+}
+
 export function mcpSessionHeaders(init: McpRpcResponse, headers?: Record<string, string>): Record<string, string> {
   const result = init.data?.result as { protocolVersion?: string } | undefined;
   const session = init.headers.get('mcp-session-id');

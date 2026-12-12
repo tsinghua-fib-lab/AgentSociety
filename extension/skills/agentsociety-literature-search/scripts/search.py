@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Literature search CLI script"""
 
-import asyncio
 import argparse
+import asyncio
 import os
 import sys
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 
@@ -31,12 +32,12 @@ sys.path.insert(0, str(workspace_root / "packages" / "agentsociety2"))
 def _import_literature_api():
     """按需导入 literature API，保证未安装时仍能解析 --help。"""
     try:
+        from agentsociety2.config import get_llm_router
         from agentsociety2.skills.literature import (
-            search_literature_and_save,
             format_search_results,
             generate_summary,
+            search_literature_and_save,
         )
-        from agentsociety2.config import get_llm_router
     except ImportError as exc:
         raise SystemExit(
             "agentsociety2 is not available in the current Python interpreter. "
@@ -53,7 +54,7 @@ def _import_literature_api():
 
 async def main():
     parser = argparse.ArgumentParser(description="Search academic literature")
-    parser.add_argument("query", help="Search query")
+    parser.add_argument("query", nargs="?", help="Search query")
     parser.add_argument(
         "--limit", type=int, default=10, help="Number of articles (default: 10)"
     )
@@ -70,8 +71,45 @@ async def main():
         help="Enable multi-query mode (split complex queries into subtopics)",
     )
 
+    parser.add_argument(
+        "--source",
+        action="append",
+        choices=["local", "arxiv", "crossref", "openalex", "pubmed", "doaj"],
+    )
+    parser.add_argument("--no-pdf", action="store_true")
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Ask the configured LLM for a separate summary",
+    )
+    parser.add_argument(
+        "--tool",
+        choices=[
+            "search",
+            "status",
+            "list_journals",
+            "resolve_dois",
+            "get_paper",
+            "read",
+            "search_passages",
+            "find_evidence",
+        ],
+    )
+    parser.add_argument("--arguments", default="{}", help="JSON object for --tool")
     args = parser.parse_args()
+    if args.tool:
+        import json
 
+        from agentsociety2.skills.literature.mcp_client import call_literature_mcp_tool
+
+        result = await call_literature_mcp_tool(
+            kind=args.tool, arguments=json.loads(args.arguments)
+        )
+        result.pop("pdf_base64", None)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if not args.query:
+        parser.error("Provide a query or --tool")
     api = _import_literature_api()
     search_literature_and_save = api["search_literature_and_save"]
     format_search_results = api["format_search_results"]
@@ -79,13 +117,15 @@ async def main():
     get_llm_router = api["get_llm_router"]
 
     workspace_path = Path(args.workspace).resolve()
-    router = get_llm_router("default")
+    router = get_llm_router("default") if args.summary or args.multi_query else None
 
     result = await search_literature_and_save(
         query=args.query,
         workspace_path=workspace_path,
         router=router,
         limit=args.limit,
+        sources=args.source,
+        download_full_text=not args.no_pdf,
         year_from=args.year_from,
         year_to=args.year_to,
         enable_multi_query=args.multi_query,
@@ -99,16 +139,11 @@ async def main():
         )
 
         # Generate summary
-        try:
+        if args.summary:
             summary = await generate_summary(
-                args.query,
-                result["articles"],
-                result["total"],
-                router,
+                args.query, result["articles"], result["total"], router
             )
             content += "\n\n" + summary
-        except Exception as e:
-            print(f"Warning: Failed to generate summary: {e}")
 
         saved_files = result.get("saved_files", [])
         full_text_stats = result.get("full_text_stats") or {}
@@ -130,8 +165,13 @@ async def main():
                     "- PDF paths are recorded in `extra_fields.full_text` under `papers/full_texts/`.\n"
                 )
             else:
-                content += "- Open-access PDFs are downloaded automatically when URLs are available.\n"
+                content += "- PDF attachments are available on request through the reader gateway.\n"
 
+        if result.get("preprints"):
+            content += "\n\n## arXiv preprints\n" + "\n".join(
+                f"- {p.get('title', '')} {p.get('url', '')}"
+                for p in result["preprints"]
+            )
         print(content)
         return 0
     else:

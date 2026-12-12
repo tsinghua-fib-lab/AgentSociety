@@ -11,8 +11,6 @@ from agentsociety2.skills.literature.doi_lookup import (
     classify_identifier,
     extract_identifier_from_pdf,
     lookup_arxiv,
-    lookup_doi_content_negotiation,
-    lookup_doi_crossref,
     lookup_identifier,
     normalize_arxiv_id,
     normalize_doi,
@@ -123,37 +121,29 @@ def test_lookup_identifier_dispatches_without_network(
     ]
 
 
-@pytest.mark.network
-def test_live_crossref_journal_doi() -> None:
-    """Journal DOIs resolve on Crossref; arXiv DataCite DOIs often do not."""
-    record = lookup_doi_crossref("10.1038/nature14539", timeout=30.0)
-    assert record.doi == "10.1038/nature14539"
-    assert record.title
-    assert record.authors
-    with pytest.raises(ValueError, match="HTTP 404"):
-        lookup_doi_crossref("10.48550/arXiv.1706.03762", timeout=30.0)
+def test_doi_miss_requires_an_exact_external_result(monkeypatch):
+    from unittest.mock import AsyncMock
 
+    from agentsociety2.skills.literature import mcp_client
 
-@pytest.mark.network
-def test_live_doi_content_negotiation_covers_journal_and_arxiv_doi() -> None:
-    journal = lookup_doi_content_negotiation(
-        "https://doi.org/10.1038/nature14539", timeout=30.0
+    rpc = AsyncMock(
+        side_effect=[
+            {"results": [{"status": "missing", "matches": []}]},
+            {"results": [{"doi": "10.1000/different", "title": "Similar title"}]},
+        ]
     )
-    assert journal.doi == "10.1038/nature14539"
-    assert journal.title
-
-    arxiv_doi = lookup_doi_content_negotiation(
-        "10.48550/arXiv.1706.03762", timeout=30.0
-    )
-    assert arxiv_doi.doi == "10.48550/arXiv.1706.03762"
-    assert "attention" in arxiv_doi.title.lower()
-    bib = record_to_bibtex(arxiv_doi)
-    assert "doi = {" in bib
+    monkeypatch.setattr(mcp_client, "call_literature_mcp_tool", rpc)
+    with pytest.raises(ValueError, match="exact match"):
+        lookup_identifier("10.1000/wanted")
+    assert [call.kwargs["kind"] for call in rpc.await_args_list] == [
+        "resolve_dois",
+        "search",
+    ]
 
 
 @pytest.mark.network
 def test_live_arxiv_lookup() -> None:
-    record = lookup_arxiv("https://arxiv.org/abs/1706.03762", timeout=30.0)
+    record = lookup_identifier("10.48550/arXiv.1706.03762", timeout=30.0)
     assert record.id_type == "arxiv"
     assert record.identifier == "1706.03762"
     assert "attention" in record.title.lower()
@@ -162,13 +152,20 @@ def test_live_arxiv_lookup() -> None:
 
 
 @pytest.mark.network
-def test_live_lookup_identifier_dispatch() -> None:
-    from agentsociety2.skills.literature.doi_lookup import lookup_doi
-
+def test_live_doi_lookup() -> None:
     doi_record = lookup_identifier("doi:10.1038/nature14539", timeout=30.0)
     assert doi_record.id_type == "doi"
     assert doi_record.title
-    # Preferred DOI path matches content negotiation (not Crossref-only).
-    assert lookup_doi("10.48550/arXiv.1706.03762", timeout=30.0).title
-    arxiv_record = lookup_identifier("1706.03762", timeout=30.0)
-    assert arxiv_record.id_type == "arxiv"
+
+
+def test_arxiv_provider_timeout_is_reported_as_unavailable():
+    from unittest.mock import patch
+
+    with (
+        patch(
+            "agentsociety2.skills.literature.mcp_client.call_literature_mcp_tool",
+            return_value={"results": [], "sources": {"arxiv": {"status": "timeout"}}},
+        ),
+        pytest.raises(ValueError, match="arxiv: timeout"),
+    ):
+        lookup_arxiv("1706.03762")
