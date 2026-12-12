@@ -47,6 +47,18 @@
 
 默认检索馆藏，并单列 arXiv 预印本。筛选题录时加 ``--no-pdf``，只查本馆时加 ``--source local``。结果与引用笔记保存在工作区 ``papers/``。
 
+**本地馆藏**。截至 2026-12-12，服务有 35,457 条读者可见的去重记录。图中 26 本期刊分属 6 个学科，按刊计数合计 35,458 条。
+
+.. raw:: html
+
+   <div class="holdings-map">
+     <iframe
+       class="holdings-map-frame"
+       src="../_static/images/literature_holdings_map.html"
+       title="Local holdings by discipline and journal"
+       loading="lazy"></iframe>
+   </div>
+
 **核对原句**。跨论文查段落用 ``search_passages``；在一篇论文中查证据用 ``find_evidence``。把返回的馆藏 ID、章节或页码和字符偏移传给 ``read``，可回到引用位置。
 
 **获取原文**。``get_paper`` 列出已有章节、PDF 页数和附件状态。馆藏有不超过 4 MiB 的 PDF 时，可以通过同一网关保存原件；较大的 PDF 可阅读已提取的页文本。工作区的附件管理与引用导出见 :doc:`/user_guide/research-project`。

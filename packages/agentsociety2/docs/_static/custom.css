@@ -86,6 +86,25 @@ article[role="main"] li + li {
   margin-top: 0.15em;
 }
 
+/* Size the embedded chart to the article column, including when the sidebar is open. */
+.holdings-map {
+  container-type: inline-size;
+  margin: .8rem 0 1.25rem;
+}
+
+.holdings-map-frame {
+  display: block;
+  width: 100%;
+  height: clamp(21rem, 56cqi, 28rem);
+  border: 1px solid var(--color-background-border);
+  border-radius: 8px;
+  background: var(--color-background-primary);
+}
+
+@container (max-width: 32rem) {
+  .holdings-map-frame { height: 23rem; }
+}
+
 /* 配图观感：论文图与界面截图统一圆角与轻阴影，白底截图加描边避免与版面糊成一片 */
 article[role="main"] img {
   border-radius: 6px;

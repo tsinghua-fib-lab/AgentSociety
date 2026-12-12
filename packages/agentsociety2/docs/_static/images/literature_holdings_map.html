@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本地馆藏期刊分布</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --fg: #1e293b;
+    --muted: #64748b;
+    --brand: #000088;
+    --panel: #f7f8fc;
+    --line: #c5d0e6;
+    --map-bg: #f3f5fb;
+    --label-bg: rgba(255, 255, 255, .82);
+    --label-fg: #1e293b;
+    --node-fg: #0f172a;
+    --node-meta: #475569;
+    --tip-bg: #ffffff;
+    --tip-fg: #1e293b;
+    --tip-line: #c5d0e6;
+    --hover: #6689ce;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #13151a;
+    --fg: #e8eaed;
+    --muted: #9aa3b2;
+    --brand: #b0b0e8;
+    --panel: #1b1e26;
+    --line: #3a4150;
+    --map-bg: #181b22;
+    --label-bg: rgba(24, 27, 34, .88);
+    --label-fg: #e8eaed;
+    --node-fg: #f1f3f7;
+    --node-meta: #eef1fa;
+    --tip-bg: #1b1e26;
+    --tip-fg: #e8eaed;
+    --tip-line: #3a4150;
+    --hover: #b0b0e8;
+  }
+  html, body {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  .shell {
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: .4rem;
+    padding: .5rem .6rem .45rem;
+    overflow: hidden;
+  }
+  .nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  button, select { font: inherit; }
+  .nav select, .nav button {
+    min-width: 0; max-width: 70%; min-height: 2.15rem;
+    padding: .2rem .65rem; border: 1px solid var(--line); border-radius: .35rem;
+    color: var(--fg); background: var(--panel); cursor: pointer; font-size: .8rem;
+  }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+  .table-wrap { min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: .4rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+  th, td { padding: .35rem .5rem; border-bottom: 1px solid var(--line); text-align: left; }
+  thead th { position: sticky; top: 0; background: var(--panel); }
+  .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .table-group th { background: var(--map-bg); }
+  @media (max-width: 32rem) {
+    .shell { padding: .4rem; gap: .3rem; }
+    .nav select, .nav button { min-height: 2.75rem; }
+    .nav select { flex: 1; max-width: none; }
+    .nav button { flex: none; }
+    #treemap.compact {
+      display: flex; flex-direction: column;
+      padding: 0 .5rem; overflow: auto;
+      border: 0; background: var(--bg);
+    }
+  }
+  .bar-row {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    align-content: center; gap: .32rem .65rem; flex: 1;
+    padding: .28rem .22rem; min-height: 2.75rem;
+    color: var(--fg); background: transparent; border: 0;
+    text-align: left; cursor: pointer; font-size: .83rem;
+  }
+  .bar-row:hover { background: var(--map-bg); }
+  .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bar-track {
+    grid-column: 1 / -1; height: .34rem;
+    background: var(--map-bg); border-radius: 1rem; overflow: hidden;
+  }
+  .bar-track i { display: block; height: 100%; border-radius: inherit; }
+  #treemap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    background: var(--map-bg);
+  }
+  .frame {
+    position: absolute;
+    border-radius: .28rem;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .frame-label {
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    width: 100%; height: 1.4rem;
+    text-align: left; border: 0;
+    padding: .1rem .38rem;
+    font-size: .75rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--label-bg);
+    color: var(--label-fg);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .node {
+    position: absolute;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--bg) 88%, transparent);
+    border-radius: .16rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: .26rem .34rem;
+    color: var(--node-fg);
+    cursor: pointer;
+    text-align: left;
+    user-select: none;
+  }
+  .node:hover, .node:focus-visible {
+    filter: brightness(1.04);
+    z-index: 5;
+    box-shadow: inset 0 0 0 2px var(--hover);
+  }
+  .node .t {
+    font-size: .82rem;
+    font-weight: 650;
+    line-height: 1.15;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .node .full-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .node .m {
+    font-size: .73rem;
+    margin-top: .08rem;
+    color: var(--node-meta);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #tip {
+    position: fixed;
+    pointer-events: none;
+    background: var(--tip-bg);
+    color: var(--tip-fg);
+    border: 1px solid var(--tip-line);
+    padding: .5rem .7rem;
+    border-radius: .35rem;
+    font-size: .74rem;
+    line-height: 1.4;
+    max-width: 17rem;
+    z-index: 20;
+    opacity: 0;
+    transition: opacity .12s ease;
+    box-shadow: 0 .35rem 1rem rgba(15, 23, 42, .14);
+  }
+  #tip .tt-title { font-weight: 700; margin-bottom: .12rem; color: var(--brand); }
+  #tip .tt-sub { color: var(--muted); font-size: .68rem; margin-bottom: .22rem; }
+  #tip strong { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="nav">
+      <select id="discipline"></select>
+      <button type="button" id="switch-view"></button>
+    </div>
+    <div id="treemap" role="group"></div>
+    <div class="table-wrap" id="data" hidden tabindex="0" role="region"></div>
+  </div>
+  <div id="tip" aria-hidden="true">
+    <div class="tt-title"></div><div class="tt-sub"></div><strong></strong>
+  </div>
+<script>
+const RAW = [
+  { name: "综合科学", short: "综合科学", en: "Multidisciplinary sciences", color: "#6689ce", dark: "#789ce0", children: [
+    { name: "Scientific Reports", short: "Sci. Reports", total: 9954 },
+    { name: "Nature Communications", short: "Nat. Commun.", total: 1499 },
+    { name: "Nature", short: "Nature", total: 254 },
+    { name: "Scientific Data", short: "Sci. Data", total: 19 },
+  ]},
+  { name: "经济学", short: "经济学", en: "Economics", color: "#599da2", dark: "#75b5b3", children: [
+    { name: "American Economic Review", short: "AER", total: 2659 },
+    { name: "Journal of Political Economy", short: "JPE", total: 1763 },
+    { name: "Review of Economic Studies", short: "REStud", total: 1552 },
+    { name: "Econometrica", short: "Econometrica", total: 1430 },
+    { name: "Quarterly Journal of Economics", short: "QJE", total: 1125 },
+  ]},
+  { name: "管理与组织科学", short: "管理组织", en: "Management and organization", color: "#9a82be", dark: "#af96cc", children: [
+    { name: "Management Science", short: "Man. Sci.", total: 5781 },
+    { name: "Academy of Management Journal", short: "AMJ", total: 851 },
+    { name: "Academy of Management Review", short: "AMR", total: 545 },
+  ]},
+  { name: "社会、政治与行为科学", short: "社政行为", en: "Social, political and behavioral sciences", color: "#708fac", dark: "#90abc4", children: [
+    { name: "Humanities and Social Sciences Communications", short: "HSS Comm.", total: 2801 },
+    { name: "American Journal of Sociology", short: "AJS", total: 1921 },
+    { name: "American Political Science Review", short: "APSR", total: 1304 },
+    { name: "American Sociological Review", short: "ASR", total: 474 },
+    { name: "Nature Human Behaviour", short: "Nat. Hum. Behav.", total: 334 },
+    { name: "Journal of Personality and Social Psychology", short: "JPSP", total: 174 },
+  ]},
+  { name: "环境与城市科学", short: "环境城市", en: "Environment and urban studies", color: "#87a682", dark: "#abc094", children: [
+    { name: "Nature Climate Change", short: "Nat. Clim.", total: 278 },
+    { name: "Nature Sustainability", short: "Nat. Sust.", total: 275 },
+    { name: "npj Urban Sustainability", short: "npj Urban Sust.", total: 249 },
+    { name: "Nature Cities", short: "Nat. Cities", total: 149 },
+    { name: "Nature Ecology & Evolution", short: "Nat. Ecol. Evol.", total: 16 },
+  ]},
+  { name: "计算与物理科学", short: "计算物理", en: "Computational and physical sciences", color: "#a68c99", dark: "#bd9fae", children: [
+    { name: "Nature Machine Intelligence", short: "Nat. Mach. Intell.", total: 28 },
+    { name: "Nature Computational Science", short: "Nat. Comp. Sci.", total: 19 },
+    { name: "Nature Physics", short: "Nat. Phys.", total: 4 },
+  ]},
+];
+
+const selector = document.getElementById("discipline");
+const chart = document.getElementById("treemap");
+const data = document.getElementById("data");
+const toggle = document.getElementById("switch-view");
+const tip = document.getElementById("tip");
+let language = location.pathname.split("/").includes("en") ? "en" : "zh";
+try {
+  if (parent !== window && parent.document.documentElement.lang)
+    language = parent.document.documentElement.lang.startsWith("en") ? "en" : "zh";
+} catch (_) {}
+const en = language === "en";
+const label = (zh, english) => en ? english : zh;
+const groupName = group => en ? group.en : group.name;
+document.documentElement.lang = en ? "en" : "zh-CN";
+document.title = label("本地馆藏期刊分布", "Local holdings by journal");
+if (window.frameElement) window.frameElement.title = document.title;
+selector.setAttribute("aria-label", label("选择学科", "Select a discipline"));
+chart.setAttribute("aria-label", document.title);
+data.setAttribute("aria-label", label("各期刊记录数", "Records by journal"));
+selector.add(new Option(label("全部学科", "All disciplines"), ""));
+for (const group of RAW) {
+  group.total = group.children.reduce((sum, item) => sum + item.total, 0);
+  selector.add(new Option(groupName(group), group.name));
+}
+const fmt = n => n.toLocaleString(en ? "en-US" : "zh-CN");
+const records = n => fmt(n) + label(" 条", " records");
+let tableView = false;
+let theme = "light";
+
+function detectTheme() {
+  try {
+    const parentTheme = window.parent?.document?.body?.getAttribute("data-theme");
+    if (parentTheme === "dark") return "dark";
+    if (parentTheme === "light") return "light";
+    if (parentTheme === "auto") {
+      return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+  } catch (_) {}
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme() {
+  theme = detectTheme();
+  document.documentElement.setAttribute("data-theme", theme);
+}
+
+function mix(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [ar, ag, ab] = p(a), [br, bg, bb] = p(b);
+  const to = n => Math.round(n).toString(16).padStart(2, "0");
+  return "#" + to(ar + (br - ar) * t) + to(ag + (bg - ag) * t) + to(ab + (bb - ab) * t);
+}
+function cellColor(item) {
+  return theme === "dark" ? mix(item.dark, "#13151a", 0.52) : mix(item.color, "#fbfcff", 0.62);
+}
+function frameColor(item) {
+  return theme === "dark" ? mix(item.dark || item.color, "#181b22", 0.55) : mix(item.color, "#f7f8fc", 0.78);
+}
+
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((s, i) => s + i.total, 0);
+  if (!total || !items.length || w <= 0 || h <= 0) return [];
+  const sorted = [...items].sort((a, b) => b.total - a.total);
+  const rects = [];
+  let cx = x, cy = y, cw = w, ch = h, rem = sorted.slice(), remTotal = total;
+  while (rem.length) {
+    const horiz = cw >= ch, side = horiz ? ch : cw;
+    let row = [], sum = 0, best = Infinity;
+    for (let i = 0; i < rem.length; i++) {
+      const next = rem[i], ns = sum + next.total;
+      const area = (ns / remTotal) * (cw * ch), len = area / side;
+      let worst = 0;
+      for (const it of [...row, next]) {
+        const il = (it.total / ns) * side;
+        worst = Math.max(worst, Math.max(len / il, il / len));
+      }
+      if (worst <= best || !row.length) { best = worst; row.push(next); sum = ns; }
+      else break;
+    }
+    const thick = ((sum / remTotal) * (cw * ch)) / side;
+    let off = 0;
+    for (const it of row) {
+      const len = (it.total / sum) * side;
+      rects.push(horiz
+        ? { item: it, x: cx, y: cy + off, w: thick, h: len }
+        : { item: it, x: cx + off, y: cy, w: len, h: thick });
+      off += len;
+    }
+    if (horiz) { cx += thick; cw -= thick; } else { cy += thick; ch -= thick; }
+    rem = rem.slice(row.length); remTotal -= sum;
+  }
+  return rects;
+}
+function showTip(element, item, group) {
+  tip.querySelector(".tt-title").textContent = item.name;
+  tip.querySelector(".tt-sub").textContent = groupName(group);
+  tip.querySelector("strong").textContent = records(item.total);
+  const rect = element.getBoundingClientRect();
+  const margin = 5;
+  const left = Math.max(margin, Math.min(rect.left, innerWidth - tip.offsetWidth - margin));
+  const top = rect.bottom + tip.offsetHeight + margin <= innerHeight
+    ? rect.bottom + margin : Math.max(margin, rect.top - tip.offsetHeight - margin);
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
+  tip.style.opacity = "1";
+}
+function hideTip() { tip.style.opacity = "0"; }
+
+function paintJournal(r, group) {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = "node";
+  node.style.cssText =
+    `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${cellColor(group)}`;
+  node.setAttribute("aria-label", `${r.item.name}, ${groupName(group)}, ${records(r.item.total)}`);
+  if (r.w >= 60 && r.h >= 26) {
+    const title = document.createElement("span");
+    title.className = "t";
+    const fullName = r.w >= 190 || (r.w >= 88 && r.h >= 78);
+    title.classList.toggle("full-name", fullName);
+    if (fullName) title.dataset.short = r.item.short;
+    title.textContent = fullName ? r.item.name : r.item.short;
+    node.append(title);
+    if (r.w >= 66 && r.h >= 44) {
+      const count = document.createElement("span");
+      count.className = "m";
+      count.textContent = fmt(r.item.total);
+      node.append(count);
+    }
+  }
+  const reveal = () => showTip(node, r.item, group);
+  node.onpointerenter = node.onfocus = node.onclick = reveal;
+  node.onpointerleave = node.onblur = hideTip;
+  return node;
+}
+
+function fitTitles() {
+  const overflowing = [...chart.querySelectorAll(".full-name")].filter(title =>
+    title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1
+  );
+  for (const title of overflowing) {
+    title.textContent = title.dataset.short;
+    title.classList.remove("full-name");
+  }
+}
+
+function renderTable(groups) {
+  const table = document.createElement("table");
+  const head = table.createTHead().insertRow();
+  for (const title of [label("期刊", "Journal"), label("记录数", "Records")]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = title;
+    head.append(th);
+  }
+  head.lastChild.className = "number";
+  for (const group of groups) {
+    const body = table.createTBody();
+    const groupRow = body.insertRow();
+    groupRow.className = "table-group";
+    const th = document.createElement("th");
+    th.scope = "rowgroup";
+    th.colSpan = 2;
+    th.textContent = groupName(group) + " · " + records(group.total);
+    groupRow.append(th);
+    for (const item of group.children) {
+      const row = body.insertRow();
+      row.insertCell().textContent = item.name;
+      const count = row.insertCell();
+      count.className = "number";
+      count.textContent = fmt(item.total);
+    }
+  }
+  data.replaceChildren(table);
+  data.scrollTop = 0;
+}
+
+function enterGroup(group) {
+  selector.value = group.name;
+  render();
+  selector.focus();
+}
+function renderBars(selected) {
+  const items = [...(selected ? selected.children : RAW)].sort((a, b) => b.total - a.total);
+  const maximum = items[0].total;
+  for (const item of items) {
+    const group = selected || item;
+    const row = document.createElement("button");
+    row.className = "bar-row";
+    row.type = "button";
+    const name = document.createElement("span");
+    name.className = "bar-label";
+    name.textContent = selected ? item.name : groupName(group);
+    const value = document.createElement("span");
+    value.className = "bar-value";
+    value.textContent = fmt(item.total);
+    const track = document.createElement("span");
+    track.className = "bar-track";
+    track.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    fill.style.width = (100 * item.total / maximum) + "%";
+    fill.style.background = theme === "dark" ? group.dark : group.color;
+    track.append(fill);
+    row.append(name, value, track);
+    row.setAttribute("aria-label", name.textContent + ", " + records(item.total));
+    if (selected) {
+      const reveal = () => showTip(row, item, group);
+      row.onclick = row.onfocus = reveal;
+      row.onblur = hideTip;
+    } else {
+      row.onclick = () => enterGroup(group);
+    }
+    chart.append(row);
+  }
+}
+
+function render() {
+  applyTheme();
+  hideTip();
+  const selected = RAW.find(group => group.name === selector.value);
+  toggle.textContent = tableView ? label("返回图表", "Show chart") : label("查看数据表", "Show table");
+  chart.hidden = tableView;
+  data.hidden = !tableView;
+  if (tableView) { renderTable(selected ? [selected] : RAW); return; }
+  const W = chart.clientWidth, H = chart.clientHeight;
+  chart.replaceChildren();
+  const compact = matchMedia("(max-width: 32rem)").matches;
+  chart.classList.toggle("compact", compact);
+  if (compact) { renderBars(selected); return; }
+  const gap = 2, header = 23;
+  if (selected) {
+    for (const r of squarify(selected.children, gap, gap, W - gap * 2, H - gap * 2))
+      chart.append(paintJournal(r, selected));
+    fitTitles();
+    return;
+  }
+  for (const frame of squarify(RAW, gap, gap, W - gap * 2, H - gap * 2)) {
+    const shell = document.createElement("div");
+    shell.className = "frame";
+    shell.style.cssText =
+      `left:${frame.x}px;top:${frame.y}px;width:${Math.max(0, frame.w)}px;height:${Math.max(0, frame.h)}px;background:${frameColor(frame.item)}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "frame-label";
+    const group = frame.item;
+    const name = en ? group.en : group.short;
+    button.textContent = frame.w >= 140 ? name + " · " + fmt(group.total) : name;
+    button.title = groupName(group) + " · " + records(group.total);
+    button.setAttribute("aria-label", label("展开", "Explore ") + groupName(group));
+    button.onclick = () => enterGroup(group);
+    if (frame.w >= 40 && frame.h >= 20) shell.append(button);
+    chart.append(shell);
+    const iw = frame.w - 4, ih = frame.h - header - 2;
+    if (iw < 8 || ih < 8) continue;
+    for (const r of squarify(frame.item.children, frame.x + 2, frame.y + header, iw, ih))
+      chart.append(paintJournal(r, frame.item));
+  }
+  fitTitles();
+}
+
+selector.onchange = render;
+toggle.onclick = () => { tableView = !tableView; render(); };
+document.addEventListener("keydown", event => { if (event.key === "Escape") hideTip(); });
+document.addEventListener("pointerdown", event => { if (!event.target.closest(".node, .bar-row")) hideTip(); });
+render();
+addEventListener("resize", () => { if (!tableView) render(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+try {
+  const obs = new MutationObserver(() => { if (tableView) applyTheme(); else render(); });
+  if (window.parent?.document?.body)
+    obs.observe(window.parent.document.body, { attributes: true, attributeFilter: ["data-theme"] });
+} catch (_) {}
+</script>
+</body>
+</html>
