@@ -393,3 +393,24 @@ class TestLoadLiteratureIndex:
 
         result = load_literature_index(tmp_path)
         assert result is None
+
+
+async def test_existing_note_acquires_new_reader_identity(tmp_path):
+    import json
+    from pathlib import Path
+
+    from agentsociety2.skills.literature.search import _save_literature_to_workspace
+
+    original = {"articles": [{"title": "One paper", "doi": "10.1234/one"}]}
+    paths = await _save_literature_to_workspace(original, tmp_path)
+    note = Path(paths[0])
+    note.write_text("user annotations")
+    original["articles"][0]["paper_id"] = "known-record"
+    assert await _save_literature_to_workspace(original, tmp_path) == paths
+    entries = json.loads((tmp_path / "papers/literature_index.json").read_text())[
+        "entries"
+    ]
+    assert len(entries) == 1
+    assert entries[0]["extra_fields"]["paper_id"] == "known-record"
+    assert note.read_text() == "user annotations"
+    assert list((tmp_path / "papers").glob("*.md")) == [note]

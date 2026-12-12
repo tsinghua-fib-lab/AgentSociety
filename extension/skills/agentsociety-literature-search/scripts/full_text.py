@@ -20,9 +20,12 @@ def _workspace_root() -> Path:
 
 
 workspace_root = _workspace_root()
+from dotenv import load_dotenv
+
+load_dotenv(workspace_root / ".env", override=False)
 sys.path.insert(0, str(workspace_root / "packages" / "agentsociety2"))
 
-from agentsociety2.skills.literature.full_text import main  # noqa: E402
+from agentsociety2.skills.literature.full_text import main
 
 if __name__ == "__main__":
     sys.exit(main())

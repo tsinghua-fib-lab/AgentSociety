@@ -1,209 +1,177 @@
-"""学术文献检索 MCP 客户端。
-
-连接 LiteLLM MCP 网关（Streamable HTTP）并只调用文献相关工具，
-忽略同一网关暴露的其他工具。
-"""
+"""Read the literature catalogue through a single LiteLLM Streamable HTTP session."""
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from typing import Any, Literal
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlsplit
 
 import httpx2
-from mcp import ClientSession
+from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from agentsociety2.logger import get_logger
+from agentsociety2.config import Config
 
-logger = get_logger()
-
-LiteratureMcpTool = Literal["search", "status", "ingest"]
-
-LITERATURE_TOOL_BY_KIND: dict[LiteratureMcpTool, str] = {
-    "search": "literature_search",
-    "status": "literature_status",
-    "ingest": "literature_ingest_text",
-}
+LiteratureMcpTool = Literal[
+    "search",
+    "status",
+    "list_journals",
+    "resolve_dois",
+    "get_paper",
+    "read",
+    "search_passages",
+    "find_evidence",
+]
+READER_TOOLS = (
+    "search",
+    "status",
+    "list_journals",
+    "resolve_dois",
+    "get_paper",
+    "read",
+    "search_passages",
+    "find_evidence",
+)
 
 
 def normalize_literature_mcp_url(mcp_url: str) -> str:
-    """规范化并校验文献 MCP 网关 URL。
-
-    :param mcp_url: ``LITERATURE_SEARCH_MCP_URL`` 中的原始 URL。
-    :returns: 规范化后的 URL，保证 ``/mcp/`` 以斜杠结尾。
-    :raises ValueError: URL 为空或不是 MCP 网关路径时抛出。
-    """
-    url = mcp_url.strip()
-    if not url:
-        raise ValueError("LITERATURE_SEARCH_MCP_URL is empty")
-    if url.endswith("/mcp"):
-        return f"{url}/"
-    if "/mcp/" not in url:
-        raise ValueError(
-            "LITERATURE_SEARCH_MCP_URL must be an MCP gateway URL, "
-            "e.g. https://llmapi.fiblab.net/mcp/"
+    url = urlsplit(mcp_url.strip())
+    host = (url.hostname or "").lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        private = True
+    except ValueError:
+        private = host == "localhost" or host.endswith((".localhost", ".local"))
+    if (
+        url.scheme != "https"
+        or not host
+        or private
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+        or not re.fullmatch(
+            r"/(?:[A-Za-z0-9._-]+/)?mcp/?|/mcp/[A-Za-z0-9._-]+/?", url.path
         )
-    return url
-
-
-def _resolve_literature_tool_name(
-    tool_names: list[str],
-    *,
-    kind: LiteratureMcpTool,
-) -> str:
-    """从网关工具名中选出指定文献操作对应的工具。
-
-    :param tool_names: ``list_tools`` 返回的工具名列表。
-    :param kind: 逻辑操作类型。
-    :returns: 可传给 ``call_tool`` 的工具名。
-    :raises ValueError: 找不到匹配工具时抛出。
-    """
-    preferred = LITERATURE_TOOL_BY_KIND[kind]
-    for name in tool_names:
-        if name == preferred or name.endswith(f"-{preferred}"):
-            return name
-    raise ValueError(
-        f"Literature MCP tool {preferred!r} not found. "
-        f"Tools visible: {tool_names}"
+    ):
+        raise ValueError("Configure a public HTTPS LiteLLM MCP gateway URL")
+    return (
+        url.geturl().rstrip("/") + "/"
+        if url.path.rstrip("/") == "/mcp"
+        else url.geturl()
     )
 
 
-async def _list_literature_tool_names(*, mcp_url: str, api_key: str) -> list[str]:
-    """列出网关上可用的全部 MCP 工具名。
-
-    :param mcp_url: MCP 网关 URL。
-    :param api_key: Bearer 令牌。
-    :returns: 工具名列表。
-    """
-    url = normalize_literature_mcp_url(mcp_url)
-    headers = _auth_headers(api_key)
-    async with (
-        httpx2.AsyncClient(
-            headers=headers, timeout=httpx2.Timeout(30, read=300)
-        ) as client,
-        streamable_http_client(url, http_client=client) as (read, write),
-    ):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            tools = await session.list_tools()
-            return [tool.name for tool in tools.tools]
+def _resolve_literature_tool_name(
+    tool_names: list[str], *, kind: LiteratureMcpTool
+) -> str:
+    if kind not in READER_TOOLS:
+        raise ValueError("Unsupported literature reader operation")
+    suffix = "literature_get_paper"
+    prefixes = {
+        n[: -len(suffix)] for n in tool_names if n == suffix or n.endswith("-" + suffix)
+    }
+    groups = [
+        p
+        for p in prefixes
+        if all(p + "literature_" + k in tool_names for k in READER_TOOLS)
+    ]
+    if len(groups) != 1:
+        raise ValueError(
+            "Expected one complete eight-tool literature reader on this LiteLLM key"
+        )
+    return groups[0] + "literature_" + kind
 
 
 async def call_literature_mcp_tool(
     *,
-    mcp_url: str,
-    api_key: str,
     kind: LiteratureMcpTool,
     arguments: dict[str, Any] | None = None,
-    timeout: int = 120,
+    mcp_url: str | None = None,
+    api_key: str | None = None,
+    timeout: float = 120,
 ) -> dict[str, Any]:
-    """调用文献 MCP 工具并从文本内容中解析 JSON。
-
-    :param mcp_url: MCP 网关 URL。
-    :param api_key: Bearer 令牌（``sk-...`` ）。
-    :param kind: 工具类型：``search`` 、``status`` 或 ``ingest`` 。
-    :param arguments: 工具参数字典（默认为空）。
-    :param timeout: 请求超时时间（秒）。
-    :returns: 从工具响应解析出的 JSON 对象。
-    :raises RuntimeError: 工具报告错误时抛出。
-    :raises ValueError: 响应为空或不是 JSON 时抛出。
-    """
-    tool_names = await _list_literature_tool_names(mcp_url=mcp_url, api_key=api_key)
-    tool_name = _resolve_literature_tool_name(tool_names, kind=kind)
-    url = normalize_literature_mcp_url(mcp_url)
-    headers = _auth_headers(api_key)
-    payload = arguments or {}
-    timeout_seconds = float(timeout)
-
+    url = normalize_literature_mcp_url(
+        mcp_url or Config.get_literature_search_mcp_url()
+    )
+    key = (api_key or Config.get_literature_search_api_key()).strip()
+    if not key:
+        raise ValueError("Configure LITERATURE_SEARCH_API_KEY for the LiteLLM gateway")
+    token = key if key.lower().startswith("bearer ") else "Bearer " + key
+    headers = {"Authorization": token}
+    if url.rstrip("/") == "https://llmapi.fiblab.net/mcp":
+        headers["x-mcp-servers"] = "Literature"
+    # A 4 MiB PDF expands to 5.34 MiB in a base64 MCP resource.
+    limits = (
+        {"max_sse_event_size": 8 * 1024 * 1024}
+        if kind == "get_paper" and (arguments or {}).get("include_pdf")
+        else {}
+    )
     async with (
-        httpx2.AsyncClient(headers=headers, timeout=timeout_seconds) as client,
-        streamable_http_client(url, http_client=client) as (read, write),
+        httpx2.AsyncClient(
+            headers=headers, timeout=timeout, follow_redirects=False
+        ) as client,
+        streamable_http_client(url, http_client=client, **limits) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
-        result = await session.call_tool(tool_name, arguments=payload)
-
-    # 在 transport 退出后提取并抛应用错误,避免 AnyIO 将其包装成 ExceptionGroup
-    # (含 _extract_tool_json 对畸形内容抛出的 ValueError——提取也放在上下文外)。
+        names = []
+        cursors: set[str] = set()
+        page = await session.list_tools()
+        while True:
+            names.extend(t.name for t in page.tools)
+            if not page.next_cursor:
+                break
+            if page.next_cursor in cursors:
+                raise ValueError("Repeated tool catalogue cursor")
+            cursors.add(page.next_cursor)
+            page = await session.list_tools(
+                params=types.PaginatedRequestParams(cursor=page.next_cursor)
+            )
+        try:
+            name = _resolve_literature_tool_name(names, kind=kind)
+        except ValueError as exc:
+            error = exc
+        else:
+            error = None
+            result = await session.call_tool(name, arguments=arguments or {})
+    if error is not None:
+        raise error
     if result.is_error:
-        message = _extract_tool_json(result) if result.content else {"error": "unknown"}
-        raise RuntimeError(f"MCP tool error: {message}")
-    return _extract_tool_json(result)
+        raise RuntimeError(
+            "MCP tool error: "
+            + next((b.text[:250] for b in result.content if b.type == "text"), kind)
+        )
+    blocks = [block.model_dump(mode="json", by_alias=True) for block in result.content]
+    data = result.structured_content
+    if not isinstance(data, dict):
+        text = next((b["text"] for b in blocks if b.get("type") == "text"), "")
+        data = json.loads(text)
+        if isinstance(data, list):
+            blocks = data
+            data = json.loads(
+                next(b["text"] for b in blocks if b.get("type") == "text")
+            )
+    if not isinstance(data, dict):
+        raise ValueError("Expected a literature tool JSON object")
+    if kind == "get_paper" and (arguments or {}).get("include_pdf"):
+        for block in blocks:
+            resource = block.get("resource") or {}
+            if (
+                block.get("type") == "resource"
+                and resource.get("mimeType") == "application/pdf"
+            ):
+                data["pdf_base64"] = resource.get("blob")
+                break
+    return data
 
 
-async def call_literature_search_mcp(
-    *,
-    mcp_url: str,
-    api_key: str,
-    arguments: dict[str, Any],
-    timeout: int = 120,
-) -> dict[str, Any]:
-    """调用文献检索 MCP 工具。
-
-    :param mcp_url: MCP 网关 URL。
-    :param api_key: Bearer 令牌（``sk-...`` ）。
-    :param arguments: 检索请求参数（``query`` 、``limit`` 、过滤器等）。
-    :param timeout: 请求超时时间（秒）。
-    :returns: 从网关解析出的检索结果 JSON。
-    """
-    logger.debug(
-        "Academic literature MCP search at %s", normalize_literature_mcp_url(mcp_url)
-    )
-    return await call_literature_mcp_tool(
-        mcp_url=mcp_url,
-        api_key=api_key,
-        kind="search",
-        arguments=arguments,
-        timeout=timeout,
-    )
+async def call_literature_search_mcp(**kwargs: Any) -> dict[str, Any]:
+    return await call_literature_mcp_tool(kind="search", **kwargs)
 
 
 def mcp_gateway_origin(mcp_url: str) -> str:
-    """返回网关 origin（协议 + 主机），供 REST 辅助端点使用。
-
-    :param mcp_url: MCP 网关 URL。
-    :returns: 形如 ``https://llmapi.fiblab.net`` 的 origin。
-    """
-    normalized = normalize_literature_mcp_url(mcp_url)
-    parsed = urlparse(normalized)
-    return urlunparse((parsed.scheme, parsed.netloc, "", "", "", ""))
-
-
-def _auth_headers(api_key: str) -> dict[str, str]:
-    """构造可选的 Bearer 认证头。
-
-    :param api_key: 原始 API key，可能含首尾空白字符。
-    :returns: Authorization 请求头；key 为空时返回空映射。
-    """
-    key = api_key.strip()
-    if not key:
-        return {}
-    return {"Authorization": f"Bearer {key}"}
-
-
-def _extract_tool_json(result: Any) -> dict[str, Any]:
-    """从 MCP 工具结果中提取第一个 JSON 对象。
-
-    :param result: 包含文本内容块的 MCP 调用结果。
-    :returns: 解析后的 JSON 对象。
-    :raises ValueError: 结果不含文本或不包含 JSON 对象时抛出。
-    :raises json.JSONDecodeError: 类 JSON 内容格式非法时抛出。
-    """
-    texts: list[str] = []
-    for block in result.content:
-        text = getattr(block, "text", None)
-        if text:
-            texts.append(text)
-    if not texts:
-        raise ValueError("MCP tool returned empty content")
-
-    raw = texts[0].strip()
-    if raw.startswith("{"):
-        return json.loads(raw)
-
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    if match:
-        return json.loads(match.group())
-    raise ValueError(f"MCP tool returned non-JSON payload: {raw[:200]}")
+    url = urlsplit(normalize_literature_mcp_url(mcp_url))
+    return f"{url.scheme}://{url.netloc}"

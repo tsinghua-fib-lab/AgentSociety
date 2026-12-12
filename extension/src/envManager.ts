@@ -197,8 +197,8 @@ export class EnvManager {
     return envPath ? fs.existsSync(envPath) : false;
   }
 
-  private readEnvFile(): string {
-    const envPath = this.getEnvPath();
+  private readEnvFile(workspacePath?: string): string {
+    const envPath = workspacePath ? path.join(workspacePath, '.env') : this.getEnvPath();
     return envPath && fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf-8') : '';
   }
 
@@ -210,8 +210,8 @@ export class EnvManager {
   /**
    * Read .env file and parse into EnvConfig
    */
-  readEnv(): EnvConfig {
-    const content = this.readEnvFile();
+  readEnv(workspacePath?: string): EnvConfig {
+    const content = this.readEnvFile(workspacePath);
     const { backendHost, backendPort } = parseBackendEnv(content);
     const config: EnvConfig = {
       ...DEFAULT_ENV_CONFIG,
@@ -447,7 +447,7 @@ BACKEND_LOG_LEVEL=info
 PYTHON_PATH=
 
 # ========== Literature Search / 文献搜索 ==========
-# Literature search MCP URL / 文献搜索 MCP 地址
+# LiteLLM reader gateway / 新版八项文献读者工具
 LITERATURE_SEARCH_MCP_URL=https://llmapi.fiblab.net/mcp/
 # Literature search MCP bearer token / 文献搜索 MCP 密钥（LiteLLM sk- 虚拟密钥）
 LITERATURE_SEARCH_API_KEY=sk-your-litellm-virtual-key

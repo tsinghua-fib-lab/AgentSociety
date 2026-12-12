@@ -73,7 +73,7 @@
 |------|------|------|
 | V | **VS Code 工作区** | 当前打开的项目目录。插件会在这里读写 `.env`、实验配置、结果、技能和回放数据。 |
 | W | **外部问题（External Question）** | 由 QuestionnaireRunner 下发并回收的外部调查或访谈；PersonAgent 在 ask 模式下作答，并通过受限的 `finish` 工具返回完整答案。 |
-| W | **文献库（Literature Library）** | 用于保存论文 PDF、Markdown 笔记、文献索引和研究材料的项目目录；支持上传 PDF 或粘贴 DOI / arXiv ID 并尽量补全元数据。 |
+| W | **文献库（Literature Library）** | 用于保存论文 PDF、Markdown 笔记、文献索引和研究材料的项目目录；支持导入本地 PDF，或按 DOI、arXiv 编号查找题录。 |
 | Y | **研究工作流** | 从文献、假设、实验设计、仿真、分析到写作的一组连续研究步骤。 |
 | Z | **证据图（Evidence Graph）** | 分析结果中证据关系的可视化图，可在项目树中右键查看。 |
 | Z | **智能体（Agent）** | 能根据目标观察环境、规划行动、调用工具并保留状态的计算实体。 |

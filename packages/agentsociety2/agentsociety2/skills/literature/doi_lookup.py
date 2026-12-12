@@ -1,20 +1,11 @@
-"""通过公共元数据 API 查询 DOI / arXiv 标识符。
-
-供扩展端“粘贴 DOI”入库流程共用的库，独立于文献 MCP 主题检索路径
-（``core`` / ``mcp_client`` ）。
-"""
+"""Resolve workspace references through the configured LiteLLM reader."""
 
 from __future__ import annotations
 
-import json
+import asyncio
 import re
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
 
 _DOI_URL_RE = re.compile(
     r"(?i)^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)?(10\.\d{4,9}/[-._;()/:A-Z0-9]+)$"
@@ -23,7 +14,6 @@ _ARXIV_RE = re.compile(
     r"(?i)^(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf)/|arxiv:\s*)?"
     r"(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$"
 )
-_CROSSREF_UA = "AgentSociety2-DOILookup/0.1 (mailto:agentsociety@fiblab.net)"
 
 # Best-effort scan of PDF bytes for embedded DOI / arXiv ids (no PDF parser dep).
 _PDF_DOI_RE = re.compile(rb"(?i)(?:doi[:\s]*)?(10\.\d{4,9}/[-._;()/:A-Z0-9]+)")
@@ -106,43 +96,6 @@ def classify_identifier(raw: str) -> tuple[str, str]:
     raise ValueError(f"Unsupported identifier: {raw!r}")
 
 
-def _http_get_json(url: str, *, accept: str, timeout: float = 20.0) -> Any:
-    req = Request(
-        url,
-        headers={
-            "Accept": accept,
-            "User-Agent": _CROSSREF_UA,
-        },
-    )
-    with urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
-
-
-def _http_get_text(url: str, *, accept: str, timeout: float = 20.0) -> str:
-    req = Request(
-        url,
-        headers={
-            "Accept": accept,
-            "User-Agent": _CROSSREF_UA,
-        },
-    )
-    with urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8")
-
-
-def _author_name(author: dict[str, Any]) -> str:
-    family = (author.get("family") or "").strip()
-    given = (author.get("given") or "").strip()
-    if family and given:
-        return f"{given} {family}"
-    if family:
-        return family
-    name = (author.get("name") or "").strip()
-    if name:
-        return name
-    return "Unknown"
-
-
 def _cite_key(
     authors: tuple[str, ...], year: int | None, title: str, fallback: str
 ) -> str:
@@ -158,182 +111,95 @@ def _cite_key(
     return f"{last}{year_part}{title_token}"[:64] or fallback
 
 
-def _year_from_crossref(message: dict[str, Any]) -> int | None:
-    for key in ("published-print", "published-online", "created"):
-        parts = (message.get(key) or {}).get("date-parts") or []
-        if parts and parts[0] and isinstance(parts[0][0], int):
-            return parts[0][0]
-    return None
+def _gateway_record(kind: str, identifier: str, timeout: float) -> BibliographicRecord:
+    from agentsociety2.skills.literature.mcp_client import call_literature_mcp_tool
 
-
-def lookup_doi_crossref(doi: str, *, timeout: float = 20.0) -> BibliographicRecord:
-    """从 Crossref ``/works/{doi}`` 获取元数据（期刊 DOI；并非覆盖所有 DataCite DOI）。"""
-    bare = normalize_doi(doi)
-    url = f"https://api.crossref.org/works/{quote(bare, safe='/')}"
-    try:
-        payload = _http_get_json(url, accept="application/json", timeout=timeout)
-    except HTTPError as exc:
-        raise ValueError(f"Crossref lookup failed for {bare}: HTTP {exc.code}") from exc
-    except URLError as exc:
-        raise ValueError(f"Crossref lookup failed for {bare}: {exc}") from exc
-    message = payload.get("message")
-    if not isinstance(message, dict):
-        raise ValueError(f"Unexpected Crossref payload for {bare}")
-
-    titles = message.get("title") or []
-    title = titles[0].strip() if titles and isinstance(titles[0], str) else ""
-    if not title:
-        raise ValueError(f"Crossref entry has no title: {bare}")
-
-    authors = tuple(
-        _author_name(a) for a in (message.get("author") or []) if isinstance(a, dict)
-    )
-    year = _year_from_crossref(message)
-    container = message.get("container-title") or []
-    venue = container[0] if container and isinstance(container[0], str) else None
-    abstract = message.get("abstract")
-    if isinstance(abstract, str):
-        abstract = re.sub(r"<[^>]+>", "", abstract).strip() or None
-    else:
-        abstract = None
-
-    return BibliographicRecord(
-        identifier=bare,
-        id_type="doi",
-        title=title,
-        authors=authors,
-        year=year,
-        venue=venue,
-        doi=bare,
-        url=f"https://doi.org/{bare}",
-        abstract=abstract,
-        cite_key=_cite_key(authors, year, title, bare.replace("/", "")),
-    )
-
-
-def lookup_doi_content_negotiation(
-    doi: str, *, timeout: float = 20.0
-) -> BibliographicRecord:
-    """通过 DOI 内容协商（``doi.org`` ）获取 CSL-JSON。"""
-    bare = normalize_doi(doi)
-    url = f"https://doi.org/{quote(bare, safe='/')}"
-    try:
-        csl = _http_get_json(
-            url,
-            accept="application/vnd.citationstyles.csl+json",
+    async def resolve():
+        if kind == "doi":
+            local = await call_literature_mcp_tool(
+                kind="resolve_dois", arguments={"dois": [identifier]}, timeout=timeout
+            )
+            row = local["results"][0]
+            if row["status"] == "matched" and len(row["matches"]) == 1:
+                return await call_literature_mcp_tool(
+                    kind="get_paper",
+                    arguments={"paper_id": row["matches"][0]["paper_id"]},
+                    timeout=timeout,
+                )
+            if row["status"] == "ambiguous":
+                raise ValueError("Multiple catalogue records match this DOI")
+        result = await call_literature_mcp_tool(
+            kind="search",
+            arguments={
+                "query": identifier,
+                "sources": ["arxiv"] if kind == "arxiv" else ["crossref", "openalex"],
+                "limit": 5,
+            },
             timeout=timeout,
         )
-    except HTTPError as exc:
-        raise ValueError(
-            f"DOI content negotiation failed for {bare}: HTTP {exc.code}"
-        ) from exc
-    except URLError as exc:
-        raise ValueError(f"DOI content negotiation failed for {bare}: {exc}") from exc
+        for item in [*result.get("results", []), *result.get("preprints", [])]:
+            if (
+                kind == "doi"
+                and (item.get("doi") or "").casefold() == identifier.casefold()
+            ):
+                return item
+            if kind == "arxiv":
+                for value in (item.get("url"), item.get("id"), item.get("doi")):
+                    normalized = (
+                        str(value or "").lower().removeprefix("10.48550/arxiv.")
+                    )
+                    match = _ARXIV_RE.fullmatch(normalized)
+                    if match and match[1] == identifier:
+                        return item
+        unavailable = [
+            f"{name}: {state['status']}"
+            for name, state in result.get("sources", {}).items()
+            if state.get("status") and state["status"] != "ok"
+        ]
+        if unavailable:
+            raise ValueError(
+                "Literature source unavailable ("
+                + ", ".join(unavailable)
+                + "); retry later"
+            )
+        raise ValueError(f"Gateway found no exact match for {identifier}")
 
-    if not isinstance(csl, dict):
-        raise ValueError(f"Unexpected CSL payload for {bare}")
-
-    title = (csl.get("title") or "").strip()
-    if not title:
-        raise ValueError(f"CSL entry has no title: {bare}")
-
-    authors_list: list[str] = []
-    for author in csl.get("author") or []:
-        if not isinstance(author, dict):
-            continue
-        authors_list.append(_author_name(author))
-    authors = tuple(authors_list)
-
-    year = None
-    issued = csl.get("issued") or {}
-    parts = issued.get("date-parts") or []
-    if parts and parts[0] and isinstance(parts[0][0], int):
-        year = parts[0][0]
-
-    venue = csl.get("container-title")
-    if isinstance(venue, list):
-        venue = venue[0] if venue else None
-    if not isinstance(venue, str):
-        venue = None
-
+    try:
+        item = asyncio.run(resolve())
+    except (ExceptionGroup, RuntimeError) as exc:
+        raise ValueError("Literature gateway lookup failed") from exc
+    authors = tuple(item.get("authors") or [])
+    title = item["title"]
+    year = item.get("year")
     return BibliographicRecord(
-        identifier=bare,
-        id_type="doi",
+        identifier=identifier,
+        id_type=kind,
         title=title,
         authors=authors,
         year=year,
-        venue=venue,
-        doi=bare,
-        url=f"https://doi.org/{bare}",
-        abstract=(csl.get("abstract") or None)
-        if isinstance(csl.get("abstract"), str)
-        else None,
-        cite_key=_cite_key(authors, year, title, bare.replace("/", "")),
+        venue=item.get("journal") or ("arXiv" if kind == "arxiv" else None),
+        doi=item.get("doi"),
+        url=f"https://arxiv.org/abs/{identifier}"
+        if kind == "arxiv"
+        else item.get("url"),
+        abstract=item.get("abstract"),
+        cite_key=_cite_key(authors, year, title, identifier),
     )
-
-
-_ARXIV_NS = {
-    "atom": "http://www.w3.org/2005/Atom",
-    "arxiv": "http://arxiv.org/schemas/atom",
-}
 
 
 def lookup_arxiv(arxiv_id: str, *, timeout: float = 20.0) -> BibliographicRecord:
-    """从 arXiv Atom API 获取元数据。"""
-    bare = normalize_arxiv_id(arxiv_id)
-    url = f"https://export.arxiv.org/api/query?id_list={quote(bare)}"
-    xml_text = _http_get_text(url, accept="application/atom+xml", timeout=timeout)
-    root = ET.fromstring(xml_text)
-    entry = root.find("atom:entry", _ARXIV_NS)
-    if entry is None:
-        raise ValueError(f"arXiv returned no entry for {bare}")
-
-    title = (
-        entry.findtext("atom:title", default="", namespaces=_ARXIV_NS) or ""
-    ).strip()
-    title = re.sub(r"\s+", " ", title)
-    if not title:
-        raise ValueError(f"arXiv entry has no title: {bare}")
-
-    authors = tuple(
-        (node.findtext("atom:name", default="", namespaces=_ARXIV_NS) or "").strip()
-        for node in entry.findall("atom:author", _ARXIV_NS)
-    )
-    authors = tuple(a for a in authors if a)
-
-    published = entry.findtext("atom:published", default="", namespaces=_ARXIV_NS) or ""
-    year = (
-        int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else None
-    )
-    abstract = (
-        entry.findtext("atom:summary", default="", namespaces=_ARXIV_NS) or ""
-    ).strip()
-    abstract = re.sub(r"\s+", " ", abstract) or None
-
-    doi_node = entry.find("arxiv:doi", _ARXIV_NS)
-    doi = doi_node.text.strip() if doi_node is not None and doi_node.text else None
-
-    return BibliographicRecord(
-        identifier=bare,
-        id_type="arxiv",
-        title=title,
-        authors=authors,
-        year=year,
-        venue="arXiv",
-        doi=doi,
-        url=f"https://arxiv.org/abs/{bare}",
-        abstract=abstract,
-        cite_key=_cite_key(authors, year, title, bare.replace(".", "")),
-    )
+    return _gateway_record("arxiv", normalize_arxiv_id(arxiv_id), timeout)
 
 
 def lookup_doi(doi: str, *, timeout: float = 20.0) -> BibliographicRecord:
-    """通过内容协商获取 DOI 元数据（Crossref、DataCite 等）。"""
-    return lookup_doi_content_negotiation(doi, timeout=timeout)
+    bare = normalize_doi(doi)
+    if bare.lower().startswith("10.48550/arxiv."):
+        return lookup_arxiv(bare.split(".", 2)[-1], timeout=timeout)
+    return _gateway_record("doi", bare, timeout)
 
 
 def lookup_identifier(raw: str, *, timeout: float = 20.0) -> BibliographicRecord:
-    """对 ``raw`` 进行分类，并通过 DOI 内容协商或 arXiv 完成查询。"""
+    """对 ``raw`` 进行分类，并通过 LiteLLM 文献读者工具精确查询。"""
     id_type, normalized = classify_identifier(raw)
     if id_type == "doi":
         return lookup_doi(normalized, timeout=timeout)

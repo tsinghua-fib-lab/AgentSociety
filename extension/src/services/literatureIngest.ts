@@ -39,6 +39,30 @@ export type LiteratureSyncPayload = LiteratureJsonPayload & {
   pdf_no_candidate?: number;
 };
 
+export function formatLiteratureSyncSummary(payload: LiteratureSyncPayload, isZh: boolean): string {
+  const meta = payload.metadata_updated ?? 0;
+  const pdf = payload.pdf_downloaded ?? 0;
+  const saved = payload.pdf_skipped ?? 0;
+  const noCand = payload.pdf_no_candidate ?? 0;
+  const failed = (payload.metadata_failed ?? 0) + (payload.pdf_failed ?? 0);
+  if (isZh) {
+    return (
+      `同步完成：补全元数据 ${meta}，下载原文 ${pdf}` +
+      (saved ? `，已有 PDF ${saved}` : '') +
+      (noCand ? `，未取得馆藏附件 ${noCand}` : '') +
+      (failed ? `，失败 ${failed}` : '') +
+      '（LiteLLM 文献服务）'
+    );
+  }
+  return (
+    `Sync done: metadata ${meta}, PDFs ${pdf}` +
+    (saved ? `, already saved ${saved}` : '') +
+    (noCand ? `, without a catalogue attachment ${noCand}` : '') +
+    (failed ? `, failed ${failed}` : '') +
+    ' (LiteLLM literature service)'
+  );
+}
+
 export type LiteratureBibExportPayload = LiteratureJsonPayload & {
   bibtex?: string;
   count?: number;
@@ -46,7 +70,7 @@ export type LiteratureBibExportPayload = LiteratureJsonPayload & {
 };
 
 function resolvePython(workspacePath: string): string {
-  const env = new EnvManager().readEnv();
+  const env = new EnvManager().readEnv(workspacePath);
   const options: ResolveAgentsocietyPythonOptions = {
     configuredPath: env.pythonPath,
     workspacePath,
@@ -89,6 +113,7 @@ async function runPythonModule(
   timeoutMs: number
 ): Promise<LiteratureJsonPayload> {
   const python = resolvePython(workspacePath);
+  const config = new EnvManager().readEnv(workspacePath);
   try {
     const { stdout, stderr } = await execFileAsync(
       python,
@@ -96,7 +121,13 @@ async function runPythonModule(
       {
         timeout: timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        cwd: workspacePath,
+        env: {
+          ...process.env,
+          PYTHONIOENCODING: 'utf-8',
+          LITERATURE_SEARCH_MCP_URL: config.literatureSearchMcpUrl || process.env.LITERATURE_SEARCH_MCP_URL,
+          LITERATURE_SEARCH_API_KEY: config.literatureSearchApiKey || process.env.LITERATURE_SEARCH_API_KEY,
+        },
       }
     );
     return parseJsonPayload(asText(stdout), asText(stderr));
@@ -180,6 +211,21 @@ export async function downloadLiteraturePdfs(
     args.push('--force');
   }
   return runLibraryOps(workspacePath, args, 300_000) as Promise<LiteratureSyncPayload>;
+}
+
+export function attachLiteraturePdf(workspace: string, note: string, pdf: string) {
+  return runLibraryOps(workspace, ['attach-pdf', '--', note, pdf], 60_000);
+}
+
+export function readCatalogueMaterial(
+  workspacePath: string, paperId: string, source?: 'section' | 'page', number = 1
+) {
+  const args = ['read-material', paperId];
+  if (source) { args.push('--source', source, '--number', String(number)); }
+  return runLibraryOps(workspacePath, args, 120_000) as Promise<LiteratureJsonPayload & {
+    paper_id?: string; title?: string; contents?: {number: number; title: string}[];
+    pdf_pages?: number; text?: string;
+  }>;
 }
 
 export async function exportLiteratureBibtex(

@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'util';
 import { applyMcpImport, managedMcpId, parseMcpImport, type McpImportPreview, type McpImportSource } from './mcpImport';
 import { EnvManager } from '../envManager';
 import { readCodexConfigText, writeCodexConfigText } from './codexSettings';
-import type { McpServerRecord, McpTransport } from './mcpClient';
+import { literatureGatewayHeaders, type McpServerRecord, type McpTransport } from './mcpClient';
 
 const MCP_SERVERS_STATE_KEY = 'agentsociety.mcpServers.v1';
 const MANAGED_PREFIX = 'agentsociety-';
@@ -121,11 +121,7 @@ function literatureServerFromEnv(): McpServerRecord | null {
   if (!url) {
     return null;
   }
-  const headers: Record<string, string> = {};
-  const apiKey = env.literatureSearchApiKey?.trim();
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
+  const headers = literatureGatewayHeaders(url, env.literatureSearchApiKey ?? '');
   return {
     id: `${MANAGED_PREFIX}literature-search`,
     name: 'Literature Search',

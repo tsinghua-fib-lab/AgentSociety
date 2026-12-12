@@ -96,9 +96,8 @@
 管理文献
 --------------
 
-侧边栏 **文献库** 用于管理本地论文资产（与 CLI ``literature-search`` 主题检索互补）：
+侧边栏的 **文献库** 管理当前研究项目的参考文献。主题检索和原文回读见 :doc:`/skills/literature`。
 
-- 可 **上传 PDF**；扩展会尽量从文件内容扫描 DOI / arXiv ID，并调用公开接口补全标题、作者等元数据
-- 也可 **粘贴 DOI 或 arXiv ID** 直接入库并查找元数据
-- 索引与笔记写在 ``papers/``（如 ``literature_index.json``）；全文 PDF 通常落在 ``papers/full_texts/``
-- 按主题批量检索、开放获取下载仍走文献技能 / MCP，见 :doc:`/skills`
+- **添加已有材料**。可导入 PDF、Markdown 或输入 DOI、arXiv 编号。已有笔记需要补原件时，点该条目的「关联本地 PDF」。索引和笔记保存在 ``papers/``，附件保存在 ``papers/full_texts/``。
+- **阅读与保存**。「阅读馆藏正文」可选择已有章节或已索引的 PDF 页。「保存馆藏 PDF」将可获取的附件保存到工作区。只有题录时，可从「打开来源页面」查看出版方提供的材料。
+- **引用**。勾选条目后可复制 BibTeX，或写入 ``papers/library.bib``。

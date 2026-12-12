@@ -7,28 +7,24 @@ PDF 下载到 ``papers/full_texts/`` ，路径记录在
 from __future__ import annotations
 
 import argparse
-import ipaddress
+import asyncio
+import base64
 import json
 import re
-import shutil
-import socket
 import sys
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from agentsociety2.logger import get_logger
+from agentsociety2.skills.literature.attachments import store_pdf
+from agentsociety2.skills.literature.mcp_client import call_literature_mcp_tool
 
 logger = get_logger()
 
 FullTextOutcome = Literal["downloaded", "no_candidate", "failed", "skipped"]
-
-USER_AGENT = (
-    "AgentSociety2 literature skill (+https://github.com/tsinghua-fib-lab/agentsociety)"
-)
 
 
 class FullTextDownloadError(Exception):
@@ -59,10 +55,17 @@ def save_literature_index_dict(index_path: Path, data: dict[str, Any]) -> None:
     :param data: 待序列化的索引文档。
     """
     data["updated_at"] = datetime.now(UTC).isoformat()
-    index_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    with NamedTemporaryFile(
+        "w", dir=index_path.parent, encoding="utf-8", delete=False
+    ) as tmp:
+        path = Path(tmp.name)
+        try:
+            json.dump(data, tmp, ensure_ascii=False, indent=2)
+            tmp.write("\n")
+            tmp.close()
+            path.replace(index_path)
+        finally:
+            path.unlink(missing_ok=True)
 
 
 def index_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -117,82 +120,6 @@ def nested_dict(parent: dict[str, Any], key: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def add_candidate_url(candidates: list[str], value: Any) -> None:
-    if not isinstance(value, str):
-        return
-    value = value.strip()
-    if not value or not re.match(r"^https?://", value, re.IGNORECASE):
-        return
-    if value not in candidates:
-        candidates.append(value)
-
-
-def arxiv_pdf_url(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    patterns = [
-        r"arxiv\.org/(?:abs|pdf)/([0-9]{4}\.[0-9]{4,5})(?:v\d+)?",
-        r"10\.48550/arxiv\.([0-9]{4}\.[0-9]{4,5})(?:v\d+)?",
-        r"\barxiv[:/ ]+([0-9]{4}\.[0-9]{4,5})(?:v\d+)?",
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, value, re.IGNORECASE)
-        if match:
-            return f"https://arxiv.org/pdf/{match.group(1)}.pdf"
-    return None
-
-
-def candidate_urls(entry: dict[str, Any]) -> list[str]:
-    """从条目元数据中收集 HTTP(S) PDF 候选 URL。
-
-    :param entry: 文献索引条目（顶层字段与 ``extra_fields`` ）。
-    :returns: 去重后的候选 URL 列表（arxiv abs URL 会规范化为 PDF 链接）。
-    """
-    candidates: list[str] = []
-    extra_fields = nested_dict(entry, "extra_fields")
-    sources: list[dict[str, Any]] = [entry]
-    if extra_fields:
-        sources.append(extra_fields)
-
-    for source in sources:
-        for field in (
-            "pdf_url",
-            "pdf",
-            "full_text_url",
-            "fulltext_url",
-            "download_url",
-            "url",
-        ):
-            value = source.get(field)
-            resolved = arxiv_pdf_url(value)
-            add_candidate_url(candidates, resolved or value)
-
-        for nested_key in ("open_access", "best_oa_location", "primary_location"):
-            nested = source.get(nested_key)
-            if isinstance(nested, dict):
-                for field in ("pdf_url", "landing_page_url", "url"):
-                    value = nested.get(field)
-                    resolved = arxiv_pdf_url(value)
-                    add_candidate_url(candidates, resolved or value)
-
-    doi = entry.get("doi") or extra_fields.get("doi")
-    resolved = arxiv_pdf_url(doi)
-    if resolved:
-        add_candidate_url(candidates, resolved)
-    elif isinstance(doi, str) and doi.strip():
-        doi = doi.strip()
-        add_candidate_url(
-            candidates,
-            (
-                doi
-                if doi.startswith(("http://", "https://"))
-                else f"https://doi.org/{doi}"
-            ),
-        )
-
-    return candidates
-
-
 def safe_pdf_stem(entry: dict[str, Any]) -> str:
     """为全文 PDF 文件构造文件系统安全的主文件名。
 
@@ -223,119 +150,6 @@ def safe_output_name(output_name: str | None, entry: dict[str, Any]) -> str:
             basename = f"{basename}.pdf"
         return basename
     return f"{safe_pdf_stem(entry)}.pdf"
-
-
-def looks_like_pdf(url: str, content_type: str, content: bytes) -> bool:
-    return (
-        "application/pdf" in content_type.lower()
-        or urlparse(url).path.lower().endswith(".pdf")
-        or content.startswith(b"%PDF-")
-    )
-
-
-def _is_restricted_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return not ip.is_global
-
-
-def _validate_public_url(url: str) -> None:
-    """校验 URL 是否可以安全抓取（SSRF 防护）。
-
-    仅允许 http/https；拦截字面量私网 IP、localhost 别名，以及 DNS
-    解析结果包含非全局地址的主机名。
-    """
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise FullTextDownloadError(f"Unsupported URL scheme: {parsed.scheme}")
-
-    hostname = parsed.hostname
-    if not hostname:
-        raise FullTextDownloadError(f"URL has no hostname: {url}")
-
-    if hostname.lower() in ("localhost", "metadata.google.internal"):
-        raise FullTextDownloadError(f"URL targets restricted host: {hostname}")
-
-    try:
-        literal_ip = ipaddress.ip_address(hostname)
-    except ValueError:
-        literal_ip = None
-
-    if literal_ip is not None:
-        if _is_restricted_ip(literal_ip):
-            raise FullTextDownloadError(f"URL targets restricted IP range: {hostname}")
-        return
-
-    try:
-        addr_infos = socket.getaddrinfo(
-            hostname, parsed.port or 0, type=socket.SOCK_STREAM
-        )
-    except socket.gaierror as exc:
-        raise FullTextDownloadError(
-            f"DNS resolution failed for {hostname}: {exc}"
-        ) from exc
-
-    if not addr_infos:
-        raise FullTextDownloadError(
-            f"DNS resolution returned no addresses for {hostname}"
-        )
-
-    for info in addr_infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if _is_restricted_ip(ip):
-            raise FullTextDownloadError(
-                f"URL hostname resolves to restricted address: {hostname} -> {ip}"
-            )
-
-
-class _SafeRedirectHandler(HTTPRedirectHandler):
-    """跟随每一跳重定向前重新校验目标 URL。"""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _validate_public_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def download_pdf_bytes(
-    url: str, *, timeout: int = 60, max_bytes: int = 64 * 1024 * 1024
-) -> tuple[bytes, str]:
-    """从 URL 下载数据并校验响应是否为 PDF。
-
-    :param url: 待抓取的 HTTP(S) URL。
-    :param timeout: 套接字超时时间（秒）。
-    :param max_bytes: 允许的最大响应体字节数。
-    :returns: PDF 字节内容与重定向后的最终 URL 组成的元组。
-    :raises FullTextDownloadError: HTTP 错误、网络错误、响应过大或内容不是 PDF 时抛出。
-    """
-    _validate_public_url(url)
-    request = Request(url, headers={"User-Agent": USER_AGENT})
-    opener = build_opener(_SafeRedirectHandler())
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    raise FullTextDownloadError(
-                        f"PDF response exceeds the {max_bytes}-byte limit: {url}"
-                    )
-                chunks.append(chunk)
-            content = b"".join(chunks)
-            final_url = response.geturl()
-            _validate_public_url(final_url)
-            content_type = response.headers.get("content-type", "")
-            if not looks_like_pdf(final_url, content_type, content):
-                raise FullTextDownloadError(
-                    "The candidate URL did not return a PDF. "
-                    f"content-type={content_type!r}, final_url={final_url}"
-                )
-            return content, final_url
-    except HTTPError as exc:
-        raise FullTextDownloadError(f"HTTP {exc.code} for {url}") from exc
-    except URLError as exc:
-        raise FullTextDownloadError(str(exc.reason)) from exc
 
 
 def relative_workspace_path(workspace: Path, target: Path) -> str:
@@ -385,7 +199,6 @@ def download_entry_pdf(
     workspace_path: Path,
     entry: dict[str, Any],
     *,
-    explicit_url: str | None = None,
     output_name: str | None = None,
     skip_if_downloaded: bool = True,
 ) -> FullTextOutcome:
@@ -393,58 +206,82 @@ def download_entry_pdf(
 
     :param workspace_path: 工作区根目录。
     :param entry: 文献索引条目（无论成败都会原地修改）。
-    :param explicit_url: 可选 URL，优先于元数据推导出的候选链接尝试。
     :param output_name: ``papers/full_texts/`` 下的可选文件名。
     :param skip_if_downloaded: 为真时，状态已是 ``downloaded`` 则跳过。
     :returns: ``downloaded`` 、``skipped`` 、``no_candidate`` 或 ``failed`` 之一。
     """
-    if skip_if_downloaded and full_text_status(entry) == "downloaded":
-        extra = entry_extra_fields(entry)
-        ft = extra.get("full_text", {})
-        if isinstance(ft, dict) and ft.get("file_path"):
-            return "skipped"
+    previous = nested_dict(entry_extra_fields(entry), "full_text")
+    existing = previous.get("file_path")
+    if (
+        previous.get("status") == "downloaded"
+        and isinstance(existing, str)
+        and existing
+    ):
+        local_pdf = (workspace_path / existing).resolve()
+        if local_pdf.is_relative_to(workspace_path.resolve()) and local_pdf.is_file():
+            if not output_name:
+                return "skipped"
+            with local_pdf.open("rb") as pdf:
+                target = store_pdf(
+                    workspace_path, safe_output_name(output_name, entry), pdf
+                )
+            previous["file_path"] = relative_workspace_path(workspace_path, target)
+            return "downloaded"
 
-    urls = [explicit_url] if explicit_url else candidate_urls(entry)
-    if not urls:
+    extra = entry_extra_fields(entry)
+    identifier = extra.get("paper_id") or entry.get("doi")
+    if not identifier or (skip_if_downloaded and extra.get("has_pdf") is False):
         record_full_text(
-            entry,
-            status="no_candidate",
-            reason="No open PDF candidate URL was found in the metadata.",
+            entry, status="no_candidate", reason="No catalogue PDF for this entry"
         )
         return "no_candidate"
-
-    full_text_dir = workspace_path / "papers" / "full_texts"
-    full_text_dir.mkdir(parents=True, exist_ok=True)
-    target = full_text_dir / safe_output_name(output_name, entry)
-
-    errors: list[str] = []
-    for url in urls:
-        try:
-            content, final_url = download_pdf_bytes(url)
-            target.write_bytes(content)
-            rel = relative_workspace_path(workspace_path, target)
-            record_full_text(
-                entry,
-                status="downloaded",
-                file_path=rel,
-                source_url=final_url,
+    try:
+        detail = asyncio.run(
+            call_literature_mcp_tool(
+                kind="get_paper",
+                arguments={"paper_id": identifier, "include_pdf": True},
             )
-            return "downloaded"
-        except FullTextDownloadError as exc:
-            errors.append(f"{url}: {exc}")
-
+        )
+        blob = detail.get("pdf_base64")
+        if not blob:
+            reason = (
+                "Use Read catalogue text to open a PDF page or section"
+                if detail.get("pdf_pages") or detail.get("contents")
+                else "No downloadable catalogue attachment for this entry"
+            )
+            record_full_text(entry, status="no_candidate", reason=reason)
+            return "no_candidate"
+        if len(blob) > 4 * ((4 * 1024 * 1024 + 2) // 3):
+            raise FullTextDownloadError("Attachment exceeds the reader's 4 MiB limit")
+        content = base64.b64decode(blob, validate=True)
+        if len(content) > 4 * 1024 * 1024:
+            raise FullTextDownloadError("Attachment exceeds the reader's 4 MiB limit")
+        target = store_pdf(
+            workspace_path, safe_output_name(output_name, entry), BytesIO(content)
+        )
+    except (
+        ExceptionGroup,
+        RuntimeError,
+        ValueError,
+        OSError,
+        FullTextDownloadError,
+    ) as exc:
+        record_full_text(entry, status="failed", reason=str(exc)[:250])
+        return "failed"
     record_full_text(
         entry,
-        status="failed",
-        reason="; ".join(errors),
+        status="downloaded",
+        file_path=relative_workspace_path(workspace_path, target),
+        source_url=detail.get("pdf_resource_uri"),
     )
-    return "failed"
+    return "downloaded"
 
 
 def download_open_access_pdfs(
     workspace_path: Path,
     *,
     only_without_full_text: bool = True,
+    selected_files: set[str] | None = None,
 ) -> dict[str, int]:
     """为工作区索引中的所有条目下载开放获取的 PDF。
 
@@ -458,8 +295,7 @@ def download_open_access_pdfs(
     for entry in index_entries(data):
         if not isinstance(entry, dict):
             continue
-        if only_without_full_text and full_text_status(entry) == "downloaded":
-            stats["skipped"] += 1
+        if selected_files is not None and entry.get("file_path") not in selected_files:
             continue
 
         outcome = download_entry_pdf(
@@ -499,12 +335,12 @@ def command_candidates(args: argparse.Namespace) -> int:
     for number in selected:
         entry = pick_index_entry(data, number)
         print(f"\n[{number}] {entry.get('title', 'Untitled')}")
-        urls = candidate_urls(entry)
-        if not urls:
-            print("  No candidate URLs found.")
-            continue
-        for url in urls:
-            print(f"  - {url}")
+        extra = entry_extra_fields(entry)
+        print(
+            "  Catalogue identifier:",
+            extra.get("paper_id") or entry.get("doi") or "unknown",
+        )
+        print("  Local PDF:", extra.get("has_pdf", "unknown"))
     return 0
 
 
@@ -514,10 +350,14 @@ def command_download(args: argparse.Namespace) -> int:
     outcome = download_entry_pdf(
         args.workspace,
         entry,
-        explicit_url=args.url,
         output_name=args.output_name,
         skip_if_downloaded=False,
     )
+    if outcome == "skipped":
+        print(
+            f"PDF already saved: {entry_extra_fields(entry)['full_text']['file_path']}"
+        )
+        return 0
     save_literature_index_dict(index_path, data)
     if outcome == "downloaded":
         rel = entry_extra_fields(entry)["full_text"]["file_path"]
@@ -525,7 +365,7 @@ def command_download(args: argparse.Namespace) -> int:
         print(f"Updated index: {index_path}")
         return 0
     if outcome == "no_candidate":
-        print("No candidate URLs found; index marked as no_candidate.")
+        print(entry_extra_fields(entry)["full_text"]["reason"])
         return 2
     print("No PDF could be downloaded. Index marked as failed.")
     reason = entry_extra_fields(entry).get("full_text", {}).get("reason", "")
@@ -534,35 +374,43 @@ def command_download(args: argparse.Namespace) -> int:
     return 1
 
 
+def register_pdf(
+    workspace: Path,
+    entry: dict[str, Any],
+    source: Path,
+    *,
+    output_name: str | None = None,
+    source_url: str | None = None,
+) -> str:
+    source = source.expanduser().resolve()
+    if source.suffix.lower() != ".pdf":
+        raise ValueError("Expected a local PDF file")
+    directory = (workspace / "papers" / "full_texts").resolve()
+    with source.open("rb") as pdf:
+        if source.is_relative_to(directory) and output_name is None:
+            if pdf.read(5) != b"%PDF-":
+                raise ValueError("The selected file has no PDF signature")
+            target = source
+        else:
+            target = store_pdf(workspace, safe_output_name(output_name, entry), pdf)
+    rel = relative_workspace_path(workspace, target)
+    record_full_text(entry, status="downloaded", file_path=rel, source_url=source_url)
+    return rel
+
+
 def command_register(args: argparse.Namespace) -> int:
     index_path, data = load_literature_index_dict(args.workspace)
     entry = pick_index_entry(data, args.entry)
-    source = args.file.expanduser().resolve()
-    if not source.exists() or not source.is_file():
-        raise SystemExit(f"PDF file not found: {source}")
-
-    full_text_dir = args.workspace / "papers" / "full_texts"
-    full_text_dir.mkdir(parents=True, exist_ok=True)
-    if source.suffix.lower() != ".pdf":
-        raise SystemExit("Only PDF files should be registered as full_text artifacts")
-
     try:
-        rel = relative_workspace_path(args.workspace, source)
-        is_in_full_text_dir = source.is_relative_to(full_text_dir.resolve())
-    except ValueError:
-        is_in_full_text_dir = False
-
-    if not is_in_full_text_dir:
-        target = full_text_dir / safe_output_name(args.output_name, entry)
-        shutil.copy2(source, target)
-        rel = relative_workspace_path(args.workspace, target)
-
-    record_full_text(
-        entry,
-        status="downloaded",
-        file_path=rel,
-        source_url=args.source_url,
-    )
+        rel = register_pdf(
+            args.workspace,
+            entry,
+            args.file,
+            output_name=args.output_name,
+            source_url=args.source_url,
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
     save_literature_index_dict(index_path, data)
     print(f"Registered PDF: {rel}")
     print(f"Updated index: {index_path}")
@@ -631,7 +479,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    candidates = subparsers.add_parser("candidates", help="List candidate PDF URLs")
+    candidates = subparsers.add_parser(
+        "candidates", help="List catalogue identifiers and PDF availability"
+    )
     candidates.add_argument("--entry", type=int, help="1-based literature entry number")
     candidates.set_defaults(func=command_candidates)
 
@@ -641,7 +491,7 @@ def build_parser() -> argparse.ArgumentParser:
     download.add_argument(
         "--entry", type=int, required=True, help="1-based literature entry number"
     )
-    download.add_argument("--url", help="Explicit PDF URL to try first")
+
     download.add_argument(
         "--output-name", help="Filename to use under papers/full_texts/"
     )

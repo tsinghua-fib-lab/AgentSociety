@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from agentsociety2.skills.literature.attachments import store_pdf
 from agentsociety2.skills.literature.doi_lookup import (
     BibliographicRecord,
     extract_identifier_from_pdf,
@@ -80,10 +81,16 @@ def find_duplicate_index(
     """按 DOI 或标题查找重复条目的下标，找不到时返回 ``None`` 。"""
     doi_key = doi.strip().lower() if doi else ""
     title_key = title.strip().lower() if title else ""
+    if doi_key:
+        for idx, entry in enumerate(index.entries):
+            if (entry.doi or "").strip().lower() == doi_key:
+                return idx
     for idx, entry in enumerate(index.entries):
-        if doi_key and entry.doi and entry.doi.strip().lower() == doi_key:
-            return idx
-        if title_key and entry.title and entry.title.strip().lower() == title_key:
+        if (
+            title_key
+            and entry.title.strip().lower() == title_key
+            and not (doi_key and entry.doi)
+        ):
             return idx
     return None
 
@@ -250,34 +257,9 @@ def add_from_local_file(
     index_path, index = load_or_create_index(workspace)
 
     if file_type == "pdf":
-        full_text_dir = papers_dir / "full_texts"
-        full_text_dir.mkdir(parents=True, exist_ok=True)
-
-        try:
-            src.relative_to(full_text_dir.resolve())
-            already_in_full_texts = True
-        except ValueError:
-            already_in_full_texts = False
-
-        if already_in_full_texts:
-            pdf_dest = src
-        else:
-            pdf_dest = _unique_dest(
-                full_text_dir, f"{sanitize_filename(entry_title)}.pdf"
-            )
-            shutil.copy2(src, pdf_dest)
-            # DnD first drops into papers/; remove that loose copy after relocating.
-            try:
-                loose_rel = src.relative_to(papers_dir.resolve())
-                if loose_rel.parts and loose_rel.parts[0] != "full_texts":
-                    src.unlink(missing_ok=True)
-            except ValueError:
-                # The source can be outside ``papers_dir`` (for example an
-                # uploaded temporary file), in which case no loose copy exists.
-                pass
-
-        pdf_rel = pdf_dest.relative_to(workspace).as_posix()
-
+        with src.open("rb") as pdf:
+            if pdf.read(5) != b"%PDF-":
+                raise ValueError("The selected file has no PDF signature")
         article: dict[str, Any] = {
             "title": entry_title,
             "source": "user_upload",
@@ -286,19 +268,13 @@ def add_from_local_file(
         extra: dict[str, Any] = {
             "ingest": "local_file",
             "original_name": src.name,
-            "full_text": {
-                "file_path": pdf_rel,
-                "status": "downloaded",
-                "source": "user_upload",
-                "updated_at": _now_iso(),
-            },
         }
         doi: str | None = None
         abstract: str | None = None
         journal: str | None = None
 
-        # Best-effort: scan PDF for DOI/arXiv and fill metadata from public APIs.
-        scanned = extract_identifier_from_pdf(pdf_dest)
+        # Enrich through the workspace literature gateway when the file contains an identifier.
+        scanned = extract_identifier_from_pdf(src)
         if scanned:
             try:
                 record = lookup_identifier(scanned)
@@ -328,22 +304,35 @@ def add_from_local_file(
                         "ingest": "local_file+doi_lookup",
                     }
                 )
-                dup = find_duplicate_index(index, title=entry_title, doi=doi)
-                if dup is not None:
-                    if not already_in_full_texts:
-                        pdf_dest.unlink(missing_ok=True)
-                    existing = index.entries[dup]
-                    return IngestResult(
-                        added=False,
-                        duplicate=True,
-                        title=existing.title,
-                        file_path=existing.file_path,
-                        doi=existing.doi,
-                        message=f"Already in library: {existing.title}",
-                    )
             except (ValueError, OSError):
                 extra["scanned_identifier"] = scanned
 
+        dup = find_duplicate_index(index, title=entry_title, doi=doi)
+        if dup is not None:
+            existing = index.entries[dup]
+            return IngestResult(
+                False,
+                True,
+                existing.title,
+                existing.file_path,
+                existing.doi,
+                f"Already in library: {existing.title}",
+            )
+
+        directory = (papers_dir / "full_texts").resolve()
+        if src.is_relative_to(directory):
+            pdf_dest = src
+        else:
+            with src.open("rb") as pdf:
+                pdf_dest = store_pdf(
+                    workspace, f"{sanitize_filename(entry_title)}.pdf", pdf
+                )
+        extra["full_text"] = {
+            "file_path": pdf_dest.relative_to(workspace).as_posix(),
+            "status": "downloaded",
+            "source": "user_upload",
+            "updated_at": _now_iso(),
+        }
         note_path = _write_note(workspace, article, "user_upload")
         entry = LiteratureEntry(
             title=entry_title,
@@ -357,7 +346,22 @@ def add_from_local_file(
             saved_at=_now_iso(),
             extra_fields=extra,
         )
-        return append_entry(index_path, index, entry)
+        result = append_entry(index_path, index, entry)
+        if result.added and src.parent == papers_dir and src != pdf_dest:
+            src.unlink(missing_ok=True)
+        return result
+
+    dup = find_duplicate_index(index, title=entry_title, doi=None)
+    if dup is not None:
+        existing = index.entries[dup]
+        return IngestResult(
+            False,
+            True,
+            existing.title,
+            existing.file_path,
+            existing.doi,
+            f"Already in library: {existing.title}",
+        )
 
     try:
         rel = src.relative_to(workspace)

@@ -391,7 +391,7 @@
       "simulationIntroTitle": "仿真后端使用的默认大模型",
       "simulationIntroBody": "保存后写入工作区 .env，供 AgentSociety 实验与后端调用。与下方 CLI 网关配置相互独立。",
       "literatureIntroTitle": "学术文献检索",
-      "literatureIntroBody": "配置文献检索服务地址与 API Key，供主题检索技能使用。可与上方 Fiblab LLM API 共用同一 Key。"
+      "literatureIntroBody": "填写文献服务地址和 LiteLLM 密钥，然后点击「验证配置」。连接成功后，即可检索论文、阅读原文和查找引用段落。"
     },
     "setupGuide": {
       "wizardTitle": "配置向导",
@@ -712,7 +712,7 @@
     },
     "literature": {
       "title": "学术文献检索",
-      "hint": "通过 MCP 网关连接学术文献检索服务",
+      "hint": "通过 LiteLLM 检索馆藏、查阅全文和提取证据。",
       "validateConfig": "验证配置",
       "validateSuccess": "验证成功"
     },
@@ -751,10 +751,10 @@
       },
       "literature": {
         "title": "学术文献检索",
-        "apiUrl": "学术文献检索 MCP 地址",
+        "apiUrl": "LiteLLM 文献 MCP 地址",
         "apiUrlPlaceholder": "https://llmapi.fiblab.net/mcp/",
-        "apiKey": "学术文献检索 API Key",
-        "apiKeyPlaceholder": "sk-...（需具备学术文献检索权限的 LiteLLM 虚拟密钥）"
+        "apiKey": "LiteLLM 虚拟密钥",
+        "apiKeyPlaceholder": "填写已开通文献检索权限的密钥"
       }
     },
     "notifications": {
@@ -783,9 +783,9 @@
       "emptyApiKey": "API Key 或 Base URL 为空",
       "needsApiKey": "请先填写当前项 API Key，或在上方填写默认 LLM API Key",
       "needsApiBase": "请先填写当前项 API URL，或在上方填写默认 LLM API URL",
-      "literatureUrlRequired": "请输入学术文献检索 MCP 地址",
+      "literatureUrlRequired": "请输入 LiteLLM 文献 MCP 地址",
       "literatureValidateSuccess": "学术文献检索配置验证成功",
-      "literatureValidateSuccessDesc": "服务已连接，数据源：{{sources}}",
+      "literatureValidateSuccessDesc": "已调用 {{tool}}，验证了 {{count}} 个读者工具，馆藏可检索记录 {{records}} 条。",
       "literatureAuthRequired": "需要输入 API Key",
       "literatureAuthInvalid": "API Key 无效或已过期",
       "literatureGatewayError": "学术文献检索网关不可用（HTTP {{status}}）。请确认 MCP 地址正确，且 Key 已开通学术文献检索权限。",
@@ -1091,7 +1091,7 @@
     "mcpBuiltinEmpty": "尚未配置文献 MCP（请在配置页填写 URL 与 Key）",
     "mcpCustomSection": "自定义 MCP",
     "mcpCustomSectionHint": "保存配置或切换客户端时自动同步；本地 stdio、远程 HTTP 均可使用。",
-    "mcpBuiltinLiteratureDesc": "学术文献检索（HTTP），URL/Key 在配置页 · 文献检索",
+    "mcpBuiltinLiteratureDesc": "Literature 的八项读者工具。可在配置页的「文献 MCP」查看连接状态。",
     "mcpRecommended": "推荐添加",
     "mcpAddPresetAction": "点击添加",
     "mcpPresetAgentsocietyDesc": "连接本地 FastAPI 后端（需 uv + agentsociety2），适合实验与回放工具。",

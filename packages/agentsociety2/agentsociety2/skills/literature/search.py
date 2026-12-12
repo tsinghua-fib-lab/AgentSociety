@@ -6,10 +6,12 @@ PDF 下载到工作区索引中。
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from uuid import uuid4
 
 from litellm import AllMessageValues
 
@@ -20,7 +22,10 @@ from agentsociety2.skills.literature.formatter import (
     format_article_as_markdown,
     sanitize_filename,
 )
-from agentsociety2.skills.literature.full_text import download_open_access_pdfs
+from agentsociety2.skills.literature.full_text import (
+    download_open_access_pdfs,
+    save_literature_index_dict,
+)
 from agentsociety2.skills.literature.models import LiteratureEntry, LiteratureIndex
 
 logger = get_logger()
@@ -42,19 +47,20 @@ async def search_literature_and_save(
     limit: int = 10,
     year_from: int | None = None,
     year_to: int | None = None,
-    sources: list[Literal["local", "arxiv", "crossref", "openalex"]] | None = None,
+    sources: list[Literal["local", "arxiv", "crossref", "openalex", "doaj", "pubmed"]]
+    | None = None,
     enable_multi_query: bool = False,
     download_full_text: bool = True,
 ) -> dict[str, Any]:
     """检索文献并将结果保存到工作区
 
-    :param query: 检索词（支持中文，会自动翻译成英文）
+    :param query: 检索词（支持直接提交中文问题）
     :param workspace_path: 工作区目录路径
     :param router: 可选的 litellm router；省略时使用默认的 LLM dispatcher。
     :param limit: 返回的文章数量（默认：10）
     :param year_from: 按发表年份过滤（起始）
     :param year_to: 按发表年份过滤（结束）
-    :param sources: 要检索的数据源（默认：全部来源）
+    :param sources: 要检索的数据源（默认：本地馆藏与 arXiv）
     :param enable_multi_query: 启用多查询模式，将复杂查询拆分为子主题
     :param download_full_text: 保存元数据后，尝试下载开放获取的 PDF
 
@@ -105,9 +111,14 @@ async def search_literature_and_save(
 
         if download_full_text and saved_files:
             try:
-                full_text_stats = download_open_access_pdfs(
+                full_text_stats = await asyncio.to_thread(
+                    download_open_access_pdfs,
                     workspace_path,
                     only_without_full_text=True,
+                    selected_files={
+                        Path(f).relative_to(workspace_path).as_posix()
+                        for f in saved_files
+                    },
                 )
             except Exception as e:
                 logger.error(
@@ -120,6 +131,8 @@ async def search_literature_and_save(
         "total": total,
         "query": query,
         "saved_files": saved_files,
+        "preprints": result.get("preprints", []),
+        "source_status": result.get("source_status", {}),
         "full_text_stats": full_text_stats,
         "content": format_search_results(articles, total, query),
     }
@@ -234,124 +247,64 @@ async def _save_literature_to_workspace(
     papers_dir = workspace_path / "papers"
     papers_dir.mkdir(parents=True, exist_ok=True)
 
+    index_path = papers_dir / "literature_index.json"
+    now = datetime.now(UTC).isoformat()
+    index = (
+        LiteratureIndex.model_validate_json(index_path.read_text(encoding="utf-8"))
+        if index_path.exists()
+        else LiteratureIndex(entries=[], created_at=now, updated_at=now)
+    )
+    by_doi = {
+        entry.doi.strip().casefold(): entry for entry in index.entries if entry.doi
+    }
+    by_title = {
+        entry.title.strip().casefold(): entry for entry in index.entries if entry.title
+    }
     saved_files = []
-    timestamp = datetime.now(UTC).isoformat().replace(":", "-").replace(".", "-")[:19]
-
-    articles = result.get("articles", [])
-    json_entries = []
-
-    for idx, article in enumerate(articles):
-        title = article.get("title", f"Article_{idx + 1}")
-        sanitized_title = sanitize_filename(title)
-        filename = f"{sanitized_title}_{timestamp}.md"
-        filepath = papers_dir / filename
-
-        content = format_article_as_markdown(article, result.get("query", ""))
-        try:
-            filepath.write_text(content, encoding="utf-8")
-            saved_files.append(str(filepath))
-
-            # Prepare JSON entry data. file_path intentionally points to the
-            # local Markdown note so @references are always readable by agents.
-            entry_data = {
-                "title": article.get("title", ""),
-                "journal": article.get("journal"),
-                "doi": article.get("doi"),
-                "abstract": article.get("abstract"),
-                "avg_similarity": article.get("avg_similarity"),
-                "file_path": filepath.relative_to(workspace_path).as_posix(),
-                "file_type": "markdown",
-                "source": "literature_search",
-                "query": result.get("query"),
-                "saved_at": datetime.now(UTC).isoformat(),
-            }
-
-            # Add other fields to extra_fields
-            exclude_fields = {"title", "journal", "doi", "abstract", "avg_similarity"}
-            extra_fields = {}
-            for key, value in article.items():
-                if key not in exclude_fields and value is not None:
-                    extra_fields[key] = value
-
-            if extra_fields:
-                entry_data["extra_fields"] = extra_fields
-
-            # Use Pydantic model to validate and create entry
-            json_entry = LiteratureEntry(**entry_data)
-            json_entries.append(json_entry)
-        except Exception as e:
-            logger.error(f"Failed to save article {idx + 1}: {e}")
-
-    # Save or update JSON file
-    json_filename = "literature_index.json"
-    json_filepath = papers_dir / json_filename
-
-    try:
-        # If JSON file exists, read existing data
-        existing_index = None
-        if json_filepath.exists():
-            try:
-                with open(json_filepath, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                existing_index = LiteratureIndex(**data)
-            except Exception as e:
-                logger.error(
-                    f"Failed to read existing JSON file: {e}, creating new one"
-                )
-                existing_index = None
-
-        # Create or update index
-        if existing_index is None:
-            now = datetime.now(UTC).isoformat()
-            existing_index = LiteratureIndex(
-                entries=[],
-                created_at=now,
-                updated_at=now,
-            )
-
-        # Merge new data (avoid duplicates by title/DOI, same logic as merge_literature_results)
-        # Build lookup by title (lowercase) and DOI (lowercase)
-        existing_by_title: dict[str, int] = {}
-        existing_by_doi: dict[str, int] = {}
-        for idx, entry in enumerate(existing_index.entries):
-            if entry.title:
-                existing_by_title[entry.title.strip().lower()] = idx
-            if entry.doi:
-                existing_by_doi[entry.doi.strip().lower()] = idx
-
-        for entry in json_entries:
-            # Check for duplicates using title or DOI
-            is_duplicate = False
-            if (
-                entry.title
-                and entry.title.strip().lower() in existing_by_title
-                or entry.doi
-                and entry.doi.strip().lower() in existing_by_doi
-            ):
-                is_duplicate = True
-
-            if not is_duplicate:
-                existing_index.entries.append(entry)
-                # Update lookup tables
-                idx = len(existing_index.entries) - 1
-                if entry.title:
-                    existing_by_title[entry.title.strip().lower()] = idx
-                if entry.doi:
-                    existing_by_doi[entry.doi.strip().lower()] = idx
-
-        # Update update time
-        existing_index.updated_at = datetime.now(UTC).isoformat()
-
-        # Save updated JSON
-        with open(json_filepath, "w", encoding="utf-8") as f:
-            json.dump(existing_index.model_dump(), f, ensure_ascii=False, indent=2)
-
-        logger.info(
-            f"Saved/updated literature index JSON with {len(existing_index.entries)} entries"
+    for article in result.get("articles", []):
+        title = article["title"]
+        doi = (article.get("doi") or "").strip().casefold()
+        title_key = title.strip().casefold()
+        previous = by_doi.get(doi) or by_title.get(title_key)
+        if previous and doi and previous.doi and doi != previous.doi.strip().casefold():
+            previous = None
+        fields = {"title", "journal", "doi", "abstract", "avg_similarity"}
+        extra = {k: v for k, v in article.items() if k not in fields and v is not None}
+        if previous:
+            previous.extra_fields = {**(previous.extra_fields or {}), **extra}
+            if doi and not previous.doi:
+                previous.doi = doi
+                by_doi[doi] = previous
+            note = (workspace_path / previous.file_path).resolve()
+            if note.is_relative_to(papers_dir.resolve()) and note.is_file():
+                if str(note) not in saved_files:
+                    saved_files.append(str(note))
+                continue
+            if previous.source == "user_upload":
+                continue
+        stem = sanitize_filename(title) or "paper"
+        path = papers_dir / f"{stem[:140]}_{uuid4().hex[:12]}.md"
+        entry = previous or LiteratureEntry(
+            **{k: article[k] for k in fields if article.get(k) is not None},
+            file_path=path.relative_to(workspace_path).as_posix(),
+            file_type="markdown",
+            source="literature_search",
+            query=result.get("query"),
+            saved_at=now,
+            extra_fields=extra,
         )
-    except Exception as e:
-        logger.error(f"Failed to save JSON index: {e}", exc_info=True)
-
+        path.write_text(
+            format_article_as_markdown(article, result.get("query", "")),
+            encoding="utf-8",
+        )
+        entry.file_path = path.relative_to(workspace_path).as_posix()
+        if not previous:
+            index.entries.append(entry)
+        if doi:
+            by_doi[doi] = entry
+        by_title[title_key] = entry
+        saved_files.append(str(path))
+    save_literature_index_dict(index_path, index.model_dump())
     return saved_files
 
 

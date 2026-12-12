@@ -726,3 +726,67 @@ test('workspace temperatures survive save, validation, explicit zero and clearin
   assert.equal((await validator.validate({ ...config, temperature: '0x1' })).success, false);
   assert.equal(sent.length, requests);
 });
+
+test('literature validation selects the complete reader and checks its catalogue status', async () => {
+  const { ConfigPageViewProvider } = load('configPageViewProvider.ts', { vscode: {}, './i18n': { localize: key => key }, './services/mcpClient': require('../out/services/mcpClient') });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  const messages = [];
+  panel._panel = { webview: { postMessage: message => messages.push(message) } };
+  const reader = ['search', 'status', 'get_paper', 'read', 'list_journals', 'resolve_dois', 'search_passages', 'find_evidence'];
+  let names = ['old-literature_status', 'old-literature_search', ...reader.map(k => 'new-literature_' + k)];
+  let reply = { structuredContent: { searchable_records: 12 }, content: [] };
+  panel._mcpJsonRpc = async (url, headers, msg) => {
+    assert.equal(url, 'https://llmapi.fiblab.net/mcp/');
+    assert.equal(headers.Authorization, 'Bearer test-token');
+    assert.equal(headers['x-mcp-servers'], 'Literature');
+    let result = {};
+    if (msg.method === 'tools/list') {
+      result = { tools: names.map(name => ({ name })) };
+    }
+    if (msg.method === 'tools/call') {
+      assert.equal(msg.params.name, 'new-literature_status');
+      result = reply;
+    }
+    return { ok: true, status: 200, data: { result }, headers: new Headers() };
+  };
+  const config = { literatureSearchMcpUrl: 'https://llmapi.fiblab.net/mcp/', literatureSearchApiKey: 'Bearer test-token' };
+  await panel._handleValidateLiteratureSearch(config, 7);
+  assert.deepEqual({ ...messages.pop() }, { command: 'literatureValidationResult', requestId: 7, success: true, statusTool: 'new-literature_status', toolCount: 8, records: 12 });
+  reply = { content: [{ type: 'text', text: '{"version":"compat-postgresql"}' }] };
+  await panel._handleValidateLiteratureSearch(config, 7);
+  assert.equal(messages.pop().success, false);
+  names = ['partial-literature_search'];
+  await panel._handleValidateLiteratureSearch(config, 8);
+  assert.equal(messages.pop().error, 'configPage.validation.literatureAccess');
+  names = reader.flatMap(k => ['first-literature_' + k, 'second-literature_' + k]);
+  await panel._handleValidateLiteratureSearch(config, 9);
+  assert.equal(messages.pop().error, 'configPage.validation.literatureMultiple');
+});
+
+test('one-click import uses the assigned reader key or derives the MCP endpoint from the OpenAI base', async () => {
+  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig.ts', {
+    vscode: { workspace: { getConfiguration: () => ({ get: () => undefined }) } },
+    './webConfigGatewayImport': require('../out/services/webConfigGatewayImport'),
+  });
+  const service = new AgentsocietyWebConfigService();
+  const user = { approval_status: 'APPROVED', litellm_api_key: 'test-virtual', litellm_api_base: 'https://llmapi.fiblab.net/v1/' };
+  service.getMetadata = async () => ({});
+  service.getAccessToken = async () => 'fixture-session';
+  service.getApi = async (path, token) => {
+    assert.equal(path, '/api/users/me');
+    assert.equal(token, 'fixture-session');
+    return user;
+  };
+  service.getOptionalApi = async path => path.endsWith('/pricing') ? {
+    data: [{ interface: 'claude_code', name: 'claude-sonnet-4-6' }],
+  } : null;
+  const derived = await service.importConfig();
+  assert.equal(derived.config.literatureSearchMcpUrl, 'https://llmapi.fiblab.net/mcp/');
+  assert.equal(derived.config.literatureSearchApiKey, 'test-virtual');
+  user.search_api_url = 'https://reader.example.org/mcp';
+  user.search_api_key = 'test-search';
+  const assigned = await service.importConfig();
+  assert.equal(assigned.config.literatureSearchMcpUrl, 'https://reader.example.org/mcp/');
+  assert.equal(assigned.config.literatureSearchApiKey, 'test-search');
+  assert.equal(assigned.config.llmApiKey, 'test-virtual');
+});

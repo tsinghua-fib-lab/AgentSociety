@@ -460,7 +460,8 @@ export class AgentsocietyWebConfigService {
     if (!trimmed) {
       return 'https://llmapi.fiblab.net/mcp/';
     }
-    return this.ensureTrailingSlash(`${trimmed}/mcp`);
+    const gateway = trimmed.replace(/\/v1$/, '');
+    return this.ensureTrailingSlash(`${gateway}/mcp`);
   }
 
   private trimTrailingSlash(value: string): string {

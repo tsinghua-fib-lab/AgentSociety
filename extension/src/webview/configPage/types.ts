@@ -45,6 +45,7 @@ export interface ConfigValues {
 }
 
 export interface ValidationState {
+  readerStatus?: { statusTool: string; toolCount: number; records: number };
   validating: boolean;
   valid: boolean | null;
   error: string | null;

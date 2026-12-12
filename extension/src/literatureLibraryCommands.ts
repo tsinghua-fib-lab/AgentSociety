@@ -1,8 +1,7 @@
 /**
  * Literature library commands for the project tree / command palette.
  *
- * Plugin-only: local index + public DOI/OA helpers. Topic search stays in the
- * Claude literature-search skill (MCP).
+ * Workspace actions for catalogue metadata, PDF attachments and BibTeX.
  */
 
 import * as fs from 'fs';
@@ -14,7 +13,7 @@ import {
   exportLiteratureBibtex,
   importLiteratureBibtex,
   syncLiteratureLibrary,
-  type LiteratureSyncPayload,
+  formatLiteratureSyncSummary,
 } from './services/literatureIngest';
 
 function workspaceRoot(): string | undefined {
@@ -47,27 +46,6 @@ function ensureIndexFile(root: string): string {
   return indexPath;
 }
 
-function formatSyncSummary(payload: LiteratureSyncPayload, isZh: boolean): string {
-  const meta = payload.metadata_updated ?? 0;
-  const pdf = payload.pdf_downloaded ?? 0;
-  const noCand = payload.pdf_no_candidate ?? 0;
-  const failed = (payload.metadata_failed ?? 0) + (payload.pdf_failed ?? 0);
-  if (isZh) {
-    return (
-      `同步完成：补全元数据 ${meta}，下载原文 ${pdf}` +
-      (noCand ? `，无开放 PDF ${noCand}` : '') +
-      (failed ? `，失败 ${failed}` : '') +
-      '（公开接口，不使用文献 MCP）'
-    );
-  }
-  return (
-    `Sync done: metadata ${meta}, PDFs ${pdf}` +
-    (noCand ? `, no OA PDF ${noCand}` : '') +
-    (failed ? `, failed ${failed}` : '') +
-    ' (public APIs only; literature MCP not used)'
-  );
-}
-
 export async function openLiteratureLibrary(
   context: vscode.ExtensionContext,
   item?: { filePath?: string }
@@ -97,8 +75,8 @@ export async function runSyncLiteratureLibrary(): Promise<void> {
     {
       location: vscode.ProgressLocation.Notification,
       title: isZh
-        ? '正在同步完善文献库（公开元数据 + 开放 PDF）…'
-        : 'Syncing literature library (public metadata + OA PDFs)…',
+        ? '正在同步完善文献库（馆藏题录与 PDF）…'
+        : 'Syncing literature library (catalogue metadata and PDFs)…',
     },
     async () => {
       try {
@@ -106,7 +84,7 @@ export async function runSyncLiteratureLibrary(): Promise<void> {
         if (!payload.ok) {
           throw new Error(payload.error || 'Sync failed');
         }
-        vscode.window.showInformationMessage(formatSyncSummary(payload, isZh));
+        vscode.window.showInformationMessage(formatLiteratureSyncSummary(payload, isZh));
         void vscode.commands.executeCommand('aiSocialScientist.refreshProjectView');
       } catch (error: any) {
         vscode.window.showErrorMessage(

@@ -19,7 +19,7 @@ from agentsociety2.skills.literature.mcp_client import call_literature_search_mc
 
 logger = get_logger()
 
-LiteratureSource = Literal["local", "arxiv", "crossref", "openalex"]
+LiteratureSource = Literal["local", "arxiv", "crossref", "openalex", "doaj", "pubmed"]
 
 
 def is_chinese_text(text: str) -> bool:
@@ -279,7 +279,7 @@ def merge_literature_results(
         for article in articles:
             # 使用标题作为主要标识符
             title = article.get("title", "").strip().lower()
-            doi = article.get("doi", "").strip().lower()
+            doi = (article.get("doi") or "").strip().lower()
 
             # 创建唯一键
             if title:
@@ -328,7 +328,20 @@ def merge_literature_results(
                 seen_articles[key] = article.copy()
                 all_articles.append(seen_articles[key])
 
-    if not all_articles:
+    preprints = {}
+    source_status = {}
+    for result in filter(None, results):
+        source_status.update(result.get("source_status") or result.get("sources") or {})
+        for item in result.get("preprints", []):
+            key = (
+                item.get("doi")
+                or item.get("id")
+                or item.get("url")
+                or item.get("title")
+            )
+            if key:
+                preprints.setdefault(key, item)
+    if not all_articles and not preprints:
         return None
 
     # 按平均相似度排序
@@ -338,7 +351,14 @@ def merge_literature_results(
         f"合并搜索结果：从 {len(results)} 个查询结果中合并得到 {len(all_articles)} 篇唯一文献"
     )
 
-    return {"articles": all_articles, "total": len(all_articles), "query": query}
+    return {
+        "articles": all_articles,
+        "total": len(all_articles),
+        "query": query,
+        "preprints": list(preprints.values()),
+        "sources": source_status,
+        "source_status": source_status,
+    }
 
 
 async def search_literature(
@@ -361,14 +381,14 @@ async def search_literature(
 ) -> dict[str, Any] | None:
     """通过 MCP 网关检索学术文献。
 
-    :param query: 检索词；检测到中文时会先翻译成英文。
+    :param query: 检索词；中文问题原样提交给网关。
     :param limit: 每个子查询返回的文章数上限（默认 10）。
-    :param router: 用于翻译与查询拆分的 LLM router。
+    :param router: 启用多查询时用于拆分的 LLM router。
     :param year_from: 可选的起始发表年份过滤。
     :param year_to: 可选的结束发表年份过滤。
-    :param sources: 可选数据源列表（``local`` 、``arxiv`` 、``crossref`` 、``openalex`` ）；默认全部。
-    :param similarity_threshold: 本地索引相似度阈值（0.0–1.0）。
-    :param vector_similarity_weight: 本地混合检索的向量权重（0.0–1.0）。
+    :param sources: 可选来源 local、arxiv、crossref、openalex、pubmed、doaj，省略时由读者服务选择。
+    :param similarity_threshold: 旧版相似度阈值。新版使用服务端排序，传入此参数会报错。
+    :param vector_similarity_weight: 旧版向量权重。传入此参数会报错。
     :param chunk_content_limit: 响应中每个 chunk 的最大字符数。
     :param relevant_content_limit: 每篇文章相关内容的最大字符数。
     :param max_chunks_per_article: 每篇文章返回的 chunk 数上限。
@@ -384,16 +404,7 @@ async def search_literature(
     if not api_key:
         api_key = Config.get_literature_search_api_key()
 
-    # 检测是否为中文，如果是则翻译成英文
     search_query = query
-    if is_chinese_text(query):
-        logger.info(f"检测到中文输入，正在翻译为英文: '{query}'")
-        try:
-            search_query = await translate_to_english(query, router)
-            logger.info(f"翻译后的查询词: '{search_query}'")
-        except Exception as e:
-            logger.warning(f"翻译失败，将使用原文进行搜索: {e}")
-            search_query = query
 
     # 多查询模式：将复杂查询拆分为多个子主题
     subtopics = [search_query]  # 默认使用原查询
@@ -486,7 +497,7 @@ async def _search_literature_single(
 ) -> dict[str, Any] | None:
     """执行单次 MCP 文献检索请求。
 
-    :param query: 发送给网关的英文检索词。
+    :param query: 发送给网关的检索词。
     :param limit: 返回的文章数上限。
     :param year_from: 可选的起始发表年份。
     :param year_to: 可选的结束发表年份。
@@ -512,18 +523,11 @@ async def _search_literature_single(
         payload["year_to"] = year_to
     if sources is not None:
         payload["sources"] = sources
-    if similarity_threshold is not None:
-        payload["similarity_threshold"] = similarity_threshold
-    if vector_similarity_weight is not None:
-        payload["vector_similarity_weight"] = vector_similarity_weight
-    if chunk_content_limit is not None:
-        payload["chunk_content_limit"] = chunk_content_limit
-    if relevant_content_limit is not None:
-        payload["relevant_content_limit"] = relevant_content_limit
-    if max_chunks_per_article is not None:
-        payload["max_chunks_per_article"] = max_chunks_per_article
-    if not return_chunks:
-        payload["max_chunks_per_article"] = 0
+    if similarity_threshold is not None or vector_similarity_weight is not None:
+        raise ValueError(
+            "The new reader handles ranking on the server; omit legacy similarity parameters"
+        )
+    payload["return_chunks"] = return_chunks and max_chunks_per_article != 0
 
     logger.debug(f"MCP 搜索参数: {payload}")
 
@@ -535,6 +539,16 @@ async def _search_literature_single(
             timeout=timeout,
         )
         converted_result = _convert_api_response(result, query)
+        for article in converted_result["articles"]:
+            if max_chunks_per_article is not None and "chunks" in article:
+                article["chunks"] = article["chunks"][: max(0, max_chunks_per_article)]
+            for chunk in article.get("chunks", []):
+                if chunk_content_limit is not None:
+                    chunk["content"] = chunk["content"][: max(0, chunk_content_limit)]
+            if relevant_content_limit is not None and "content" in article:
+                article["content"] = article["content"][
+                    : max(0, relevant_content_limit)
+                ]
         total_articles = converted_result.get("total", 0)
         logger.info(f"MCP 搜索成功，找到 {total_articles} 篇相关文献")
         return converted_result
@@ -573,6 +587,25 @@ def _convert_api_response(response: dict[str, Any], query: str) -> dict[str, Any
             "source": item.get("source", ""),
             "source_name": item.get("source_name", ""),
         }
+
+        for field in (
+            "paper_id",
+            "sections",
+            "pdf_pages",
+            "has_pdf",
+            "evidence",
+            "content",
+            "matched_sources",
+        ):
+            if field in item:
+                article[field] = item[field]
+        score = article.get("avg_similarity")
+        if isinstance(score, (int, float)) and not 0 <= score <= 1:
+            article["ranking_score"] = score
+            article["avg_similarity"] = None
+        anchor = item.get("evidence")
+        if isinstance(anchor, dict) and anchor.get("text"):
+            article["chunks"] = [{**anchor, "content": anchor["text"]}]
 
         # Preserve common open-access/full-text metadata so the higher-level
         # saving layer can attempt a best-effort PDF download.
@@ -617,4 +650,6 @@ def _convert_api_response(response: dict[str, Any], query: str) -> dict[str, Any
         "total": response.get("total", len(articles)),
         "query": query,
         "sources": response.get("sources", {}),
+        "preprints": response.get("preprints", []),
+        "source_status": response.get("sources") or response.get("source_status", {}),
     }

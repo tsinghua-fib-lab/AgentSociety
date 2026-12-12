@@ -1,4 +1,4 @@
-import { mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './services/mcpClient';
+import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './services/mcpClient';
 /**
  * 配置页视图提供者 (Config Page View Provider)
  *
@@ -197,7 +197,7 @@ export class ConfigPageViewProvider {
             await this._handleDiscoverPythonEnvironments();
             break;
           case 'validateLiteratureSearch':
-            await this._handleValidateLiteratureSearch((message.config || {}) as Partial<ConfigValues>);
+            await this._handleValidateLiteratureSearch((message.config || {}) as Partial<ConfigValues>, message.requestId);
             break;
           case 'closeConfigPage':
             this._panel.dispose();
@@ -1516,14 +1516,6 @@ export class ConfigPageViewProvider {
     return mcpJsonRpc(endpoint, headers, payload, CONFIG_PAGE_API_VALIDATE_TIMEOUT_MS);
   }
 
-  private _literatureAuthHeaders(apiKey: string): Record<string, string> | undefined {
-    const trimmed = apiKey.trim();
-    if (!trimmed) {
-      return undefined;
-    }
-    return { Authorization: `Bearer ${trimmed}` };
-  }
-
   private _literatureAuthError(status: number, apiKey: string): string {
     if (status === 401 || status === 403) {
       return apiKey.trim()
@@ -1534,64 +1526,40 @@ export class ConfigPageViewProvider {
   }
 
   private static readonly LITERATURE_MCP_TOOL_SUFFIXES = [
-    'literature_search',
-    'literature_status',
-    'literature_ingest_text',
+    'literature_search', 'literature_status', 'literature_get_paper', 'literature_read',
+    'literature_list_journals', 'literature_resolve_dois', 'literature_search_passages', 'literature_find_evidence',
   ] as const;
 
-  /** Validation only requires search + status; ingest is optional and unused by the runtime. */
-  private static readonly LITERATURE_MCP_REQUIRED_SUFFIXES = [
-    'literature_search',
-    'literature_status',
-  ] as const;
-
-  private _isLiteratureMcpTool(name: string): boolean {
-    return ConfigPageViewProvider.LITERATURE_MCP_TOOL_SUFFIXES.some(
-      (suffix) => name === suffix || name.endsWith(`-${suffix}`)
-    );
-  }
-
-  private _pickLiteratureMcpTool(
-    toolNames: string[],
-    suffix: (typeof ConfigPageViewProvider.LITERATURE_MCP_TOOL_SUFFIXES)[number]
-  ): string | null {
-    const literatureTools = toolNames.filter((name) => this._isLiteratureMcpTool(name));
-    const exact = literatureTools.find((name) => name === suffix || name.endsWith(`-${suffix}`));
-    return exact ?? null;
-  }
-
-  private _missingLiteratureTools(toolNames: string[]): string[] {
-    return ConfigPageViewProvider.LITERATURE_MCP_REQUIRED_SUFFIXES.filter(
-      (suffix) => !this._pickLiteratureMcpTool(toolNames, suffix)
-    );
-  }
-
-  private async _handleValidateLiteratureSearch(config: Partial<ConfigValues>): Promise<void> {
+  private async _handleValidateLiteratureSearch(config: Partial<ConfigValues>, requestId?: number): Promise<void> {
     const mcpUrl = config.literatureSearchMcpUrl || '';
     const apiKey = config.literatureSearchApiKey || '';
-    let authHeaders = this._literatureAuthHeaders(apiKey);
+    let authHeaders = literatureGatewayHeaders(mcpUrl, apiKey);
 
     if (!mcpUrl.trim()) {
       this._panel.webview.postMessage({
-        command: 'literatureValidationResult',
+        command: 'literatureValidationResult', requestId,
         success: false,
-        error: '请输入学术文献检索 MCP 地址',
+        error: localize('configPage.validation.literatureUrl'),
       });
       return;
     }
 
     if (!apiKey.trim()) {
       this._panel.webview.postMessage({
-        command: 'literatureValidationResult',
+        command: 'literatureValidationResult', requestId,
         success: false,
-        error: '需要输入 API Key',
+        error: localize('configPage.validation.literatureAuthRequired'),
       });
       return;
     }
 
-    const endpoint = normalizeMcpHttpEndpoint(mcpUrl);
-    if (!endpoint) {
-      this._panel.webview.postMessage({ command: 'literatureValidationResult', success: false, error: '请输入有效的 HTTP(S) MCP 地址' });
+    const endpoint = normalizeMcpHttpEndpoint(mcpUrl.trim().replace(/\/mcp$/, '/mcp/'));
+    const gateway = endpoint ? new URL(endpoint) : null;
+    const name = gateway?.hostname.toLowerCase().replace(/\.$/, '') ?? '';
+    if (!endpoint || gateway?.protocol !== 'https:' || gateway.search ||
+        !/^\/(?:[A-Za-z0-9._-]+\/)?mcp\/?$|^\/mcp\/[A-Za-z0-9._-]+\/?$/.test(gateway.pathname) ||
+        /^(?:localhost|.*\.localhost|.*\.local|\[.*\]|\d+\.\d+\.\d+\.\d+)$/.test(name)) {
+      this._panel.webview.postMessage({ command: 'literatureValidationResult', requestId, success: false, error: localize('configPage.validation.literaturePublicUrl') });
       return;
     }
 
@@ -1614,7 +1582,7 @@ export class ConfigPageViewProvider {
       });
       if (!init.ok) {
         this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
+          command: 'literatureValidationResult', requestId,
           success: false,
           error: rpcErrorOf(init.data) ?? this._literatureAuthError(init.status, apiKey),
         });
@@ -1630,46 +1598,41 @@ export class ConfigPageViewProvider {
       });
 
       // 3) tools/list，确认提供文献检索工具
-      const list = await this._mcpJsonRpc(endpoint, authHeaders, {
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/list',
-        params: {},
-      });
-      if (!list.ok) {
-        this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
-          success: false,
-          error: rpcErrorOf(list.data) ?? this._literatureAuthError(list.status, apiKey),
+      const toolNames = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const list = await this._mcpJsonRpc(endpoint, authHeaders, {
+          jsonrpc: '2.0', id: 2 + seenCursors.size, method: 'tools/list',
+          params: cursor ? { cursor } : {},
         });
-        return;
+        if (!list.ok || rpcErrorOf(list.data)) {
+          throw new Error(rpcErrorOf(list.data) ?? this._literatureAuthError(list.status, apiKey));
+        }
+        const result = (list.data as {result?: {tools?: Array<{name: string}>; nextCursor?: string}})?.result;
+        for (const tool of result?.tools ?? []) {
+          toolNames.add(tool.name);
+        }
+        cursor = result?.nextCursor;
+        if (cursor && seenCursors.has(cursor)) {
+          throw new Error(localize('configPage.validation.literatureCursor'));
+        }
+        if (cursor) {
+          seenCursors.add(cursor);
+        }
+      } while (cursor);
+      const anchor = 'literature_get_paper';
+      const groups = [...toolNames].filter(name => name === anchor || name.endsWith('-' + anchor))
+        .map(name => name.slice(0, -anchor.length))
+        .filter(prefix => ConfigPageViewProvider.LITERATURE_MCP_TOOL_SUFFIXES.every(
+          suffix => toolNames.has(prefix + suffix)));
+      if (!groups.length) {
+        throw new Error(localize('configPage.validation.literatureAccess'));
       }
-      const toolNames = (
-        ((list.data as { result?: { tools?: Array<{ name?: string }> } } | null)?.result?.tools) ??
-        []
-      )
-        .map((tool) => tool.name)
-        .filter((name): name is string => Boolean(name));
-      const missing = this._missingLiteratureTools(toolNames);
-      if (missing.length > 0) {
-        this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
-          success: false,
-          error: '网关未提供学术文献检索服务，请确认 API Key 具备文献检索权限',
-        });
-        return;
+      if (groups.length > 1) {
+        throw new Error(localize('configPage.validation.literatureMultiple'));
       }
-
-      // 4) 实际调用 literature_status 验证服务可用（用工具全名，无需 server_id）
-      const statusTool = this._pickLiteratureMcpTool(toolNames, 'literature_status');
-      if (!statusTool) {
-        this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
-          success: false,
-          error: '无法获取学术文献检索服务状态',
-        });
-        return;
-      }
+      const statusTool = groups[0] + 'literature_status';
       const call = await this._mcpJsonRpc(endpoint, authHeaders, {
         jsonrpc: '2.0',
         id: 3,
@@ -1678,37 +1641,34 @@ export class ConfigPageViewProvider {
       });
       if (!call.ok) {
         this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
+          command: 'literatureValidationResult', requestId,
           success: false,
           error: rpcErrorOf(call.data) ?? this._literatureAuthError(call.status, apiKey),
         });
         return;
       }
-      const content =
-        (call.data as { result?: { content?: Array<{ text?: string }> } } | null)?.result?.content ??
-        [];
-      const textBlock = content.find((block) => block.text)?.text;
-      if (!textBlock) {
-        this._panel.webview.postMessage({
-          command: 'literatureValidationResult',
-          success: false,
-          error: '学术文献检索服务未返回有效状态',
-        });
-        return;
+      const reply = (call.data as { result?: {
+        isError?: boolean; structuredContent?: { searchable_records?: number };
+        content?: Array<{ type: string; text?: string }>;
+      } } | null)?.result;
+      if (!reply || reply.isError) { throw new Error(localize('configPage.validation.literatureStatusFailed')); }
+      const status = reply.structuredContent ?? JSON.parse(
+        reply.content?.find(block => block.type === 'text')?.text ?? 'null'
+      );
+      if (!Number.isSafeInteger(status?.searchable_records) || status.searchable_records < 0) {
+        throw new Error(localize('configPage.validation.literatureCountInvalid'));
       }
-
-      const statusData = JSON.parse(textBlock) as { sources?: Record<string, unknown> };
       this._panel.webview.postMessage({
-        command: 'literatureValidationResult',
-        success: true,
-        sources: statusData.sources,
+        command: 'literatureValidationResult', requestId, success: true,
+        statusTool, toolCount: ConfigPageViewProvider.LITERATURE_MCP_TOOL_SUFFIXES.length,
+        records: status.searchable_records,
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '未知错误';
+      const errorMessage = error instanceof Error ? error.message : localize('configPage.validation.literatureStatusFailed');
       this._panel.webview.postMessage({
-        command: 'literatureValidationResult',
+        command: 'literatureValidationResult', requestId,
         success: false,
-        error: `连接失败: ${errorMessage}`,
+        error: errorMessage,
       });
     }
   }

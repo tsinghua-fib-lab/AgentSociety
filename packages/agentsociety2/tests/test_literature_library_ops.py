@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from agentsociety2.skills.literature.doi_lookup import BibliographicRecord
 from agentsociety2.skills.literature.library_ops import (
     enrich_metadata,
@@ -274,3 +276,34 @@ def test_export_and_import_bibtex(tmp_path: Path) -> None:
     )
     assert data["entries"][0]["title"] == "Imported Paper"
     assert data["entries"][0]["doi"] == "10.1000/import"
+
+
+@pytest.mark.asyncio
+async def test_read_selected_section_through_continuation(monkeypatch):
+    from agentsociety2.skills.literature import library_ops
+
+    calls = []
+
+    async def tool(*, kind, arguments):
+        calls.append((kind, arguments))
+        if kind == "get_paper":
+            return {
+                "paper_id": "p1",
+                "title": "Paper",
+                "contents": [{"number": 2, "title": "Methods"}],
+                "pdf_pages": 0,
+            }
+        offset = arguments["offset"]
+        return {
+            **arguments,
+            "text": "甲乙" if offset == 0 else "丙",
+            "next_offset": 2 if offset == 0 else None,
+        }
+
+    monkeypatch.setattr(library_ops, "call_literature_mcp_tool", tool)
+    contents = await library_ops.read_material("10.1234/demo", None, 1)
+    assert contents["contents"][0]["number"] == 2
+    assert (await library_ops.read_material(contents["paper_id"], "section", 2))[
+        "text"
+    ] == "甲乙丙"
+    assert [args["offset"] for kind, args in calls if kind == "read"] == [0, 2]
