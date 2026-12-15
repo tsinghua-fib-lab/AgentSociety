@@ -33,7 +33,7 @@
     "plotly.js": "4.2.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-i18next": "^17.1.9",
+    "react-i18next": "^18.0.3",
     "react-map-gl": "^8.1.1",
     "react-plotly.js": "^4.0.0",
     "react-router": "^8.5.2"
