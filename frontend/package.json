@@ -19,7 +19,7 @@
     "@deck.gl/core": "^9.4.0",
     "@deck.gl/layers": "^9.4.1",
     "@deck.gl/react": "^9.4.0",
-    "@deck.gl/widgets": "^9.4.0",
+    "@deck.gl/widgets": "^9.4.2",
     "@monaco-editor/react": "^4.7.0",
     "antd": "^6.6.5",
     "casdoor-js-sdk": "^0.21.1",
