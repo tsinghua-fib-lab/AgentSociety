@@ -944,7 +944,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/vscode": "^1.95.0",
     "@types/write-file-atomic": "^4.0.3",
-    "@vscode/vsce": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
     "concurrently": "^10.0.5",
     "css-loader": "^7.1.5",
     "eslint": "^10.10.0",
