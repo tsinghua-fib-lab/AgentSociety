@@ -62,6 +62,9 @@ import 'antd/dist/reset.css';
 
 const { Content } = Layout;
 
+// The toolbar can wrap under the save hint. Keep adjacent actions clickable.
+const saveHintStyles = { root: { pointerEvents: 'none' } } as const;
+
 function modelListConnection({ llmApiBase, llmApiKey, llmApiType }: ConfigValues): string {
   return JSON.stringify([llmApiBase?.trim(), llmApiKey, llmApiType || 'openai']);
 }
@@ -1800,12 +1803,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                 </Button>
                 {!firstConnection && webImportPanel('header')}
                 <div className="as-settings-save">
-                  {!firstConnection && <Tooltip title={editingLiterature ? undefined : saveDisabledReason}>
+                  {!firstConnection && <Tooltip styles={saveHintStyles} title={editingLiterature ? undefined : saveDisabledReason}>
                     <Button data-guide="save" icon={<SaveOutlined />} disabled={!canSaveCurrent || startingBackend} loading={loading} onClick={() => handleSave()}>
                       {t(editingLiterature ? 'configPage.literature.save' : 'configPage.saveWorkspace')}
                     </Button>
                   </Tooltip>}
-                  {!firstConnection && !editingLiterature && <Tooltip title={saveDisabledReason || ''}>
+                  {!firstConnection && !editingLiterature && <Tooltip styles={saveHintStyles} title={saveDisabledReason || ''}>
                     <Button
                       type="primary"
                       icon={<RocketOutlined />}

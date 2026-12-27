@@ -576,6 +576,13 @@ test('device sign-in never resizes the desktop toolbar or overlaps its actions',
     await start.waitFor();
     const header = page.locator('.as-config-head');
     const before = await header.boundingBox();
+    if (width === 820) {
+      const save = await header.locator('[data-guide="save"]').boundingBox();
+      await page.mouse.move(save.x + save.width / 2, save.y + save.height / 2);
+      const hint = page.getByRole('tooltip');
+      await hint.waitFor();
+      assert.equal(await hint.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+    }
     await start.click();
     await send({ command: 'casdoorDeviceAuthStarted', userCode: 'SAMPLE',
       verificationUri: 'https://example.invalid/' + 'a'.repeat(96) });
@@ -701,7 +708,7 @@ test('backend auto-start persists independently of drafts and leaves the current
   await sync(true);
   await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
   await send({ command: 'initialConfig', config: { llmApiKey: 'demo', llmApiBase: 'https://example.invalid/v1' } });
-  await send({ command: 'backendStatus', backendStatus: { isRunning: true, port: 13337 } });
+  await send({ command: 'backendStatus', backendStatus: { isRunning: true } });
   await page.getByText(strings.backend.workspaceHint).waitFor();
   assert.equal(await control.isChecked(), true);
   await control.click();
