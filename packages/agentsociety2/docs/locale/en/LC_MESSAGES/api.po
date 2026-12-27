@@ -1848,10 +1848,10 @@ msgid "默认 LLM 服务的认证 API key。"
 msgstr "API key for authenticating with the default LLM service."
 
 #: agentsociety2.config.config.Config.LLM_API_KEY:3 of
-msgid "环境变量：``AGENTSOCIETY_LLM_API_KEY`` 默认：None（系统要正常运行必须设置）"
+msgid "环境变量：``AGENTSOCIETY_LLM_API_KEY`` 默认：``None``。启动仿真 CLI 或后端前需设置密钥。"
 msgstr ""
-"Environment variable: ``AGENTSOCIETY_LLM_API_KEY`` Default: None (must be "
-"set for the system to function)"
+"Environment variable ``AGENTSOCIETY_LLM_API_KEY`` defaults to ``None``. Set the "
+"key before starting the simulation CLI or the backend."
 
 #: agentsociety2.config.config.Config.LLM_API_KEY:6 of
 msgid ""
@@ -2377,6 +2377,16 @@ msgstr ""
 #: agentsociety2.config.config.Config.get_default_router:1 of
 msgid "默认用途的 LLM Router。"
 msgstr "LLM Router for default use."
+
+#: agentsociety2.config.config.Config.validate_required:1 of
+msgid "检查默认模型的密钥、服务地址及读取环境变量时记录的错误。"
+msgstr ""
+"Check the default model key and endpoint along with any errors recorded while "
+"reading environment variables."
+
+#: agentsociety2.config.config.Config.validate_required:3 of
+msgid "配置缺失或无效，异常消息列出所有检测到的问题。"
+msgstr "The configuration is missing or invalid. The exception lists all detected issues."
 
 #: ../../api/config.rst:69 ../../api/registry.rst:15
 msgid "工具函数"
@@ -3868,36 +3878,24 @@ msgid "HTTP API"
 msgstr "HTTP API"
 
 #: ../../api/http.rst:4
-msgid ""
-"后端为 AI Social Scientist 扩展与网页界面提供 HTTP "
-"接口。需要通过程序读取实验、查询模块或集成回放时，可使用本页介绍的接口文档。直接编写 Python 仿真代码请查阅 :doc:`index` 中的 "
-"SDK 参考。"
+msgid "通过后端查询模块、实验和回放数据时，可先 :ref:`http-first-request`。直接编写 Python 仿真代码请查阅 :doc:`index`。"
 msgstr ""
-"The backend provides HTTP interfaces for the AI Social Scientist extension "
-"and web UI. Use the documentation described here to read experiments, query "
-"modules, or integrate replay data into your own tools. For Python simulation"
-" code, use the SDK reference in :doc:`index`."
+"To query modules, experiments, or replay data through the backend, start with "
+":ref:`http-first-request`. For Python simulations, see :doc:`index`."
 
 #: ../../api/http.rst:7
 msgid "打开接口文档"
 msgstr "Open the API documentation"
 
 #: ../../api/http.rst:9
-msgid "配置好 :doc:`/installation` 中的运行环境后，在研究工作区启动后端："
+msgid ""
+"按 :ref:`standalone-backend` 启动后端。默认地址为 "
+"``http://127.0.0.1:8001``，扩展管理的实例以配置页显示的地址为准。Read the Docs 提供使用指南；下列路径由运行中的后端提供。"
 msgstr ""
-"After configuring the environment described in :doc:`/installation`, start "
-"the backend in your research workspace:"
-
-#: ../../api/http.rst:11
-msgid "uv run python -m agentsociety2.backend.run"
-msgstr "uv run python -m agentsociety2.backend.run"
-
-#: ../../api/http.rst:15
-msgid "默认地址为 ``http://127.0.0.1:8001``。扩展管理的后端或自定义部署可能使用其他端口，请以实际后端地址为准。"
-msgstr ""
-"The default address is ``http://127.0.0.1:8001``. Backends managed by the "
-"extension or custom deployments may use a different port; use the actual "
-"backend address."
+"Follow :ref:`standalone-backend` to start the backend. The default address is "
+"``http://127.0.0.1:8001``. For an instance managed by the extension, check the "
+"address in its settings. Read the Docs hosts this guide. The running backend "
+"serves the following paths."
 
 #: ../../api/http.rst:21
 msgid "文档"
@@ -3951,23 +3949,9 @@ msgstr ""
 "Import into an API client or generate integration code. The schema is "
 "generated from the running backend routes and models."
 
-#: ../../api/http.rst:34
-msgid ""
-"例如，本地默认后端的 Swagger 地址是 ``http://127.0.0.1:8001/docs``。这些页面由运行中的后端提供；Read the"
-" Docs 展示使用说明，不会启动研究工作区或连接你的本地后端。"
-msgstr ""
-"For example, Swagger for the default local backend is at "
-"``http://127.0.0.1:8001/docs``. These pages are served by the running "
-"backend. Read the Docs provides usage guidance; it does not start a research"
-" workspace or connect to your local backend."
-
 #: ../../api/http.rst:37
 msgid "接口分组"
 msgstr "Endpoint groups"
-
-#: ../../api/http.rst:39
-msgid "Swagger 中的标签与后端模块对应："
-msgstr "Swagger tags correspond to backend modules:"
 
 #: ../../api/http.rst:45
 msgid "标签"
@@ -3980,6 +3964,18 @@ msgstr "Path prefix"
 #: ../../api/http.rst:47
 msgid "主要功能"
 msgstr "Purpose"
+
+#: ../../api/http.rst:38
+msgid "``service``"
+msgstr "``service``"
+
+#: ../../api/http.rst:39
+msgid "``/``、``/health``"
+msgstr "``/``, ``/health``"
+
+#: ../../api/http.rst:40
+msgid "后端版本、接口入口与健康状态。"
+msgstr "Backend version, endpoint directory, and health status."
 
 #: ../../api/http.rst:48
 msgid "``experiments``"
@@ -4062,32 +4058,39 @@ msgstr ""
 msgid "发送第一个请求"
 msgstr "Send your first request"
 
-#: ../../api/http.rst:72
-msgid "先检查服务状态，再查询可用模块："
-msgstr "Check service health, then query available modules:"
+#: ../../api/http.rst:67
+msgid ""
+"打开 ``http://127.0.0.1:8001/docs``，在筛选框输入 ``modules``，展开 ``GET "
+"/api/v1/modules/all``。点击 **Try it out**，将 ``include_custom`` 设为 ``false``，再点击 "
+"**Execute**。也可从同一台机器运行："
+msgstr ""
+"Open ``http://127.0.0.1:8001/docs``, type ``modules`` in the filter, and expand "
+"``GET /api/v1/modules/all``. Select **Try it out**, set ``include_custom`` to "
+"``false``, and select **Execute**. You can also run these commands on the same "
+"host:"
 
-#: ../../api/http.rst:74
+#: ../../api/http.rst:69
 #, python-brace-format
 msgid ""
 "curl --fail http://127.0.0.1:8001/health\n"
 "# {\"status\":\"healthy\"}\n"
-"\n"
 "curl --fail 'http://127.0.0.1:8001/api/v1/modules/all?include_custom=false'"
 msgstr ""
 "curl --fail http://127.0.0.1:8001/health\n"
 "# {\"status\":\"healthy\"}\n"
-"\n"
 "curl --fail 'http://127.0.0.1:8001/api/v1/modules/all?include_custom=false'"
 
-#: ../../api/http.rst:81
+#: ../../api/http.rst:75
 msgid ""
-"这两个请求只读取信息。在 Swagger 中展开接口后，可以用 **Try it out** 填写参数，再用 **Execute** "
-"发送真实请求。导入、创建、清理等操作会修改对应工作区，请在测试工作区中调试。"
+"``/health`` 只检查 HTTP 服务，不验证模型凭据。第二个请求返回 ``agents`` 与 ``env_modules``，对应数量为 "
+"``agent_count`` 与 ``env_module_count``。这两个请求都不会执行仿真。**Execute** "
+"会发送真实请求，导入、创建和清理等操作请在测试工作区进行。"
 msgstr ""
-"These two requests only read information. In Swagger, expand an endpoint, "
-"select **Try it out** to enter parameters, and select **Execute** to send a "
-"real request. Operations such as importing, creating, and cleaning modify "
-"the workspace; use a test workspace when exploring them."
+"``/health`` checks HTTP availability only. It does not validate model "
+"credentials. The second request returns ``agents`` and ``env_modules`` with their"
+" respective counts, ``agent_count`` and ``env_module_count``. Neither request "
+"runs a simulation. **Execute** sends a real request, so use a test workspace for "
+"imports, creation, and cleanup."
 
 #: ../../api/http.rst:84
 msgid "工作区与访问配置"
@@ -6832,23 +6835,30 @@ msgstr ""
 msgid "智能体、环境路由和提问协调器的 token 用量合并快照。"
 msgstr "Combined token usage for agents, the environment router and the society helper."
 
-#: agentsociety2.society.society.AgentSociety.cache_hit_rate:1 of
-msgid "Prompt 前缀缓存命中率（``cached_input / input`` ，全部调用合计）。"
-msgstr ""
-"Prompt prefix cache hit rate (``cached_input / input``, over all calls "
-"combined)."
+#: agentsociety2.society.society.AgentSociety.all_token_stats:3 of
+msgid "读取不会清零。计算单步用量时，按模型对同一进程内步骤前后的快照做差。每次读取都会查询环境路由，请在关闭前调用。"
+msgstr "Reading the counters leaves them intact. To measure a step, subtract the per-model snapshot taken before it from the one taken after it in the same process. Each read queries the environment router, so read before closing it."
 
-#: agentsociety2.society.society.AgentSociety.cache_hit_rate:4 of
-msgid ""
-"分母包含 ask 轮与一次性工具调用（world description、memory consolidation），这些结构上不可能命中前缀缓存、恒为"
-" 0%，因此该聚合值会**低估** ReAct 循环自身的命中率。要看后者请用 ``llm.completion`` trace span 上的 "
-"``llm.cache_hit_rate`` 。"
-msgstr ""
-"The denominator includes ask turns and one-shot tool calls (world "
-"description, memory consolidation), which structurally cannot hit the prefix"
-" cache and are always 0%, so this aggregate **underestimates** the ReAct "
-"loop's own hit rate. For the latter, use ``llm.cache_hit_rate`` on the "
-"``llm.completion`` trace span."
+#: agentsociety2.society.society.AgentSociety.all_token_stats:5 of
+msgid "按模型名分组的累计调用次数（``calls``）以及输入（``input``）、输出（``output``）和缓存命中（``cached_input``）的 token 数。"
+msgstr "Cumulative counts by model for calls (``calls``), input tokens (``input``), output tokens (``output``) and cache hits in tokens (``cached_input``)."
+
+#: agentsociety2.society.society.AgentSociety.all_token_stats:6 of
+#: agentsociety2.society.society.AgentSociety.cache_hit_rate:6 of
+msgid "Ray 环境路由查询超时，抛出 ``ray.exceptions.GetTimeoutError``。"
+msgstr "The Ray environment router raises ``ray.exceptions.GetTimeoutError`` if the usage query times out."
+
+#: agentsociety2.society.society.AgentSociety.cache_hit_rate:1 of
+msgid "用所有模型的缓存命中 token 总数除以输入 token 总数。"
+msgstr "Divide the total number of cached tokens by the total number of input tokens across all models."
+
+#: agentsociety2.society.society.AgentSociety.cache_hit_rate:3 of
+msgid "该值也包含查询和工具调用。检查 ReAct 单轮命中率时，查看 ``llm.completion`` 追踪记录中的 ``llm.cache_hit_rate``。"
+msgstr "This includes queries and tool calls. For an individual ReAct turn, check ``llm.cache_hit_rate`` on the ``llm.completion`` trace span."
+
+#: agentsociety2.society.society.AgentSociety.cache_hit_rate:5 of
+msgid "限制在 ``[0, 1]`` 的比值。输入总数小于或等于零时返回 ``0.0``。"
+msgstr "The ratio clamped to ``[0, 1]``. Returns ``0.0`` if total input is zero or negative."
 
 #: agentsociety2.society.society.AgentSociety.init:1 of
 msgid ""
@@ -6880,6 +6890,10 @@ msgstr ""
 " values let you convert yourself."
 
 #: agentsociety2.society.society.AgentSociety.write_llm_stats_json:5 of
+msgid "在关闭环境路由前调用。每次写入覆盖旧文件，仅统计当前进程的用量。读取路由统计出错时，``router_side.available`` 为 ``false``，总量不含路由用量。"
+msgstr "Call before closing the environment router. Each write replaces the previous file and covers only the current process. If the router query fails, ``router_side.available`` is ``false`` and the totals exclude router usage."
+
+#: agentsociety2.society.society.AgentSociety.write_llm_stats_json:7 of
 msgid "写入的 payload；无 ``run_dir`` 时返回 ``None`` 。"
 msgstr "The written payload; returns ``None`` when there is no ``run_dir``."
 
@@ -7747,16 +7761,6 @@ msgid "ZIP 包须包含一个顶层目录，其名称必须匹配 SKILL.md 中�
 msgstr ""
 "The ZIP archive must contain a single top-level directory whose name matches"
 " the name in SKILL.md."
-
-#: of
-#: agentsociety2.config.config.Config.validate_required:1
-msgid "Validate required LLM configuration and recorded env errors."
-msgstr "Validate required LLM configuration and recorded environment errors."
-
-#: of
-#: agentsociety2.config.config.Config.validate_required:3
-msgid "With every missing/invalid setting listed."
-msgstr "Lists every missing or invalid setting."
 
 #: of
 #: agentsociety2.env.env_router_proxy.EnvRouterProxy:3

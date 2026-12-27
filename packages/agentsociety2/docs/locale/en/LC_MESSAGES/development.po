@@ -44,30 +44,24 @@ msgid "设置开发环境"
 msgstr "Setting Up Development Environment"
 
 #: ../../development.rst:11
-msgid "在仓库根目录安装 SDK 的开发与文档依赖："
-msgstr "Install SDK development and documentation dependencies from the repository root:"
+msgid "在仓库根目录用 Python 3.13 安装 SDK 的开发与文档依赖："
+msgstr "Use Python 3.13 to install SDK development and documentation dependencies from the repository root:"
 
 #: ../../development.rst:13
-msgid "uv sync --locked --package agentsociety2 --no-default-groups --extra dev --extra docs"
-msgstr "uv sync --locked --package agentsociety2 --no-default-groups --extra dev --extra docs"
+msgid "uv sync --python 3.13 --locked --package agentsociety2 --no-default-groups --extra dev --extra docs"
+msgstr "uv sync --python 3.13 --locked --package agentsociety2 --no-default-groups --extra dev --extra docs"
 
 #: ../../development.rst:18
 msgid "运行测试与检查"
 msgstr "Run Tests and Checks"
 
-#: ../../development.rst:20
-msgid "在 ``packages/agentsociety2/`` 下执行："
-msgstr "Run in ``packages/agentsociety2/``:"
+#: ../../development.rst:45
+msgid "从仓库根目录运行 SDK 静态检查和离线测试："
+msgstr "Run SDK static checks and offline tests from the repository root:"
 
-#: ../../development.rst:22
-msgid ""
-"MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False uv run pytest\n"
-"uv run ruff check .\n"
-"uv run ruff format --check ."
-msgstr ""
-"MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False uv run pytest\n"
-"uv run ruff check .\n"
-"uv run ruff format --check ."
+#: ../../development.rst:47
+msgid "make ci-python-lint ci-python-test"
+msgstr "make ci-python-lint ci-python-test"
 
 #: ../../development.rst:28
 msgid "扩展与前端的安装、检查及构建分别在各自目录运行："
@@ -112,18 +106,14 @@ msgstr ""
 msgid "启动后端"
 msgstr "Start the Backend"
 
-#: ../../development.rst:47
-msgid "uv run python -m agentsociety2.backend.run"
-msgstr "uv run python -m agentsociety2.backend.run"
-
-#: ../../development.rst:51
+#: ../../development.rst:70
 msgid ""
-"默认监听 ``127.0.0.1:8001``，运行中的 API 文档位于 ``/docs``。HTTP 接口与调试示例见 :doc:`api/http`，后端模块与请求模型的 Python "
-"接口见 :doc:`api/backend`。"
+"独立服务的启动与工作区配置见 :ref:`standalone-backend`，Swagger 调试示例见 :doc:`api/http`，后端模块与请求模型的"
+" Python 接口见 :doc:`api/backend`。"
 msgstr ""
-"The backend listens on ``127.0.0.1:8001`` by default, with live API documentation at ``/docs``. "
-"See :doc:`api/http` for HTTP access and debugging examples, and :doc:`api/backend` for the Python"
-" interfaces of backend modules and request models."
+"See :ref:`standalone-backend` for startup and workspace settings, :doc:`api/http`"
+" for Swagger examples, and :doc:`api/backend` for Python modules and request "
+"models."
 
 #: ../../development.rst:54
 msgid "构建文档"

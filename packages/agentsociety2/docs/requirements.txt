@@ -1,13 +1,12 @@
-# Sphinx documentation requirements (AgentSociety 2 / RTD)
-# Sphinx 9.1.1 fixes Chinese search; the 8.2 line retains Python 3.11 support.
-sphinx>=9.1.1,<9.2; python_version >= "3.12"
-sphinx>=8.2.3,<9; python_version < "3.12"
+# AgentSociety 2 documentation builds require Python 3.13.
+sphinx>=9.2,<9.3
+docutils>=0.23.1,<0.24
 jieba>=0.42.1
 sphinx-autobuild>=2024.9.19
 furo>=2024.8.6
 soupsieve>=4.0.0
 sphinx-design>=0.7,<0.9
 sphinx-copybutton>=0.5.2,<0.6
-myst-parser>=5.0.0
+myst-parser>=5.2.1
 sphinx-intl>=2.4.0
 linkify-it-py>=2.0.0

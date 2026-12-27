@@ -121,7 +121,7 @@ variables:
 # Documentation uses its own cache so parallel SDK jobs keep their downloads.
 .uv_docs_cache: &uv_docs_cache
   key:
-    prefix: "docs-py3.12"
+    prefix: "docs-py3.13"
     files:
       - uv.lock
   paths:
@@ -311,7 +311,7 @@ test:
 
 documentation:
   stage: test
-  image: python:3.12-bookworm
+  image: python:3.13-bookworm
   interruptible: true
   needs: []
   timeout: 20m

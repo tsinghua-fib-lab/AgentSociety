@@ -1322,20 +1322,28 @@ msgstr ""
 "replay locates data inside the research workspace's hypothesis and experiment directories. See "
 ":doc:`/storage` for directory conventions."
 
-#: ../../user_guide/troubleshooting.rst:66
-msgid "API 返回 403、422 或 500"
-msgstr "The API returns 403, 422, or 500"
+#: ../../user_guide/troubleshooting.rst:68
+msgid "API 返回 401、403、422 或 500"
+msgstr "The API returns 401, 403, 422, or 500"
 
 #: ../../user_guide/troubleshooting.rst:0
 msgid "按状态码定位问题"
 msgstr "Diagnose by status code"
 
-#: ../../user_guide/troubleshooting.rst:71
-msgid "**403**：查看响应正文。可能是 ``workspace_path`` 与后端绑定目录不一致，也可能是浏览器来源不受信任；切换项目后应重新绑定后端，不能只更换 URL 参数。"
+#: ../../user_guide/troubleshooting.rst:73
+msgid "**401**：检查请求是否携带正确的 ``Authorization: Bearer <token>``。使用代理时，文档页面、静态资源和接口请求都需要转发凭据。"
 msgstr ""
-"**403**: Read the response body. The ``workspace_path`` may differ from the backend's bound "
-"directory, or the browser origin may be untrusted. Rebind the backend after switching projects; "
-"changing a URL parameter alone is insufficient."
+"**401**: Check the ``Authorization: Bearer <token>`` header. A proxy must forward"
+" credentials for documentation pages, static assets, and API requests."
+
+#: ../../user_guide/troubleshooting.rst:74
+msgid ""
+"**403**：查看响应正文。检查远程访问是否已配置 ``BACKEND_TOKEN``、浏览器来源是否受信任，以及 ``workspace_path`` "
+"是否与后端绑定目录一致。"
+msgstr ""
+"**403**: Read the response body. Check that ``BACKEND_TOKEN`` is set for remote "
+"access, that the browser origin is trusted, and that ``workspace_path`` matches "
+"the workspace bound to the backend."
 
 #: ../../user_guide/troubleshooting.rst:72
 msgid "**422**：请求未通过参数校验。对照运行中 Swagger 的必填字段、类型及路径参数；它通常发生在业务逻辑执行前。"

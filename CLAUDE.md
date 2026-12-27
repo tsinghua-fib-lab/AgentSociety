@@ -24,22 +24,7 @@ VSCode extension is in `extension/`.
 
 ### Python Package (agentsociety2)
 
-```bash
-# Install the locked SDK development environment from the workspace root
-uv sync --locked --package agentsociety2 --no-default-groups --extra dev
-
-# Run tests
-cd packages/agentsociety2 && uv run pytest
-
-# Linting
-uv run ruff check packages/agentsociety2/
-
-# Format code
-uv run ruff format packages/agentsociety2/
-
-# Type checking (run inside the package so pyproject mypy overrides apply)
-cd packages/agentsociety2 && uv run mypy tests/ --follow-imports=skip
-```
+Install the locked workspace from the repository root as described in [CONTRIBUTING.md](CONTRIBUTING.md#development-setup). Use `make ci-python-lint ci-python-test` for offline checks. The Python tests use the package configuration and include the Daily Mobility example.
 
 ### Running Experiments (CLI)
 
@@ -60,40 +45,11 @@ cd packages/agentsociety2 && uv run mypy tests/ --follow-imports=skip
     --run-dir run
 ```
 
-### Backend Service (FastAPI)
+### Backend, frontend and documentation
 
-```bash
-# Start backend (from packages/agentsociety2)
-cd packages/agentsociety2
-python -m agentsociety2.backend.run
-
-# Backend runs on: http://localhost:8001
-# API docs available at: http://localhost:8001/docs
-# ReDoc available at: http://localhost:8001/redoc
-```
-
-### Frontend (React + Vite)
-
-```bash
-cd frontend
-npm ci               # Install dependencies (lockfile-pinned)
-npm run dev          # Start dev server (http://localhost:5173)
-npm run build        # Production build
-npm run lint         # ESLint
-```
-
-### Documentation (Sphinx)
-
-```bash
-# Build Chinese docs (default)
-make html
-
-# Build English docs
-make html-en
-
-# Build all languages
-make html-all
-```
+- [Standalone FastAPI service](packages/agentsociety2/docs/installation.rst) — run `python -m agentsociety2.backend.run` from the research workspace with the SDK environment active. See the [HTTP guide](packages/agentsociety2/docs/api/http.rst) for authenticated access and Swagger.
+- [React dashboard](frontend/README.md) — run `npm run dev` in `frontend/`. Vite normally listens on port 5173 and forwards most `/api` calls to port 80. Some routes use legacy API contracts. Check the dashboard guide before changing proxy targets.
+- [Sphinx](READTHEDOCS.md) — use Python 3.13 and the docs extra. Run `make ci-docs-build` from the repository root for both languages and `make docs-live` for live preview.
 
 ## Architecture
 
@@ -141,10 +97,10 @@ graph TB
     end
 
     CLI --> Society
-    Frontend --> API
+    Frontend --> DashboardAPI[Dashboard API]
     VSCode --> API
-    API --> Society
-    API --> Skills
+    API --> Storage
+    VSCode --> Skills
 
     Society --> Router
     Society --> Storage
@@ -204,10 +160,7 @@ PersonAgent follows a **metadata-first, selected-only** model. The skill *infras
 - **paper**: Removed in 2.5.2 — paper workflows moved to the external `paper-toolkit` plugin (deterministic CLI for evidence DAG, typesetting, and checks, plus a companion Claude Code skill for writing and review)
 
 #### Backend API (`agentsociety2/backend/`)
-- **FastAPI**-based REST API for external integrations
-- **Routes**: `/api/v1/experiments` (incl. log `?tail=`), `/api/v1/modules`, `/api/v1/replay`, `/api/v1/custom`, `/api/v1/agent-skills` (list/scan/import/create/upload skills — backend for the extension & frontend skill marketplace), `/api/v1/prefill-params` (read-only prefill params from `{workspace}/.agentsociety/prefill_params.json`)
-- **Separate from core simulation** - runs as independent service
-- **API documentation**: Available at `/docs` when running
+- The FastAPI backend serves workspace data for the extension and integration clients. Inspect the running version at `/docs`, `/redoc` or `/openapi.json`. Use [the HTTP guide](packages/agentsociety2/docs/api/http.rst) for read-only examples.
 
 #### Storage (`agentsociety2/storage/`)
 - **ReplayWriter**: Distributed append-only sharded JSONL sink for simulation replay (`replay_sink.py`; replaced the former central SQLite/Ray-actor write path)
@@ -235,37 +188,14 @@ PersonAgent follows a **metadata-first, selected-only** model. The skill *infras
 
 ### Configuration
 
-Environment variables (see `.env.example`):
-
-**Required Configuration:**
-- `AGENTSOCIETY_LLM_API_KEY` - Primary API key (required, validated at startup)
-- `AGENTSOCIETY_LLM_API_BASE` - API base URL (required, validated at startup)
-- `AGENTSOCIETY_LLM_MODEL` - Default model name
-
-**Optional LLM Configuration** (falls back to default if not set):
-- `AGENTSOCIETY_CODER_LLM_*` - Code generation LLM
-- `AGENTSOCIETY_EMBEDDING_*` - Embedding model settings
-- `AGENTSOCIETY_LLM_API_TYPE` / `AGENTSOCIETY_CODER_LLM_API_TYPE` - API protocol: `openai` (Chat Completions) or `anthropic` (Messages)
-- `AGENTSOCIETY_LLM_THINKING`, `AGENTSOCIETY_LLM_THINKING_FORMAT`, `AGENTSOCIETY_LLM_REASONING_EFFORT`, `AGENTSOCIETY_LLM_EXTRA_BODY` - Reasoning control (on/off switch, control-field format per provider, effort level, gateway-specific extra body; the matching `AGENTSOCIETY_CODER_LLM_*` variables override the coder role)
-
-**Other Settings:**
-- `AGENTSOCIETY_HOME_DIR` - Data directory (default: ./agentsociety_data)
-- `BACKEND_HOST`, `BACKEND_PORT` - Backend service configuration
+Set environment variables before importing the SDK. Imports and offline replay work without model credentials. The simulation CLI and backend call `Config.validate_required()` at startup. Set `AGENTSOCIETY_LLM_API_KEY` and select the provider URL and model for your experiment. See [installation and model settings](packages/agentsociety2/docs/installation.rst) for defaults and per-role overrides.
 
 LLM routing via `agentsociety2.config`:
 - `get_llm_router(role)` - Get litellm Router for role (default/coder)
 - `get_llm_router_and_model(role)` - Get both Router and model name
 - `extract_json()` returns a JSON text fragment. To parse model output into Python values, use `agentsociety2.agent.json_utils.loads_llm_json`. The [development guide](packages/agentsociety2/docs/development.rst) covers tool-call normalization, questionnaire scoring, and artifact I/O.
 
-**Configuration validation**: The framework validates required configuration at module load time and will raise a ValueError if `AGENTSOCIETY_LLM_API_KEY` or `AGENTSOCIETY_LLM_API_BASE` are not set.
-
-.. note::
-
-   Current defaults (when the corresponding env vars are not set):
-
-   - `AGENTSOCIETY_LLM_API_BASE`: `https://api.openai.com/v1`
-   - `AGENTSOCIETY_LLM_MODEL`: `gpt-5.5`
-   - `AGENTSOCIETY_EMBEDDING_MODEL`: `text-embedding-3-large` (dims: `1024`)
+Use `society.all_token_stats()` before closing the router. For comparison across runs, follow the [usage accounting guide](packages/agentsociety2/docs/results.rst).
 
 ### Frontend Architecture
 
@@ -474,7 +404,6 @@ PersonAgent maintains local workspace-backed memory via `AgentMemoryStore` (`age
 - **CLI --log-file is REQUIRED**: When running experiments in background, always specify `--log-file` to capture verbose logs.
 - **HuggingFace connectivity (v1 only)**: The legacy `agentsociety` package auto-switches to the Chinese mirror (`hf-mirror.com`) if HuggingFace is unreachable; agentsociety2 has no HuggingFace dependency.
 - **Version compatibility**: Use Python 3.11.5 – 3.13
-- **Dependencies**: Managed via uv workspace - run `uv sync` from root
 - **Frontend build**: Use `npm run build` in `frontend/` directory
 - **Testing**: pytest configuration in `packages/agentsociety2/`
 - **Ray-based execution**: agentsociety2 uses **Ray**. Agents are workspace-bound stateless records driven by Ray Tasks (`step_agent_batch`); the env router runs as a long-lived shared Ray actor, while trace and replay use distributed O_APPEND sharded writers with no central actor, and LLM access is handled by each process through the local dispatcher and injected via `ServiceProxy`. (v1 also used Ray for city simulation; v2 simplified away the gRPC integration but kept Ray for scalability.)

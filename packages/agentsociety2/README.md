@@ -20,10 +20,10 @@
 </p>
 
 <p align="center">
-  <a href="https://agentsociety2.readthedocs.io/">
+  <a href="https://agentsociety2.readthedocs.io/en/latest/">
     <img src="https://img.shields.io/badge/docs-English-brightgreen" alt="English Docs">
   </a>
-  <a href="https://agentsociety2.readthedocs.io/zh_CN/latest/">
+  <a href="https://agentsociety2.readthedocs.io/zh-cn/latest/">
     <img src="https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-red" alt="Chinese Docs">
   </a>
 </p>
@@ -50,70 +50,22 @@ pip install agentsociety2
 ### Requirements
 
 - Python 3.11.5–3.13
-- An LLM API key (OpenAI, Anthropic, or any provider supported by LiteLLM)
+- A model API key for simulations and the standalone backend
 
 ## Quick Start
 
-Before running examples that call a model, set the LLM environment variables in
-[Configuration](#configuration). The framework uses its default model when no model name is supplied.
+From `packages/agentsociety2/`, verify the installation with the [offline replay example](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/packages/agentsociety2/examples/offline/replay_round_trip.py). It uses a temporary directory and needs no model credentials.
+
+```bash
+python examples/offline/replay_round_trip.py
+# Replay round trip passed.
+```
 
 ### Create Your First Agent
 
-```python
-import asyncio
-from datetime import datetime
-from pathlib import Path
-from agentsociety2.env import CodeGenRouter
-from agentsociety2.contrib.env import SimpleSocialSpace
-from agentsociety2.society import AgentSociety
+Set the [model configuration](#configuration) before importing the SDK. The [Python quick start](https://agentsociety2.readthedocs.io/en/latest/quickstart.html) creates one participant, queries a profile and runs two simulation steps with a shared environment router. Use a fresh output directory for each independent run.
 
-
-async def main():
-    # Declare agent metadata (id / profile / config); agents are NOT instantiated here.
-    # AgentSociety batch-creates their workspaces during init().
-    agent_specs = [
-        {
-            "id": 1,
-            "profile": {
-                "name": "Alice",
-                "age": 28,
-                "personality": "friendly and curious",
-                "bio": "A software engineer who loves hiking and reading.",
-            },
-            "config": {},
-        }
-    ]
-    names = [(s["id"], s["profile"]["name"]) for s in agent_specs]
-
-    # Create environment module with agent info
-    social_env = SimpleSocialSpace(agent_id_name_pairs=names)
-
-    # Create environment router (in-process CodeGenRouter; production uses an EnvRouterProxy Ray actor)
-    env_router = CodeGenRouter(env_modules=[social_env])
-
-    # Create the society
-    society = AgentSociety(
-        agent_specs=agent_specs,
-        agent_class_name="PersonAgent",
-        env_router=env_router,
-        start_t=datetime.now(),
-        run_dir=Path("run"),
-    )
-
-    # Initialize (batch-creates agent workspaces, binds the environment)
-    await society.init()
-
-    # Query (read-only)
-    response = await society.ask("What's your favorite activity?")
-    print(f"Agent: {response}")
-
-    # Close the society
-    await society.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+The [Hello Agent example](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/packages/agentsociety2/examples/basics/01_hello_agent.py) demonstrates read-only queries. It recreates `run_hello_agent/` in the current directory, so move any previous results before running it.
 
 ### Create a Custom Environment Module
 
@@ -121,78 +73,34 @@ if __name__ == "__main__":
 from agentsociety2.env import EnvBase, tool
 
 
-class MyCustomEnvironment(EnvBase):
-    """A custom environment module."""
+class MoodEnvironment(EnvBase):
+    """Store the last reported mood for each agent."""
+
+    def __init__(self):
+        super().__init__()
+        self.moods = {}
 
     @tool(readonly=True, kind="observe")
-    def get_weather(self, agent_id: int) -> str:
-        """Get the current weather for an agent."""
-        return "The weather is sunny and 25°C."
+    def get_mood(self, agent_id: int) -> str:
+        """Read an agent's mood."""
+        return self.moods.get(agent_id, "unknown")
 
     @tool(readonly=False)
     def set_mood(self, agent_id: int, mood: str) -> str:
-        """Change the mood of an agent."""
-        return f"Agent {agent_id}'s mood is now {mood}."
+        """Update an agent's mood."""
+        self.moods[agent_id] = mood
+        return mood
 
 
-# Use the custom module
-from agentsociety2.env import CodeGenRouter
-
-env_router = CodeGenRouter(env_modules=[MyCustomEnvironment()])
+env = MoodEnvironment()
+assert env.get_mood(1) == "unknown"
+env.set_mood(1, "curious")
+assert env.get_mood(1) == "curious"
 ```
 
 ### Run a Complete Experiment
 
-```python
-import asyncio
-from datetime import datetime
-from pathlib import Path
-from agentsociety2.env import CodeGenRouter
-from agentsociety2.contrib.env import SimpleSocialSpace
-from agentsociety2.society import AgentSociety
-
-
-async def main():
-    # Declare agent metadata
-    agent_specs = [
-        {
-            "id": i,
-            "profile": {"name": f"Player{i}", "personality": "friendly"},
-            "config": {},
-        }
-        for i in range(1, 4)
-    ]
-    names = [(s["id"], s["profile"]["name"]) for s in agent_specs]
-
-    # Create environment router (replay is enabled by default -> run/replay/)
-    env_router = CodeGenRouter(
-        env_modules=[SimpleSocialSpace(agent_id_name_pairs=names)]
-    )
-
-    # Create the society
-    society = AgentSociety(
-        agent_specs=agent_specs,
-        agent_class_name="PersonAgent",
-        env_router=env_router,
-        start_t=datetime.now(),
-        run_dir=Path("run"),
-    )
-    await society.init()
-
-    # Query (read-only)
-    answer = await society.ask("What are the names of all agents?")
-    print(f"Answer: {answer}")
-
-    # Intervene (read-write)
-    result = await society.intervene("Ask Alice to send Bob a greeting")
-    print(f"Result: {result}")
-
-    await society.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+The [CLI guide](https://agentsociety2.readthedocs.io/en/latest/cli.html) includes example configuration files and instructions for resuming an experiment. Check [replay and model usage](https://agentsociety2.readthedocs.io/en/latest/results.html) after each run. In Python, call `society.write_llm_stats_json()` before `await society.close()` to save the current process totals in the run directory.
 
 ## Core Concepts
 
@@ -251,39 +159,13 @@ Routers mediate agent-environment interactions using different reasoning pattern
 - **ReActRouter**: Reasoning + Acting loop
 - **PlanExecuteRouter**: Plan-first, then execute
 - **CodeGenRouter**: Code generation based tool use
+- **SearchToolRouter**: Search for tools before calling them
 - **TwoTierReActRouter**: Two-level reasoning hierarchy
 - **TwoTierPlanExecuteRouter**: Two-level planning hierarchy
 
 ### Storage
 
-The following example registers a replay table. Register a dataset as well when it should appear in the catalog; directory and dataset conventions are in [the storage guide](docs/storage.rst):
-
-```python
-from agentsociety2.storage import ReplayReader, ReplayWriter
-from pathlib import Path
-
-writer = ReplayWriter(Path("run/replay"))
-await writer.init()
-
-# Replay schema sidecar: run/replay/_schema.json
-
-# Environment modules can register and write their own replay tables.
-from agentsociety2.storage import ColumnDef, TableSchema
-
-schema = TableSchema(
-    name="custom_metrics",
-    columns=[
-        ColumnDef("metric_id", "INTEGER", nullable=False),
-        ColumnDef("value", "REAL"),
-    ],
-    primary_key=["metric_id"],
-)
-await writer.register_table(schema)
-
-reader = ReplayReader(Path("run/replay"))
-print(reader.load_dataset_catalog())
-reader.close()
-```
+The [offline example](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/packages/agentsociety2/examples/offline/replay_round_trip.py) registers both a table and a dataset, writes one observation, closes the writer and reads it back. See the [storage guide](https://agentsociety2.readthedocs.io/en/latest/storage.html) for the schema and catalog.
 
 - **ReplayWriter / ReplayReader**: write sharded JSONL replay datasets plus `_schema.json`
   metadata, then read them through DuckDB-backed views.
@@ -317,12 +199,6 @@ For specialized tasks, you can configure separate LLM instances:
 export AGENTSOCIETY_CODER_LLM_API_KEY="your-coder-api-key"
 export AGENTSOCIETY_CODER_LLM_API_BASE="https://api.openai.com/v1"
 export AGENTSOCIETY_CODER_LLM_MODEL="gpt-5.5"
-
-# Nano LLM (for high-frequency, low-latency operations)
-# Falls back to default LLM if not set
-export AGENTSOCIETY_NANO_LLM_API_KEY="your-nano-api-key"
-export AGENTSOCIETY_NANO_LLM_API_BASE="https://api.openai.com/v1"
-export AGENTSOCIETY_NANO_LLM_MODEL="gpt-5.5"
 
 # Embedding Model (for text embeddings and semantic search)
 # Falls back to default LLM if not set
@@ -365,17 +241,18 @@ Longer batch scripts (Trust Game, Volunteer's Dilemma, Commons Tragedy, etc.) li
 
 ## Documentation
 
-- [English Documentation](https://agentsociety2.readthedocs.io/)
-- [中文文档](https://agentsociety2.readthedocs.io/zh_CN/latest/)
-- [API Reference](https://agentsociety2.readthedocs.io/en/latest/api/index.html)
+- [English Documentation](https://agentsociety2.readthedocs.io/en/latest/)
+- [中文文档](https://agentsociety2.readthedocs.io/zh-cn/latest/)
+- [Python API reference](https://agentsociety2.readthedocs.io/en/latest/api/index.html)
+- [Standalone backend and Swagger](https://agentsociety2.readthedocs.io/en/latest/api/http.html)
 
 ## Development
 
-For development guidelines, see [docs/development.rst](docs/development.rst).
+For development guidelines, see [docs/development.rst](https://agentsociety2.readthedocs.io/en/latest/development.html).
 
 ### Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](../../CONTRIBUTING.md) for details.
+We welcome contributions! Please see [CONTRIBUTING.md](https://github.com/tsinghua-fib-lab/AgentSociety/blob/main/CONTRIBUTING.md) for details.
 
 ## Citation
 

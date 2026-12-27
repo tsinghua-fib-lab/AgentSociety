@@ -128,6 +128,23 @@ def audit(root: Path) -> list[str]:
         errors.append("CodeQL fallback must use the official GitHub asset API")
     release = load(root / ".github/workflows/agentsociety2-publish.yml")
     docs_workflow = load(root / ".github/workflows/docs-ci.yml")
+    rtd = load(root / "packages/agentsociety2/.readthedocs.yaml")
+    if rtd != load(root / "packages/agentsociety2/docs/.readthedocs.yaml"):
+        errors.append("Read the Docs configurations differ")
+    docs_python = rtd["build"]["tools"]["python"]
+    if gitlab["documentation"]["image"] != f"python:{docs_python}-bookworm":
+        errors.append("GitLab documentation Python differs from Read the Docs")
+    for label, job in [
+        ("docs", docs_workflow["jobs"]["docs"]),
+        ("maintenance", docs_workflow["jobs"]["maintenance"]),
+        ("release/docs", release["jobs"]["documentation"]),
+    ]:
+        if not any(
+            step.get("uses", "").startswith("actions/setup-python@")
+            and step.get("with", {}).get("python-version") == docs_python
+            for step in job["steps"]
+        ):
+            errors.append(f"GitHub {label} Python differs from Read the Docs")
     for label, setup in [
         ("GitHub docs", commands(docs_workflow["jobs"]["docs"])),
         ("GitHub release/docs", commands(release["jobs"]["documentation"])),

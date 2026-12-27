@@ -57,8 +57,8 @@ msgid "pip install \"agentsociety2[dev]\""
 msgstr "pip install \"agentsociety2[dev]\""
 
 #: ../../installation.rst:24
-msgid "对于文档依赖："
-msgstr "For documentation dependencies:"
+msgid "构建文档需要 Python 3.13。在 Python 3.11 和 3.12 上，``docs`` 和 ``all`` 都会跳过文档工具。"
+msgstr "Building the documentation requires Python 3.13. On Python 3.11 and 3.12, both ``docs`` and ``all`` skip the documentation tools."
 
 #: ../../installation.rst:26
 msgid "pip install \"agentsociety2[docs]\""
@@ -130,11 +130,15 @@ msgid "配置"
 msgstr "Configuration"
 
 #: ../../installation.rst:70
-msgid "运行会调用模型的示例前，需要配置服务地址与 API Key。模型名可显式设置；未设置时使用框架默认值。下面使用占位密钥，请替换为自己的配置。"
+msgid ""
+"导入 SDK 和离线读取回放无需密钥。仿真 CLI 和独立后端在启动时校验配置。请在导入 SDK 前设置 "
+"``AGENTSOCIETY_LLM_API_KEY``；下面的地址和模型名是默认值，使用其他服务时请一并替换。"
 msgstr ""
-"Configure a service endpoint and API key before running model-calling "
-"examples. Set a model name explicitly or use the framework default. Replace "
-"the placeholder key below with your own configuration."
+"Importing the SDK and reading replay data offline require no API key. The "
+"simulation CLI and standalone backend validate their settings at startup. For "
+"these tasks, set ``AGENTSOCIETY_LLM_API_KEY`` before importing the SDK. The "
+"endpoint and model shown below are the defaults. Replace both if you use a "
+"different provider."
 
 #: ../../installation.rst:72
 msgid "**默认模型配置**"
@@ -276,34 +280,6 @@ msgstr ""
 "# Default: ./agentsociety_data\n"
 "export AGENTSOCIETY_HOME_DIR=\"/path/to/your/data\""
 
-#: ../../installation.rst:143
-msgid "**后端服务**"
-msgstr "**Backend Service**"
-
-#: ../../installation.rst:145
-msgid "独立 FastAPI 后端（``python -m agentsociety2.backend.run``）的配置："
-msgstr ""
-"Configuration for the standalone FastAPI backend (``python -m "
-"agentsociety2.backend.run``):"
-
-#: ../../installation.rst:147
-msgid ""
-"export BACKEND_HOST=\"127.0.0.1\"     # 监听地址\n"
-"export BACKEND_PORT=\"8001\"          # 监听端口\n"
-"export WORKSPACE_PATH=\"/absolute/path/to/research-workspace\"\n"
-"# 外部部署时显式设置可信 Host（逗号分隔）；后端本身不提供身份认证\n"
-"# export BACKEND_TRUSTED_HOSTS=\"example.com\"\n"
-"# 跨域网页访问需要显式列出可信 Origin（逗号分隔的完整 URL）\n"
-"# export BACKEND_ALLOWED_ORIGINS=\"https://example.com\""
-msgstr ""
-"export BACKEND_HOST=\"127.0.0.1\"     # Bind address\n"
-"export BACKEND_PORT=\"8001\"          # Listening port\n"
-"export WORKSPACE_PATH=\"/absolute/path/to/research-workspace\"\n"
-"# Explicit trusted Hosts for external deployment, comma-separated; the backend has no user authentication\n"
-"# export BACKEND_TRUSTED_HOSTS=\"example.com\"\n"
-"# For cross-origin access, explicitly list trusted Origins as comma-separated complete URLs\n"
-"# export BACKEND_ALLOWED_ORIGINS=\"https://example.com\""
-
 #: ../../installation.rst:157
 msgid "**生成代码执行**"
 msgstr "**Generated Code Execution**"
@@ -333,18 +309,6 @@ msgstr ""
 #: ../../installation.rst:170
 msgid "详见 :doc:`codegen_execution`。"
 msgstr "See :doc:`codegen_execution` for details."
-
-#: ../../installation.rst:172
-msgid "**工作区路径**"
-msgstr "**Workspace Path**"
-
-#: ../../installation.rst:174
-msgid ""
-"# 后端服务工作区根目录（custom/ 文件夹所在位置），用于限制后端可访问的路径\n"
-"export WORKSPACE_PATH=\"/path/to/workspace\""
-msgstr ""
-"# Backend workspace root containing custom/; restricts accessible paths\n"
-"export WORKSPACE_PATH=\"/path/to/workspace\""
 
 #: ../../installation.rst:179
 msgid "**文献检索服务**"
@@ -504,14 +468,11 @@ msgstr ""
 "export BACKEND_PORT=\"8001\"\n"
 "python -m agentsociety2.backend.run --log-level info"
 
-#: ../../installation.rst:256
-msgid ""
-"在另一个终端运行 ``curl http://127.0.0.1:8001/health`` 检查服务，再用浏览器打开 "
-"``http://127.0.0.1:8001/docs`` 查看当前接口。前台进程用 ``Ctrl+C`` 停止。"
+#: ../../installation.rst:241
+msgid "在另一终端按 :doc:`api/http` 检查服务并查询可用模块。用 ``Ctrl+C`` 停止前台进程。"
 msgstr ""
-"In another terminal, run ``curl http://127.0.0.1:8001/health`` to check the "
-"service, then open ``http://127.0.0.1:8001/docs`` in a browser for current "
-"interfaces. Stop the foreground process with ``Ctrl+C``."
+"In another terminal, follow :doc:`api/http` to check service health and list "
+"available modules. Press ``Ctrl+C`` to stop the foreground process."
 
 #: ../../installation.rst:258
 msgid ""
@@ -571,16 +532,18 @@ msgstr "Optional provider routing for Claude / Codex"
 msgid "配置页显示的本地 Gateway 端口"
 msgstr "Local Gateway port shown in configuration"
 
-#: ../../installation.rst:277
+#: ../../installation.rst:262
 msgid ""
-"三者分别运行；打开网页 IDE、启动后端或启用 Gateway 都不会自动执行实验。对外托管后端时，需要由部署层提供身份认证，并显式配置可信 Host "
-"和浏览器 Origin。请求模型见 :doc:`api/backend`。"
+"三者分别运行，启动服务不会自动执行实验。远程访问需设置 ``BACKEND_TOKEN``，并通过 HTTPS 传递凭据。按部署需要，用 "
+"``BACKEND_TRUSTED_HOSTS`` 添加可信主机名，用 ``BACKEND_ALLOWED_ORIGINS`` "
+"添加浏览器来源（含协议和端口），多个值以逗号分隔。认证与代理配置见 :doc:`api/http`。"
 msgstr ""
-"These services run separately. Opening the web IDE, starting the backend, or"
-" enabling Gateway does not run an experiment. When hosting the backend "
-"externally, provide authentication at the deployment layer and explicitly "
-"configure trusted Hosts and browser Origins. See :doc:`api/backend` for "
-"request models."
+"These services run independently. Starting a service does not run an experiment. "
+"For remote access, set ``BACKEND_TOKEN`` and send credentials over HTTPS. Use "
+"``BACKEND_TRUSTED_HOSTS`` for additional trusted hostnames and "
+"``BACKEND_ALLOWED_ORIGINS`` for browser origins, including the scheme and port. "
+"Separate values with commas. See :doc:`api/http` for authentication and proxy "
+"settings."
 
 #: ../../installation.rst:280
 msgid "支持的 LLM 提供商"

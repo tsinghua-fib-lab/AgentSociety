@@ -9,7 +9,7 @@
 - :func:`~agentsociety2.config.config.extract_json` ：从 LLM 响应文本中提取 JSON 片段。
 
 .. important::
-   ``AGENTSOCIETY_LLM_API_KEY`` 与 ``AGENTSOCIETY_LLM_API_BASE`` 在模块导入时校验；未配置会直接抛出异常。
+   导入时读取环境变量，离线读取回放无需密钥。仿真 CLI 和后端在启动时调用 ``Config.validate_required()``。
 """
 
 from __future__ import annotations
@@ -304,7 +304,7 @@ class Config:
     """默认 LLM 服务的认证 API key。
 
     环境变量：``AGENTSOCIETY_LLM_API_KEY``
-    默认：None（系统要正常运行必须设置）
+    默认：``None``。启动仿真 CLI 或后端前需设置密钥。
 
     这是大多数 LLM 操作使用的主 API key。若未设置，系统在创建 LLM Router 时会抛出异常。其他专用 LLM 配置（coder、embedding）在未提供各自 key 时会回退到该 key。
     """
@@ -756,9 +756,9 @@ class Config:
 
     @classmethod
     def validate_required(cls) -> None:
-        """Validate required LLM configuration and recorded env errors.
+        """检查默认模型的密钥、服务地址及读取环境变量时记录的错误。
 
-        :raises ValueError: With every missing/invalid setting listed.
+        :raises ValueError: 配置缺失或无效，异常消息列出所有检测到的问题。
         """
         errors = list(_CONFIG_ERRORS)
         if not cls.LLM_API_KEY:

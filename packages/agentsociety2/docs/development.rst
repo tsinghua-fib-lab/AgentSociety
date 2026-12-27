@@ -8,11 +8,11 @@
 设置开发环境
 ------------------
 
-在仓库根目录安装 SDK 的开发与文档依赖：
+在仓库根目录用 Python 3.13 安装 SDK 的开发与文档依赖：
 
 .. code-block:: bash
 
-   uv sync --locked --package agentsociety2 --no-default-groups --extra dev --extra docs
+   uv sync --python 3.13 --locked --package agentsociety2 --no-default-groups --extra dev --extra docs
 
 .. _sdk-json-tools:
 
@@ -42,13 +42,11 @@
 运行测试与检查
 ------------------
 
-在 ``packages/agentsociety2/`` 下执行：
+从仓库根目录运行 SDK 静态检查和离线测试：
 
 .. code-block:: bash
 
-   MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False uv run pytest
-   uv run ruff check .
-   uv run ruff format --check .
+   make ci-python-lint ci-python-test
 
 扩展与前端的安装、检查及构建分别在各自目录运行：
 
@@ -69,11 +67,7 @@
 启动后端
 ------------------
 
-.. code-block:: bash
-
-   uv run python -m agentsociety2.backend.run
-
-默认监听 ``127.0.0.1:8001``，运行中的 API 文档位于 ``/docs``。HTTP 接口与调试示例见 :doc:`api/http`，后端模块与请求模型的 Python 接口见 :doc:`api/backend`。
+独立服务的启动与工作区配置见 :ref:`standalone-backend`，Swagger 调试示例见 :doc:`api/http`，后端模块与请求模型的 Python 接口见 :doc:`api/backend`。
 
 构建文档
 ------------------

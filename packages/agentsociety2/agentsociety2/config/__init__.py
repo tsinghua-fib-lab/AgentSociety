@@ -7,7 +7,7 @@
 - **get_llm_router_and_model**: 同时获取 Router 与模型名称
 - **get_model_name**: 获取指定角色的模型名称
 - **extract_json**: 从 LLM 响应中提取 JSON
-- **get_dispatcher**: 获取指定 role 的 :class:`LLMClient` （per-process 调度）
+- **build_client_for_role**: 为指定角色创建 LLMClient
 
 角色类型：
 
@@ -17,8 +17,8 @@
 
 环境变量配置：
 
-- ``AGENTSOCIETY_LLM_API_KEY``: 主 API 密钥（必需）
-- ``AGENTSOCIETY_LLM_API_BASE``: API 基础 URL（必需）
+- ``AGENTSOCIETY_LLM_API_KEY``: 仿真 CLI 和后端启动时必需的模型密钥
+- ``AGENTSOCIETY_LLM_API_BASE``: 服务地址，默认 ``https://api.openai.com/v1``
 - ``AGENTSOCIETY_LLM_MODEL``: 默认模型名称
 - ``AGENTSOCIETY_CODER_LLM_*``: Coder 角色配置
 - ``AGENTSOCIETY_EMBEDDING_*``: Embedding 模型配置

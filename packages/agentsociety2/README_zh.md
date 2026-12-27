@@ -15,61 +15,20 @@ pip install agentsociety2
 要求：
 
 - Python 3.11.5–3.13
-- 一个 LiteLLM 支持的 LLM API Key
+- 运行仿真或启动独立后端时需要模型服务的 API 密钥
 
 ## 快速开始
 
-运行会调用模型的示例前，先配置 LLM 环境变量；未显式指定模型名时使用框架默认值：
+在 `packages/agentsociety2/` 下运行[离线回放示例](examples/offline/replay_round_trip.py)。它使用临时目录，无需模型密钥。
 
 ```bash
-export AGENTSOCIETY_LLM_API_KEY="your-api-key"
-export AGENTSOCIETY_LLM_API_BASE="https://api.openai.com/v1"
-export AGENTSOCIETY_LLM_MODEL="gpt-5.5"
+python examples/offline/replay_round_trip.py
+# Replay round trip passed.
 ```
 
-最小示例（智能体以 spec 元数据声明，由 ``AgentSociety`` 在 ``init`` 时批量创建 workspace）：
+运行仿真前，先按[配置](#配置)设置模型。[Python 快速入门](https://agentsociety2.readthedocs.io/zh-cn/latest/quickstart.html)展示如何创建一位参与者、查询画像并运行两步仿真。独立实验应使用新的输出目录。要保存本进程的模型用量，在 `await society.close()` 前调用 `society.write_llm_stats_json()`，再[核对用量与回放](https://agentsociety2.readthedocs.io/zh-cn/latest/results.html)。
 
-```python
-import asyncio
-from datetime import datetime
-from pathlib import Path
-
-from agentsociety2.contrib.env import SimpleSocialSpace
-from agentsociety2.env import CodeGenRouter
-from agentsociety2.society import AgentSociety
-
-
-async def main():
-    agent_specs = [
-        {
-            "id": 1,
-            "profile": {
-                "name": "Alice",
-                "age": 28,
-                "personality": "friendly and curious",
-            },
-            "config": {},
-        }
-    ]
-    names = [(s["id"], s["profile"]["name"]) for s in agent_specs]
-
-    social_env = SimpleSocialSpace(agent_id_name_pairs=names)
-    env_router = CodeGenRouter(env_modules=[social_env])
-    society = AgentSociety(
-        agent_specs=agent_specs,
-        agent_class_name="PersonAgent",
-        env_router=env_router,
-        start_t=datetime.now(),
-        run_dir=Path("run"),
-    )
-
-    await society.init()
-    print(await society.ask("What's your favorite activity?"))
-    await society.close()
-
-
-asyncio.run(main())
-```
+[Hello Agent 示例](examples/basics/01_hello_agent.py)演示只读查询。它会删除并重建当前目录下的 `run_hello_agent/`，运行前请先移走需要保留的结果。
 
 ## 核心概念
 
@@ -107,13 +66,12 @@ export AGENTSOCIETY_LLM_MODEL="gpt-5.5"
 
 ```bash
 export AGENTSOCIETY_CODER_LLM_MODEL="gpt-5.5"
-export AGENTSOCIETY_NANO_LLM_MODEL="gpt-5.5"
 export AGENTSOCIETY_EMBEDDING_MODEL="text-embedding-3-large"
 export AGENTSOCIETY_EMBEDDING_DIMS="1024"
 export AGENTSOCIETY_HOME_DIR="./agentsociety_data"
 ```
 
-源码仓库中也可以从根目录复制 `.env.example`：
+也可以在仓库根目录复制模板，填入凭据，在 Python 入口导入 SDK 前调用 `load_dotenv()`：
 
 ```bash
 cp .env.example .env
@@ -134,30 +92,15 @@ python -m agentsociety2.society.cli \
 
 ## 后端服务
 
-```bash
-python -m agentsociety2.backend.run
-```
-
-默认地址：
-
-- API: http://localhost:8001
-- Swagger: http://localhost:8001/docs
-- ReDoc: http://localhost:8001/redoc
+按[独立后端安装说明](https://agentsociety2.readthedocs.io/zh-cn/latest/installation.html#standalone-backend)在研究工作区启动服务，默认监听 `127.0.0.1:8001`。[HTTP 指南](https://agentsociety2.readthedocs.io/zh-cn/latest/api/http.html)提供 Swagger、ReDoc 和只读请求示例。
 
 ## 文档与开发
 
-- 在线文档：https://agentsociety2.readthedocs.io/
+- 在线文档：https://agentsociety2.readthedocs.io/zh-cn/latest/
 - 开发指南：[docs/development.rst](./docs/development.rst)
 - 贡献指南：[../../CONTRIBUTING.md](../../CONTRIBUTING.md)
 
-开发常用命令：
-
-```bash
-uv sync
-MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False uv run pytest packages/agentsociety2/tests
-uv run ruff check packages/agentsociety2
-uv run ruff format packages/agentsociety2
-```
+按贡献指南准备开发环境后，在仓库根目录执行 `make ci-python-lint ci-python-test`。
 
 ## 许可证
 

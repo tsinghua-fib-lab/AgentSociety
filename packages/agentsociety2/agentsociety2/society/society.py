@@ -289,19 +289,25 @@ class AgentSociety:
         return {model: s for model, s in stats.items() if s["calls"] or s["input"]}
 
     def all_token_stats(self) -> dict[str, dict[str, int]]:
-        """智能体、环境路由和提问协调器的 token 用量合并快照。"""
+        """智能体、环境路由和提问协调器的 token 用量合并快照。
+
+        读取不会清零。计算单步用量时，按模型对同一进程内步骤前后的快照做差。每次读取都会查询环境路由，请在关闭前调用。
+
+        :returns: 按模型名分组的累计调用次数（``calls``）以及输入（``input``）、输出（``output``）和缓存命中（``cached_input``）的 token 数。
+        :raises TimeoutError: Ray 环境路由查询超时，抛出 ``ray.exceptions.GetTimeoutError``。
+        """
         from agentsociety2.config.llm_dispatcher import merge_token_stats
 
         helper = self._helper.token_usage_snapshot() if self._helper is not None else {}
         return merge_token_stats(self.token_stats, self.router_token_stats, helper)
 
     def cache_hit_rate(self) -> float:
-        """Prompt 前缀缓存命中率（``cached_input / input`` ，全部调用合计）。
+        """用所有模型的缓存命中 token 总数除以输入 token 总数。
 
-        .. note::
-           分母包含 ask 轮与一次性工具调用（world description、memory
-           consolidation），这些结构上不可能命中前缀缓存、恒为 0%，因此该聚合值会**低估** ReAct 循环自身的命中率。要看后者请用 ``llm.completion``
-           trace span 上的 ``llm.cache_hit_rate`` 。
+        该值也包含查询和工具调用。检查 ReAct 单轮命中率时，查看 ``llm.completion`` 追踪记录中的 ``llm.cache_hit_rate``。
+
+        :returns: 限制在 ``[0, 1]`` 的比值。输入总数小于或等于零时返回 ``0.0``。
+        :raises TimeoutError: Ray 环境路由查询超时，抛出 ``ray.exceptions.GetTimeoutError``。
         """
         from agentsociety2.config.llm_dispatcher import cache_hit_rate
 
@@ -773,6 +779,8 @@ class AgentSociety:
 
         含智能体、环境路由和提问协调器的合并快照、逐模型明细和聚合命中率。原始计数器一并保留——不同网关对 ``input`` 是否含 cache read 的口径不同，保留原值便于自行换算。
 
+        在关闭环境路由前调用。每次写入覆盖旧文件，仅统计当前进程的用量。读取路由统计出错时，``router_side.available`` 为 ``false``，总量不含路由用量。
+
         :returns: 写入的 payload；无 ``run_dir`` 时返回 ``None`` 。
         """
         if self._run_dir is None:
@@ -792,7 +800,9 @@ class AgentSociety:
             router_available, router_stats = False, {}
         else:
             router_available = True
-        helper_stats = self._helper.token_usage_snapshot() if self._helper is not None else {}
+        helper_stats = (
+            self._helper.token_usage_snapshot() if self._helper is not None else {}
+        )
         combined = merge_token_stats(agent_stats, router_stats, helper_stats)
 
         def _totals(stats: dict[str, dict[str, int]]) -> dict[str, int]:

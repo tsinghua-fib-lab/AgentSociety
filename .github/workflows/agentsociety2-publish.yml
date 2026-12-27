@@ -77,14 +77,14 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.6"
           enable-cache: true
-          cache-suffix: docs-3.12
+          cache-suffix: docs-3.13
 
       - name: Install documentation dependencies
         run: |
