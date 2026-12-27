@@ -3,9 +3,9 @@ import { AndroidOutlined, ArrowUpOutlined, CommentOutlined, ProfileOutlined, Smi
 import { AgentDialog } from './components/type';
 import { Bubble, Sender } from '@ant-design/x';
 import { parseT } from '../../components/util';
-import React, { useContext, useState, Suspense } from 'react';
+import { useState, Suspense } from 'react';
 import { observer } from 'mobx-react-lite';
-import { StoreContext } from './store';
+import { useReplayStore } from './store';
 import SurveyPreview from '../../components/SurveyPreview';
 import { fetchCustom } from '../../components/fetch';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +33,7 @@ const roles: GetProp<typeof Bubble.List, 'role'> = {
 };
 
 export const RightPanel = observer(() => {
-    const store = useContext(StoreContext);
+    const store = useReplayStore();
     const { t } = useTranslation();
 
     const agent = store.clickedAgent;
@@ -42,8 +42,7 @@ export const RightPanel = observer(() => {
 
     const [sending, setSending] = useState(false);
     const [content, setContent] = useState<string>('');
-    const [openPreview, setOpenPreview] = useState(false);
-    const [previewSurvey, setPreviousSurvey] = useState<string>();
+    const [previewSurvey, setPreviewSurvey] = useState<Record<string, unknown>>();
 
     // 生成Select选项
     const selectOptions = Array.from(store.id2surveys.values()).map(item => ({
@@ -62,7 +61,8 @@ export const RightPanel = observer(() => {
     // 提交操作
     const [sendingSurvey, setSendingSurvey] = useState(false);
     const handleSelectSubmit = async () => {
-        if (!agent || !selectedSurveyID || sendingSurvey) return;
+        const time = store.interactionTime;
+        if (!agent || !time || !selectedSurveyID || sendingSurvey) return;
         setSendingSurvey(true);
         try {
             const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent.id}/survey`, {
@@ -70,11 +70,12 @@ export const RightPanel = observer(() => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     survey_id: selectedSurveyID,
-                    day: store.currentTime?.day ?? 0,
-                    t: store.currentTime?.t ?? 0,
+                    day: time.day,
+                    t: time.t,
                 }),
             });
             if (!res.ok) throw new Error(String(res.status));
+            void store.refreshHistory(agent.id, 'survey');
             message.success(t('replay.chatbox.survey.surveySent'));
             setSelectedSurveyID(current => current === selectedSurveyID ? undefined : current);
         } catch {
@@ -142,17 +143,19 @@ export const RightPanel = observer(() => {
                 value={content}
                 loading={sending}
                 onChange={setContent}
-                disabled={store.experiment?.status !== 1 || agent === undefined}
+                disabled={!store.interactionTime}
                 onSubmit={async (content: string) => {
-                    if (!agent || sending || !content.trim()) return;
+                    const time = store.interactionTime;
+                    if (!agent || !time || sending || !content.trim()) return;
                     setSending(true);
                     try {
                         const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent.id}/dialog`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ content, day: store.currentTime?.day ?? 0, t: store.currentTime?.t ?? 0 }),
+                            body: JSON.stringify({ content, day: time.day, t: time.t }),
                         });
                         if (!res.ok) throw new Error(String(res.status));
+                        void store.refreshHistory(agent.id, 'dialog');
                         message.success(t('replay.chatbox.dialog.sendSuccess'));
                         setContent(draft => draft === content ? '' : draft);
                     } catch {
@@ -171,15 +174,14 @@ export const RightPanel = observer(() => {
             role={roles}
             className='bubble-input'
             items={agentSurveys.map((s, i) => {
-                console.log(store.id2surveys, s.survey_id);
                 const survey = store.id2surveys.get(s.survey_id);
                 if (survey === undefined) {
                     const results = [{
                         key: `${s.id}-${i}`,
                         loading: false,
                         role: "user",
-                        content: `Survey ID: ${s.survey_id} (deleted)`,
-                        header: <div>Survey Day {s.day} {parseT(s.t)}</div>
+                        content: t('replay.chatbox.survey.deleted', { id: s.survey_id }),
+                        header: <div>{t('replay.chatbox.tabs.survey')} · {t('replay.day', { day: s.day })} {parseT(s.t)}</div>
                     }]
                     if (s.result) {
                         results.push({
@@ -187,7 +189,7 @@ export const RightPanel = observer(() => {
                             loading: false,
                             role: "agent",
                             content: JSON.stringify(s.result),
-                            header: <div>{agent?.name} Day {s.day} {parseT(s.t)}</div>
+                            header: <div>{agent?.name} · {t('replay.day', { day: s.day })} {parseT(s.t)}</div>
                         })
                     }
                     return results;
@@ -198,14 +200,11 @@ export const RightPanel = observer(() => {
                         role: "user",
                         content: <div>{t('replay.chatbox.survey.surveyName')}: {survey.name} <Button
                             type='link'
-                            onClick={() => {
-                                setPreviousSurvey(JSON.stringify(survey.data));
-                                setOpenPreview(true);
-                            }}
+                            onClick={() => setPreviewSurvey(survey.data)}
                         >
                             {t('replay.chatbox.survey.preview')}
                         </Button></div>,
-                        header: <div>Survey Day {s.day} {parseT(s.t)}</div>
+                        header: <div>{t('replay.chatbox.tabs.survey')} · {t('replay.day', { day: s.day })} {parseT(s.t)}</div>
                     }]
                     if (s.result) {
                         results.push({
@@ -213,9 +212,9 @@ export const RightPanel = observer(() => {
                             loading: false,
                             role: "agent",
                             content: <div>{Object.entries(s.result).map(([k, v]) => (
-                                <><span>{k}: {JSON.stringify(v)}</span><br /></>
+                                <div key={k}>{k}: {JSON.stringify(v)}</div>
                             ))}</div>,
-                            header: <div>{agent?.name} Day {s.day} {parseT(s.t)}</div>
+                            header: <div>{agent?.name} · {t('replay.day', { day: s.day })} {parseT(s.t)}</div>
                         })
                     }
                     return results;
@@ -247,7 +246,7 @@ export const RightPanel = observer(() => {
                 loading={sendingSurvey}
                 onClick={handleSelectSubmit}
                 icon={<ArrowUpOutlined />}
-                disabled={selectedSurveyID === undefined || store.experiment?.status !== 1 || agent === undefined}
+                disabled={selectedSurveyID === undefined || !store.interactionTime}
             />
         </Row>
     </>);
@@ -343,12 +342,12 @@ export const RightPanel = observer(() => {
         <Modal
             width='50vw'
             title={t('replay.chatbox.survey.preview')}
-            open={openPreview}
-            onCancel={() => setOpenPreview(false)}
+            open={!!previewSurvey}
+            onCancel={() => setPreviewSurvey(undefined)}
             footer={null}
         >
             <div style={{ overflow: 'auto', height: '70vh', width: '100%' }}>
-                {openPreview && <Suspense fallback={null}><SurveyPreview value={previewSurvey} /></Suspense>}
+                {previewSurvey && <Suspense fallback={<Spin />}><SurveyPreview value={previewSurvey} /></Suspense>}
             </div>
         </Modal>
     </>);

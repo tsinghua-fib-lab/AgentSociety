@@ -1,11 +1,10 @@
 import LoadError from '../../components/LoadError';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { loadList } from '../../hooks/useResourceList';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Alert, Card, Button, Select, Space, Typography, Divider, message, Row, Col, Spin, Form, Input } from 'antd';
-import { useNavigate } from 'react-router';
+import { useExperimentStartup } from './useExperimentStartup';
 import { ApiOutlined, TeamOutlined, GlobalOutlined, NodeIndexOutlined } from '@ant-design/icons';
-import { fetchCustom } from '../../components/fetch';
+import { fetchCustom, loadList } from '../../components/fetch';
 import { useTranslation } from 'react-i18next';
 import { ConfigWrapper, LLMConfig, MapConfig, AgentsConfig, ExpConfig } from '../../types/config';
 
@@ -35,21 +34,8 @@ const CreateExperiment: React.FC = () => {
         !maps.length && t('experiment.mapTitle'),
     ].filter(Boolean);
 
-    const [experimentRunning, setExperimentRunning] = useState(false);
-    const [, setExperimentId] = useState<string | null>(null);
-    const [statusCheckInterval, setStatusCheckInterval] = useState<NodeJS.Timeout | null>(null);
-    const [experimentStatus, setExperimentStatus] = useState<string | null>(null);
-    const navigate = useNavigate();
+    const { watchStartup, waiting: experimentRunning, initializing } = useExperimentStartup();
     const [form] = Form.useForm();
-
-    // Clean up interval timer
-    useEffect(() => {
-        return () => {
-            if (statusCheckInterval) {
-                clearInterval(statusCheckInterval);
-            }
-        };
-    }, [statusCheckInterval]);
 
     // Render option content with name and description
     const renderOptionContent = (item: ConfigWrapper<unknown>) => (
@@ -116,80 +102,11 @@ const CreateExperiment: React.FC = () => {
             }
 
             const data = await response.json();
-            const newExperimentId = data.data.id;
-
-            setExperimentId(newExperimentId);
-            setExperimentRunning(true);
-            message.success(t('experiment.messages.startSuccess', { id: newExperimentId }));
-
-            // Start polling for pod status
-            const interval = setInterval(async () => {
-                try {
-                    const statusResponse = await fetchCustom(`/api/run-experiments/${newExperimentId}/status`);
-                    if (!statusResponse.ok) {
-                        throw new Error('Failed to fetch experiment status');
-                    }
-                    const statusData = await statusResponse.json();
-                    const status = statusData.data;
-                    if (status !== 'Running') {
-                        setExperimentStatus(status);
-                    }
-
-                    if (status === 'Running') {
-                        try {
-                            // Pod is running, now check experiment initialization
-                            const experimentResponse = await fetchCustom(`/api/experiments/${newExperimentId}`);
-                            
-                            if (experimentResponse.status === 404) {
-                                // 404 is expected during initialization, continue waiting
-                                setExperimentStatus('Initializing');
-                                return;
-                            }
-                            
-                            if (!experimentResponse.ok) {
-                                throw new Error('Failed to fetch experiment details');
-                            }
-
-                            const experimentData = await experimentResponse.json();
-                            const experiment = experimentData.data;
-
-                            // Check if experiment is fully initialized
-                            if (experiment.status !== 0) {
-                                clearInterval(interval);
-                                message.success(t('experiment.messages.initSuccess'));
-                                navigate('/console');
-                            } else {
-                                setExperimentStatus('Initializing');
-                            }
-                        } catch (error) {
-                            if (error.response?.status === 404) {
-                                // 404 error is expected during initialization, continue waiting
-                                setExperimentStatus('Initializing');
-                                return;
-                            }
-                            throw error;
-                        }
-                    } else if (status === 'Failed' || status === 'Error') {
-                        clearInterval(interval);
-                        message.error(t('experiment.messages.startFailed', { error: status }));
-                        setExperimentRunning(false);
-                    }
-                } catch (error) {
-                    // Only handle non-404 errors as failures
-                    if (error.response?.status !== 404) {
-                        console.error('Error checking experiment status:', error);
-                        message.error(t('experiment.messages.statusCheckFailed'));
-                        clearInterval(interval);
-                        setExperimentRunning(false);
-                    }
-                }
-            }, 2000);
-
-            setStatusCheckInterval(interval);
+            watchStartup(data.data.id);
+            message.success(t('experiment.messages.startSuccess'));
         } catch (error) {
             message.error(t('experiment.messages.startFailed', { error: error.message }), 3);
             console.error(error);
-            setExperimentRunning(false);
         } finally {
             setLoading(false);
         }
@@ -359,28 +276,7 @@ const CreateExperiment: React.FC = () => {
                     <div style={{ textAlign: 'center', marginTop: 16 }}>
                         <Spin size="large" />
                         <div style={{ marginTop: 16 }}>
-                            <Text>
-                                {t('experiment.statusLabel')}: {' '}
-                                <Text strong type={
-                                    experimentStatus === 'Running' ? 'warning' :
-                                    experimentStatus?.includes('Initializing') ? 'warning' :
-                                    experimentStatus === 'Failed' || experimentStatus === 'Error' ? 'danger' :
-                                    'warning'
-                                }>
-                                    {experimentStatus === 'Running' ? t('experiment.statusStarting') :
-                                     experimentStatus === 'Failed' ? t('experiment.statusFailed') :
-                                     experimentStatus === 'Error' ? t('experiment.statusError') :
-                                     experimentStatus || t('experiment.statusPreparing')}
-                                </Text>
-                            </Text>
-                        </div>
-                        <div style={{ marginTop: 8 }}>
-                            <Text type="secondary">
-                                {experimentStatus === 'Running' ? t('experiment.statusStartingDesc') :
-                                 experimentStatus?.includes('Initializing') ? t('experiment.statusInitializingDesc') :
-                                 experimentStatus === 'Failed' || experimentStatus === 'Error' ? t('experiment.statusFailedDesc') :
-                                 t('experiment.statusPreparingDesc')}
-                            </Text>
+                            <Text>{t(initializing ? 'experiment.statusInitializingDesc' : 'experiment.statusPreparingDesc')}</Text>
                         </div>
                     </div>
                 )}

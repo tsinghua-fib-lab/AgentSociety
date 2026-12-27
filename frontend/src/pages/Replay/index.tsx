@@ -1,4 +1,4 @@
-import React, { useContext, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import { ArrowLeftOutlined } from '@ant-design/icons';
@@ -8,20 +8,18 @@ import InfoPanel from "./LeftPanel";
 import { RightPanel } from "./ChatBox";
 import Deck from "./Deck";
 import { useParams } from "react-router";
-import { store, StoreContext } from "./store";
+import { ReplayStore, StoreContext, useReplayStore } from "./store";
 import { observer } from 'mobx-react-lite'
 import TimelinePlayer from "./TimelinePlayer";
 
 const Replay: React.FC = observer(() => {
     const { t } = useTranslation();
-    const params = useParams();
-    const expID = params.id;
-
-    const store = useContext(StoreContext)
+    const store = useReplayStore();
 
     useEffect(() => {
-        store.init(expID)
-    }, [expID, store]);
+        void store.init();
+        return () => store.dispose();
+    }, [store]);
 
     return (
         <>
@@ -46,7 +44,8 @@ const Replay: React.FC = observer(() => {
     );
 });
 
-const Page = () => {
+const ReplaySession = ({ id }: { id: string }) => {
+    const [store] = useState(() => new ReplayStore(id));
     return (
         <StoreContext.Provider value={store}>
             <Replay />
@@ -54,4 +53,7 @@ const Page = () => {
     );
 }
 
-export default Page;
+export default function Page() {
+    const { id } = useParams();
+    return id ? <ReplaySession key={id} id={id} /> : null;
+}

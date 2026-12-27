@@ -1,9 +1,8 @@
 import { Typography, List, Flex, Tooltip, Divider, Button } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { AgentStatus } from './components/type';
-import { useContext } from 'react';
 import { parseT } from '../../components/util';
-import { StoreContext } from './store';
+import { useReplayStore } from './store';
 import { observer } from 'mobx-react-lite';
 import { useTranslation } from 'react-i18next';
 
@@ -13,7 +12,7 @@ const { Title } = Typography;
 // });
 
 const InfoPanel = observer(() => {
-    const store = useContext(StoreContext);
+    const store = useReplayStore();
     const { t } = useTranslation();
 
     const agent = store.clickedAgent;
@@ -33,14 +32,6 @@ const InfoPanel = observer(() => {
             <Flex vertical justify='flex-start' className='left-info-history-inner'>
                 <strong>{t('replay.day', { day: item.day })} {parseT(item.t)}</strong>
                 <span>{item.action}</span>
-                {/* <Flex wrap justify="left">
-                    {Object.entries(item.status).map(([k, v]) => (
-                        <Flex className='left-info-block' justify='space-between' key={k}>
-                            <span style={{ fontWeight: 400, color: "#909399" }}>{k}:&nbsp;&nbsp;</span>
-                            <span style={{ fontWeight: 600, color: "#007AFF" }}>{v}</span>
-                        </Flex>
-                    ))}
-                </Flex> */}
             </Flex>
         </Flex>
     );

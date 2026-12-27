@@ -23,20 +23,15 @@ export default {
     selectWorkflow: "Select Workflow",
     selectWorkflowPlaceholder: "Select workflow",
     workflowRequired: "Please select workflow",
-    statusLabel: "Status",
-    statusStarting: "Starting",
-    statusFailed: "Failed to Start",
-    statusError: "Error Occurred",
-    statusPreparing: "Preparing",
-    statusStartingDesc: "Experiment is starting, please wait...",
     statusInitializingDesc: "Experiment is initializing, please wait...",
     statusFailedDesc: "Failed to start experiment, please check configuration and try again",
     statusPreparingDesc: "Experiment is preparing, please wait...",
     messages: {
         startFailed: "Failed to start experiment: {{error}}",
-        startSuccess: "Experiment started successfully",
+        startSuccess: "Experiment submitted",
         initSuccess: "Experiment initialized successfully",
         statusCheckFailed: "Failed to check experiment status",
-        loadFailed: "Failed to load experiment"
+        startupTimeout: "Still waiting for startup. Check the console before starting another run.",
+        stopped: "Experiment stopped during startup."
     }
 }; 

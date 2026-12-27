@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useState } from 'react';
 import DeckGL from '@deck.gl/react';
 import { FlyToInterpolator, MapView, MapViewState } from '@deck.gl/core';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
@@ -6,53 +6,21 @@ import { TextLayer, IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { Map as MapGL } from 'react-map-gl/mapbox';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { observer } from 'mobx-react-lite';
-import { StoreContext } from './store';
+import { useReplayStore } from './store';
 
 // Set your mapbox access token here
 const MAPBOX_ACCESS_TOKEN = 'pk.eyJ1IjoiZmh5ZHJhbGlzayIsImEiOiJja3VzMWc5NXkwb3RnMm5sbnVvd3IydGY0In0.FrwFkYIMpLbU83K9rHSe8w';
 const MAP_STYLE = 'mapbox://styles/mapbox/standard';
 
-const LAND_USE_NAME = new Map<string, string>([
-    ['LAND_USE_TYPE_UNSPECIFIED', '未指定'],
-    ['LAND_USE_TYPE_COMMERCIAL', '商服用地'],
-    ['LAND_USE_TYPE_INDUSTRIAL', '工矿仓储用地'],
-    ['LAND_USE_TYPE_RESIDENTIAL', '住宅用地'],
-    ['LAND_USE_TYPE_PUBLIC', '公共管理与公共服务用地'],
-    ['LAND_USE_TYPE_TRANSPORTATION', '交通运输用地'],
-    ['LAND_USE_TYPE_OTHER', '其他土地'],
-]);
-
-
 const Deck = observer((props: {
     style: React.CSSProperties,
 }) => {
-    const store = useContext(StoreContext);
+    const store = useReplayStore();
 
     const [curZoom, setCurZoom] = useState(10.5);
     const [hovering, setHovering] = useState(false);
 
     let layers = [];
-
-    // const aoiLayers = props.showAoi ? [new GeoJsonLayer({
-    //     id: 'aoi',
-    //     data: HTTPBackendUrl + `/experiments/${store.expID}/geojson/aoi`,
-    //     loadOptions: {
-    //         fetch: {
-    //             mode: 'cors',
-    //             credentials: 'include',
-    //         },
-    //     },
-    //     pickable: true,
-    //     stroked: false, // 控制所有元素是否描边
-    //     filled: true, // 控制Polygon是否填充
-    //     // extruded: true, // 控制Polygon是否向Z轴拉伸，形成立体效果，高度来自getElevation
-    //     // getElevation: 10,
-    //     getFillColor: f => {
-    //         const hex = AOI_COLOR_MAP.get(f.properties!.land_use) ?? '#5C8D71';
-    //         const rgba = tinycolor(hex).setAlpha(0.4).toRgb();
-    //         return [rgba.r, rgba.g, rgba.b, rgba.a * 255];
-    //     },
-    // })] : [];
 
     const agentList = Array.from(store.agents.values());
 
@@ -104,9 +72,6 @@ const Deck = observer((props: {
             getSize: 30,
             getPosition: d => d.coordinate,
         });
-        // if (iconLayers.length > 0) {
-        //     console.log("number of agents: ", iconLayers.length);
-        // }
         layers.push(iconLayer);
 
         const textLayer = new TextLayer({
@@ -187,7 +152,7 @@ const Deck = observer((props: {
 
     const mapCenter = store.mapCenter;
 
-    return <div style={props.style} onContextMenu={evt => evt.preventDefault()}>
+    return <div style={props.style}>
         <DeckGL
             initialViewState={{
                 longitude: mapCenter.lng,
@@ -209,44 +174,9 @@ const Deck = observer((props: {
                 setHovering(Boolean(object))
             }}
             getCursor={() => hovering ? 'pointer' : 'grab'}
-            getTooltip={({ object, layer }) => {
-                if (!object || !layer) {
-                    return null;
-                }
-                if (layer.id === 'aoi') {
-                    const name = object.properties?.name;
-                    const id = object.id;
-                    const landUse = LAND_USE_NAME.get(object.properties?.land_use);
-                    if (name === undefined || id === undefined || landUse === undefined) {
-                        return null;
-                    }
-                    return {
-                        html: `<b>${object.properties!.name}</b><br/>ID = ${id}<br/>${landUse}`,
-                        style: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            color: 'white',
-                        }
-                    }
-                }
-                return null;
-            }}
-            onClick={async (info, event) => {
-                console.log(info, event);
-                if (event.leftButton) {
-                    const { layer, object } = info;
-                    if (!layer) {
-                        return;
-                    }
-                    if (layer.id === 'icon' || layer.id === 'point' || layer.id === 'text') {
-                        const id = object.id;
-                        await store.setClickedAgentID(id);
-                    }
-                } else {
-                    // 右键弹出菜单
-                    const { coordinate } = info;
-                    if (coordinate) {
-                        // TODO: show context menu
-                    }
+            onClick={({ layer, object }, event) => {
+                if (event.leftButton && object && ['icon', 'point', 'text'].includes(layer?.id)) {
+                    void store.setClickedAgentID(object.id);
                 }
             }}
         >

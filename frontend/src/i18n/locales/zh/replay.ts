@@ -9,6 +9,7 @@ export default {
             metrics: "指标"
         },
         survey: {
+            deleted: "问卷 {{id}}（已删除）",
             send: "发送问卷",
             preview: "预览",
             surveyName: "问卷名称",

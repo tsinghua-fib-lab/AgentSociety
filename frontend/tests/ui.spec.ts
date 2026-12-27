@@ -119,6 +119,43 @@ test('a late list response cannot overwrite data loaded after a language change'
     expect(calls).toBe(2);
 });
 
+test('replay requests only frame data when moving between recorded steps', async ({ page }) => {
+    await mockApi(page);
+    const paths: string[] = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith('/api/')) paths.push(url.pathname + url.search);
+    });
+    const firstFrame = page.waitForResponse('**/agents/-/status?*');
+    await page.goto('/exp/replay-test');
+    await firstFrame;
+    const next = page.getByRole('button', { name: 'Next step' });
+    const previous = page.getByRole('button', { name: 'Previous step' });
+    await expect(next).toBeEnabled();
+    await expect(page.locator('.metric-summary dd').first()).toBeVisible();
+    for (const button of [next, previous, next, previous]) {
+        const response = page.waitForResponse('**/agents/-/status?*');
+        await button.click();
+        await response;
+    }
+    const steps = paths.filter(path => path.includes('/agents/-/status'))
+        .map(path => new URLSearchParams(path.split('?')[1]).get('t'));
+    expect(paths.filter(path => path.endsWith('/metrics'))).toHaveLength(1);
+    expect(paths.some(path => path.includes('/prompt'))).toBe(false);
+    expect(steps).toEqual(['0', '1', '0', '1', '0']);
+});
+
+async function selectCenterAgent(page: Page, name: string) {
+    const canvas = page.locator('#deckgl-overlay');
+    await expect(canvas).toBeVisible();
+    await expect(async () => {
+        const bounds = await canvas.boundingBox();
+        expect(bounds).not.toBeNull();
+        await page.mouse.click(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+        await expect(page.getByText(name, { exact: true })).toBeVisible();
+    }).toPass({ timeout: 10_000 });
+}
+
 test('selecting a map agent opens the lazily loaded survey preview', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -132,17 +169,20 @@ test('selecting a map agent opens the lazily loaded survey preview', async ({ pa
         await route.fulfill({ json: { data } });
     });
     await page.goto('/exp/replay-test');
-    const canvas = page.locator('#deckgl-overlay');
-    await expect(canvas).toBeVisible();
-    await expect(async () => {
-        const bounds = await canvas.boundingBox();
-        expect(bounds).not.toBeNull();
-        await page.mouse.click(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
-        await expect(page.getByText('Preview agent', { exact: true })).toBeVisible();
-    }).toPass({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Next step' }).click();
+    await selectCenterAgent(page, 'Preview agent');
     await page.getByRole('tab', { name: /Survey/i }).click();
+    const surveyCss = () => page.evaluate(() => getComputedStyle(document.documentElement)
+        .getPropertyValue('--sjs-transition-duration').trim());
+    expect(await surveyCss()).toBe('');
     await page.getByRole('button', { name: /Preview/i }).click();
     await expect(page.getByRole('dialog').getByText('Original question', { exact: true })).toBeVisible();
+    expect(await surveyCss()).not.toBe('');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Previous step' }).click();
+    await expect(page.getByRole('button', { name: 'Preview' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Next step' }).click();
+    await expect(page.getByRole('button', { name: 'Preview' })).toBeVisible();
     expect(errors).toEqual([]);
 });
 
@@ -358,6 +398,15 @@ test('experiment creation loads independent options together and submits the sel
         saved = route.request().postDataJSON();
         await route.fulfill({ json: { data: { id: 'mock-experiment' } } });
     });
+    let checks = 0;
+    await page.route('**/api/run-experiments/mock-experiment/status', async route => {
+        checks++;
+        await route.fulfill({ json: { data: 'Running' } });
+    });
+    await page.route('**/api/experiments/mock-experiment', async route => {
+        if (checks === 1) return route.fulfill({ status: 404, json: {} });
+        await route.fulfill({ json: { data: { status: checks === 2 ? 3 : 1 } } });
+    });
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/create-experiment');
     const start = page.getByRole('button', { name: 'Start Experiment' });
@@ -375,6 +424,13 @@ test('experiment creation loads independent options together and submits the sel
         map: { id: 'map', tenant_id: 'test' }, agents: { id: 'agent', tenant_id: 'test' },
         workflow: { id: 'workflow', tenant_id: 'test' },
     });
+    await expect(page.getByText(/Experiment is initializing/)).toBeVisible();
+    await expect(start).toBeDisabled();
+    await expect(page.getByText(/Failed to start experiment, please check/)).toBeVisible();
+    await expect(start).toBeEnabled();
+    await start.click();
+    await expect(page).toHaveURL(/\/console$/);
+    expect(checks).toBe(3);
 });
 
 test('missing experiment inputs link to the configuration pages and prevent an invalid run', async ({ page }) => {
@@ -474,5 +530,124 @@ for (const [path, action, heading] of [
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         expect(writes).toEqual([]);
+    });
+}
+
+test('seeking again cancels an unfinished replay frame', async ({ page }) => {
+    await mockApi(page);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const slow = '**/agents/-/status?day=0&t=1';
+    await page.route(slow, async route => {
+        await pending;
+        await route.fulfill({ json: { data: [] } });
+    });
+    await page.goto('/exp/replay-test');
+    const started = page.waitForRequest(slow);
+    const cancelled = page.waitForEvent('requestfailed', request => request.url().endsWith('status?day=0&t=1'));
+    await page.getByRole('button', { name: 'Next step' }).click();
+    await started;
+    const current = page.waitForResponse('**/agents/-/status?day=0&t=0');
+    await page.getByRole('button', { name: 'Previous step' }).click();
+    await current;
+    release();
+    await cancelled;
+    await expect(page.getByRole('slider', { name: 'Replay position' })).toHaveAttribute('aria-valuenow', '0');
+    await expect(page.getByText('Could not load the data.')).toHaveCount(0);
+});
+
+test('live replay follows the latest frame without reloading static profiles', async ({ page }) => {
+    await mockApi(page);
+    const base = '**/api/experiments/replay-test';
+    let profiles = 0;
+    let timelines = 0;
+    await page.route(base, route => route.fulfill({ json: { data: { name: 'Live replay', status: 1 } } }));
+    await page.route(base + '/agents/-/profile', route => {
+        profiles++;
+        return route.fulfill({ json: { data: [] } });
+    });
+    await page.route(base + '/timeline', route => {
+        timelines++;
+        const data = Array.from({ length: timelines + 1 }, (_, t) => ({ day: 0, t }));
+        return route.fulfill({ json: { data } });
+    });
+    const initial = page.waitForResponse('**/agents/-/status?day=0&t=0');
+    await page.goto('/exp/replay-test');
+    await initial;
+    await page.getByRole('combobox', { name: 'Playback mode' }).click();
+    await page.locator('.ant-select-item-option').getByText('Live', { exact: true }).click();
+    const latest = page.waitForResponse('**/agents/-/status?day=0&t=2');
+    await page.getByRole('button', { name: 'Next step' }).click();
+    await latest;
+    await expect(page.getByRole('slider', { name: 'Replay position' })).toHaveAttribute('aria-valuenow', '2');
+    expect(profiles).toBe(1);
+});
+
+test('slow seeks block sending and each successful send refreshes its own history', async ({ page }) => {
+    await mockApi(page);
+    const base = '**/api/experiments/replay-test';
+    await page.route(base, route => route.fulfill({ json: { data: { status: 1 } } }));
+    const sent: Record<string, unknown> = {};
+    const reads: Record<string, number> = {};
+    let release!: () => void;
+    const slow = new Promise<void>(resolve => { release = resolve; });
+    await page.route(base + '/agents/**', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const kind = url.pathname.split('/').pop()!;
+        if (request.method() === 'POST') {
+            sent[kind] = request.postDataJSON();
+            return route.fulfill({ json: {} });
+        }
+        reads[kind] = (reads[kind] || 0) + 1;
+        if (url.searchParams.get('t') === '1') await slow;
+        const row = { id: 1, day: 0, t: 1 };
+        let data: unknown = [];
+        if (kind === 'profile') data = [{ id: 1, name: 'Test agent', profile: {} }];
+        if (kind === 'status') data = [{ ...row, lng: 116.39124329043085, lat: 39.906120097057055, status: {} }];
+        if (kind === 'dialog' && sent.dialog) data = [{ ...row, type: 2, speaker: '', content: 'Confirmed reply' }];
+        if (kind === 'survey' && sent.survey) data = [{ ...row, survey_id: 'survey-1', result: {} }];
+        await route.fulfill({ json: { data } });
+    });
+    await page.goto('/exp/replay-test');
+    await selectCenterAgent(page, 'Test agent');
+    const survey = page.getByRole('tab', { name: /Survey/i });
+    await survey.click();
+    await page.getByRole('combobox', { name: 'Survey Name' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: 'Regression survey' }).click();
+    const submit = page.getByRole('button', { name: 'Send survey' });
+    await expect(submit).toBeEnabled();
+    await page.getByRole('button', { name: 'Next step' }).click();
+    await expect(submit).toBeDisabled();
+    await page.getByRole('tab', { name: /User/i }).click();
+    const input = page.locator('textarea:visible');
+    await expect(input).toBeDisabled();
+    release();
+    await input.fill('Hello');
+    await input.press('Enter');
+    await expect(page.getByText('Confirmed reply')).toBeVisible();
+    expect(reads.survey).toBe(1);
+    await survey.click();
+    await submit.click();
+    await expect(page.getByRole('button', { name: /Preview/i })).toBeVisible();
+    expect(reads.dialog).toBe(2);
+    expect(sent).toEqual({ dialog: { content: 'Hello', day: 0, t: 1 }, survey: { survey_id: 'survey-1', day: 0, t: 1 } });
+});
+
+for (const status of [2, 3, 4]) {
+    test(`live playback stops on status ${status}`, async ({ page }) => {
+        await mockApi(page);
+        let running = true;
+        await page.route('**/api/experiments/replay-test', route =>
+            route.fulfill({ json: { data: { status: running ? 1 : status } } }));
+        await page.goto('/exp/replay-test');
+        await page.getByRole('combobox', { name: 'Playback mode' }).click();
+        await page.locator('.ant-select-item-option').getByText('Live', { exact: true }).click();
+        running = false;
+        const terminal = page.waitForResponse('**/api/experiments/replay-test');
+        await page.getByRole('button', { name: 'Play', exact: true }).click();
+        await terminal;
+        await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+        await expect(page.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: 'Playback mode' }) })).toContainText('Replay');
     });
 }

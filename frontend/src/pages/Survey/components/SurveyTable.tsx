@@ -4,7 +4,6 @@ import LoadError from '../../../components/LoadError';
 import React, { useState } from 'react';
 import { Table, Button, Modal, Form, Input, Space, Flex, Popconfirm, Card, Tabs, App } from 'antd';
 import dayjs from 'dayjs';
-import 'survey-core/survey-core.min.css';
 import { useForm } from 'antd/lib/form/Form';
 import { Editor } from '../../../components/Editor';
 import { Survey } from '../../../components/type';

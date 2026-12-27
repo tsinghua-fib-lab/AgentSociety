@@ -9,6 +9,7 @@ export default {
             metrics: "Metrics"
         },
         survey: {
+            deleted: "Survey {{id}} (deleted)",
             send: "Send survey",
             preview: "Preview",
             surveyName: "Survey Name",
