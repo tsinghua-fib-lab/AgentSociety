@@ -8,8 +8,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = (
-    REPO_ROOT
-    / "extension/skills/agentsociety-research-pipeline/scripts/progress.py"
+    REPO_ROOT / "extension/skills/agentsociety-research-pipeline/scripts/progress.py"
 )
 STAGES = [
     "literature_search",
@@ -259,3 +258,122 @@ def test_workspace_initializers_emit_revision_capable_progress_schema() -> None:
     assert "version: '1.3'" in workspace_manager_text
     assert '"version": "1.3"' in workspace_cli_text
     assert "needs_revision" in SCRIPT_PATH.read_text(encoding="utf-8")
+
+
+def test_handoff_survives_a_new_process_and_reads_the_live_cursor(tmp_path: Path):
+    run_progress(tmp_path, "init", "--topic", "travel")
+    run_progress(tmp_path, "update-stage", "run_experiment", "in_progress")
+    run = tmp_path / "hypothesis_1" / "experiment_2" / "run"
+    run.mkdir(parents=True)
+    before = read_progress(tmp_path)
+    run_progress(
+        tmp_path,
+        "handoff",
+        "--done",
+        "已核对前四步",
+        "--next",
+        "检查运行状态",
+        "--blocker",
+        "等待确认预算",
+        "--run-dir",
+        str(run.relative_to(tmp_path)),
+    )
+    saved = read_progress(tmp_path)
+    assert saved["transitions"] == before["transitions"]
+    assert saved["stages"] == before["stages"]
+
+    def position():
+        return json.loads(run_progress(tmp_path, "where-am-i", "--json").stdout)
+
+    assert position()["checkpoint"] == {"status": "unknown"}
+    cursor = run / "SOCIETY_STEP.json"
+    for pending, status in [("tick", "incomplete"), (None, "committed")]:
+        cursor.write_text(json.dumps({"step_count": 4, "pending_update": pending}))
+        result = position()
+        assert result["handoff"]["next"] == "检查运行状态"
+        assert result["checkpoint"] == {"step_count": 4, "status": status}
+    cursor.write_text("{")
+    assert position()["checkpoint"] == {"status": "unknown"}
+    assert read_progress(tmp_path) == saved
+    run_progress(tmp_path, "update-stage", "run_experiment", "completed")
+    assert "handoff" not in position()
+
+
+def test_handoff_rejects_external_run_and_keeps_the_last_note(tmp_path: Path):
+    run_progress(tmp_path, "init")
+    args = ["handoff", "--done", "drafted", "--next", "check"]
+    run_progress(tmp_path, *args)
+    saved = read_progress(tmp_path)
+    run_progress(tmp_path, *args, "--run-dir", "..", expected_returncode=1)
+    assert read_progress(tmp_path) == saved
+
+
+def test_unplanned_disconnect_reports_multiple_runs_without_guessing(tmp_path: Path):
+    run_progress(tmp_path, "init")
+    run_progress(tmp_path, "update-stage", "run_experiment", "in_progress")
+    for number in [1, 2]:
+        run = tmp_path / "hypothesis_1" / f"experiment_{number}" / "run"
+        run.mkdir(parents=True)
+        (run / "SOCIETY_STEP.json").write_text(
+            json.dumps({"step_count": number, "pending_update": None})
+        )
+    result = json.loads(run_progress(tmp_path, "where-am-i", "--json").stdout)
+    assert "handoff" not in result and "checkpoint" not in result
+    assert result["run_count"] == 2
+    assert [run["step_count"] for run in result["runs"]] == [1, 2]
+
+
+def test_decisions_survive_handoffs_and_stage_changes(tmp_path: Path):
+    run_progress(tmp_path, "init")
+    run_progress(tmp_path, "update-stage", "analysis", "in_progress")
+    args = ["handoff", "--done", "checked", "--next", "review"]
+    run_progress(tmp_path, *args, "--decision", "seed=42", "--decision", "样本=城市A")
+    run_progress(tmp_path, *args, "--decision", "样本=城市B", "--blocker", "confirm")
+    run_progress(tmp_path, "set-verification", "literature_search", "complete")
+    run_progress(tmp_path, "update-stage", "analysis", "in_progress")
+
+    def position():
+        return json.loads(run_progress(tmp_path, "where-am-i", "--json").stdout)
+
+    assert position()["handoff"]["blocker"] == "confirm"
+    run_progress(tmp_path, "update-stage", "analysis", "completed")
+    current = position()
+    assert "handoff" not in current
+    assert current["decisions"] == {"seed": "42", "样本": "城市B"}
+    run_progress(tmp_path, *args, "--forget", "样本")
+    run_progress(tmp_path, "reroute", "analysis", "--reason", "check sensitivity")
+    assert position()["decisions"] == {"seed": "42"}
+    assert "handoff" not in position()
+    assert "seed: 42" in run_progress(tmp_path, "where-am-i").stdout
+
+
+def test_invalid_decisions_leave_last_handoff_intact(tmp_path: Path):
+    run_progress(tmp_path, "init")
+    args = ["handoff", "--done", "drafted", "--next", "check"]
+    entries = [arg for i in range(12) for arg in ("--decision", f"k{i}=v")]
+    run_progress(tmp_path, *args, *entries)
+    saved = read_progress(tmp_path)
+    for invalid in [
+        ("--decision", "extra=value"),
+        ("--forget", "unknown"),
+        ("--forget", "k0", "--decision", "k1=  "),
+        ("--decision", "k1=" + "x" * 241),
+    ]:
+        run_progress(tmp_path, *args, *invalid, expected_returncode=1)
+        assert read_progress(tmp_path) == saved
+
+
+def test_both_verification_commands_clear_only_outdated_notes(tmp_path: Path):
+    run_progress(tmp_path, "init")
+    update = ["update-stage", "analysis", "in_progress"]
+    run_progress(tmp_path, *update)
+    for command in [
+        [*update, "--verification-status", "partial"],
+        ["set-verification", "analysis", "complete"],
+    ]:
+        run_progress(tmp_path, "handoff", "--done", "draft", "--next", "check")
+        run_progress(tmp_path, *command)
+        assert "handoff" not in read_progress(tmp_path)["workspace"]
+        run_progress(tmp_path, "handoff", "--done", "new", "--next", "review")
+        run_progress(tmp_path, *command)
+        assert read_progress(tmp_path)["workspace"]["handoff"]["done"] == "new"

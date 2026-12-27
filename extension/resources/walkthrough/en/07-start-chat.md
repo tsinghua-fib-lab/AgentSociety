@@ -8,6 +8,14 @@ For the commuter example, check that only the weather changes, that fares and di
 
 ![Start a chat](../images/gif/start-chat.gif)
 
+### Pick up where you left off
+
+Run `codex resume` in the project terminal in the same environment to select a previous chat. A new chat starts without that history. Before switching assistants, try this prompt.
+
+> Use research-pipeline handoff to record verified work, the next action, open questions and the relevant run directory. Save confirmed project decisions such as a fixed random seed separately. Leave out credentials and chat transcripts.
+
+In the new chat, ask the assistant to read the handoff with `where-am-i` and check which experiments are still running. Check the saved step and process status before restarting a run.
+
 ### Share with a colleague
 
 When a project is ready to hand off, use **Export Workspace** in the sidebar. The picker shows the research question, hypotheses and experiments, literature, data, reports, project settings, and skills; existing key content is selected by default. Secrets, `.env`, virtual environments, Git history, and local IDE state (`.cursor` / `.vscode`) are not exported. With **Import Workspace**, the recipient chooses a parent folder and a new project name; the extension creates the directory without overwriting an existing project. They then enter their own model keys.

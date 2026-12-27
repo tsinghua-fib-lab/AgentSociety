@@ -76,6 +76,18 @@ AgentSociety 2 将研究助手、仿真参与者与研究者连接在同一个�
 
 管线状态保存在 ``.agentsociety/progress.json``。研究技能脚本通过 ``.agentsociety/bin/ags.py`` 启动；该入口不会替代技能同步或 Python 依赖安装。缺少脚本时，回到技能管理页同步对应技能，再按 :doc:`user_guide` 检查 Python 配置。
 
+换会话前，可以保存一条交接记录。写明已核对的结果、下一步和待确认事项。只有实验目录已存在时才传入工作区相对路径。记录会随项目分享，请勿写入密钥或私人对话。
+
+.. code-block:: bash
+
+   python .agentsociety/bin/ags.py research-pipeline handoff \
+       --done "Checked steps 1-4" --next "Check process status" \
+       --run-dir hypothesis_1/experiment_2/run --blocker "Confirm budget"
+
+新会话运行上面的 ``where-am-i`` 命令即可查看交接。新记录会替换旧记录。切换阶段、返工、当前阶段状态或验证结果变化时，旧记录失效。若意外中断且没有指定目录，运行阶段会列出最多十个标准实验目录。先核对实验编号并检查进程状态。``committed`` 仅表示这一步已写入，``incomplete`` 表示写入尚未完成，``unknown`` 表示无法确认。正在运行的实验无需重启，恢复前请按 :doc:`cli` 检查断点。
+
+已确认且跨阶段有效的决定可随交接保存，例如 ``--decision seed=42``。新会话可在 ``where-am-i`` 中查看。重复传入同名键可修正决定，``--forget seed`` 可删除。最多保留 12 项，键名上限 48 字符，每项内容上限 240 字符。以用户最新确认为准。
+
 衔接分析与写作
 --------------
 
