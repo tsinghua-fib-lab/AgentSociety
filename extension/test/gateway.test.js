@@ -641,6 +641,10 @@ test('stream events preserve split UTF-8 and accept CRLF, multiline data and a t
   assert.deepEqual(messages, [[{ text: '实验🌏' }, 'part'], [{ last: true }, '']]);
 });
 
+// Each fixture can rebind the previous gateway's port before fetch observes
+// the old socket closing. Never pool connections across these test servers.
+const gatewayJsonHeaders = { 'content-type': 'application/json', connection: 'close' };
+
 test('gateway accounts for input and final cumulative output after a long stream without changing its bytes', async t => {
   const start = 'event: message_start\ndata: {"message":{"id":"m1","model":"a","usage":{"input_tokens":9,"cache_read_input_tokens":3}}}\n\n';
   const delta = n => 'event: message_delta\ndata: {"usage":{"output_tokens":' + n + '}}\n\n';
@@ -660,7 +664,7 @@ test('gateway accounts for input and final cumulative output after a long stream
   });
   const response = await fetch(status.baseUrl + '/v1/messages', {
     method: 'POST', body: JSON.stringify({ model: 'a', stream: true, messages: [] }),
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
+    headers: { ...gatewayJsonHeaders, authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
   });
   assert.equal((await response.text()) === body, true);
   assert.equal(records.length, 1);
@@ -712,7 +716,7 @@ test('protocol bridges account for the original charge, cache and request ID exa
       const input = route === 'responses' ? { input: 'Hi' } : { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 40 };
       const response = await fetch(status.baseUrl + '/v1/' + route, {
         method: 'POST', body: JSON.stringify({ model: 'example', stream, ...input }),
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
+        headers: { ...gatewayJsonHeaders, authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
       });
       const body = await response.text();
       assert.equal(response.status, 200, body);
@@ -753,7 +757,7 @@ test('Claude role IDs and configured targets reach the same upstream and usage r
     };
     const status = await gateway.start(config);
     try {
-      const headers = { 'content-type': 'application/json', 'x-api-key': getOrCreateGatewayAuthToken() };
+      const headers = { ...gatewayJsonHeaders, 'x-api-key': getOrCreateGatewayAuthToken() };
       const catalog = await (await fetch(status.baseUrl + '/v1/models', { headers })).json();
       const haiku = catalog.data.find(row => row.display_name === config.haikuModel);
       for (const [model, expected] of [
