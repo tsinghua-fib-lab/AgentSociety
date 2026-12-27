@@ -152,7 +152,7 @@ cd extension && npm run package:check
 | CodeQL            | `codeql.yml` (scoped paths)   |
 | Publish on tag    | `agentsociety2-publish.yml`   |
 
-GitHub Actions and GitLab CI call the same root Makefile targets. Their correspondence, offline test settings, and pinned CodeQL runner are documented in [scripts/ci/README.md](./scripts/ci/README.md). CI configuration checks detect drift between the two platforms.
+GitHub Actions and GitLab CI call the same root Makefile targets. SDK pull requests test Python 3.12. On main and develop, SDK changes run the full offline suite on Python 3.11–3.13. Run `make ci-python-test` locally for the full suite on your interpreter. Their correspondence, offline test settings, and pinned CodeQL runner are documented in [scripts/ci/README.md](./scripts/ci/README.md). CI configuration checks detect drift between the two platforms.
 
 Local checks before pushing (install Python dev/docs dependencies and both Node projects first):
 
@@ -164,7 +164,7 @@ make check
 make ci-docs-build ci-docs-browser
 ```
 
-`make check` runs CI configuration checks, Python lint/types/offline tests, extension checks, and frontend lint/build/browser tests. Browser regressions run locally during development; GitHub and GitLab CI retain frontend lint/build, SDK and extension checks, strict bilingual documentation builds, and release validation. CI does not install or run browsers. Use `make check-frontend` for frontend-only checks and `make ci-docs-browser` after changing documentation interactions. Network tests are opt-in; the default suite uses no model credentials. `AS2_PYTHON` selects an existing Python environment, while `PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an existing Chromium installation. Run `make ci-package` separately to check the SDK distributions.
+`make check` runs CI configuration checks, Python lint/types/offline tests, generated OpenAPI types, extension checks, and frontend lint/build/browser tests. Browser regressions run locally during development; GitHub and GitLab CI retain frontend lint/build, SDK and extension checks, strict bilingual documentation builds, and release validation. CI does not install or run browsers. Run the [extension Webview suite](extension/docs/DEVELOPMENT.md#测试与检查) separately after changing the workbench UI. Use `make check-frontend` for frontend-only checks and `make ci-docs-browser` after changing documentation interactions. Network tests are opt-in; the default suite uses no model credentials. `AS2_PYTHON` selects an existing Python environment, while `PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an existing Chromium installation. Run `make ci-package` separately to check the SDK distributions.
 
 Extension-only iteration: `make dev` / `make rebuild` (see `make help`). Frontend has aggregate `make lint-frontend` / `make build-frontend` targets but no dev-watch target — run `npm run dev` inside `frontend/`.
 

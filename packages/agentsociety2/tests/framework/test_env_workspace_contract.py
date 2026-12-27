@@ -15,7 +15,6 @@ from agentsociety2.contrib.env.simple_social_space import (
     SimpleSocialSpace,
 )
 from agentsociety2.env.base import EnvBase
-from agentsociety2.env.router_base import RouterBase
 
 # 迁移模块自选的 workspace 布局：<root>/state/ENV_STATE.json。
 _STATE_REL = "state/ENV_STATE.json"
@@ -137,31 +136,8 @@ async def test_restore_returns_false_on_fresh_workspace(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-class _StubRouter(RouterBase):
-    """用于测试持久化接线的最小 RouterBase。"""
-
-    async def ask(
-        self,
-        ctx: dict,
-        instruction: str,
-        readonly: bool = False,
-        template_mode: bool = False,
-        trace_id: str | None = None,
-        parent_span_id: str | None = None,
-    ):
-        return ctx, ""
-
-
-def _stub_router(env_modules):
-    # 注入轻量 dispatcher stub，避免构造真实 LLM client。
-    return _StubRouter(
-        env_modules=env_modules,
-        llm_clients_spec={"coder": object(), "default": object()},
-    )
-
-
 @pytest.mark.asyncio
-async def test_router_restores_env_state_after_init(tmp_path: Path) -> None:
+async def test_router_restores_env_state_after_init(make_env_router, tmp_path: Path) -> None:
     """破坏性 ``init()`` 不得覆盖 checkpoint。
 
     PrisonersDilemmaEnv.init() 会清空 round_history/pending_actions/step_counter，
@@ -172,7 +148,7 @@ async def test_router_restores_env_state_after_init(tmp_path: Path) -> None:
 
     # 阶段 1：经 router 写一份 checkpoint。
     m1 = PrisonersDilemmaEnv()
-    router1 = _stub_router([m1])
+    router1 = make_env_router([m1])
     router1.run_dir = tmp_path
     router1.bind_env_workspaces(root, [module_type])
     await router1.init(datetime(2025, 1, 1))
@@ -185,7 +161,7 @@ async def test_router_restores_env_state_after_init(tmp_path: Path) -> None:
     # 阶段 2：全新 router+模块恢复。RouterBase 重新 init（会重置）再 restore，
     # 恢复的值必须保留。
     m2 = PrisonersDilemmaEnv()
-    router2 = _stub_router([m2])
+    router2 = make_env_router([m2])
     router2.run_dir = tmp_path
     router2.bind_env_workspaces(root, [module_type])
     restored = await router2.init(datetime(2025, 1, 1))
@@ -196,11 +172,11 @@ async def test_router_restores_env_state_after_init(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_router_to_workspaces_persists_all_modules(tmp_path: Path) -> None:
+async def test_router_to_workspaces_persists_all_modules(make_env_router, tmp_path: Path) -> None:
     root = tmp_path / "env"
     m1 = PrisonersDilemmaEnv()
     m2 = SimpleSocialSpace(agent_id_name_pairs=[(1, "A")])
-    router = _stub_router([m1, m2])
+    router = make_env_router([m1, m2])
     router.run_dir = tmp_path
     router.bind_env_workspaces(root, ["prisoners_dilemma", "simple_social_space"])
     await router.init(datetime(2025, 1, 1))
@@ -232,7 +208,7 @@ class _FailingDumpEnv(PrisonersDilemmaEnv):
 
 
 @pytest.mark.asyncio
-async def test_partial_restore_aborts_by_default(tmp_path: Path) -> None:
+async def test_partial_restore_aborts_by_default(make_env_router, tmp_path: Path) -> None:
     """严格模式（默认）：任一模块 restore 失败 → 中止整个 resume 并抛错。
 
     静默降级（失败模块 fresh 启动）曾让坏 key 覆盖整个模块状态，而
@@ -249,7 +225,7 @@ async def test_partial_restore_aborts_by_default(tmp_path: Path) -> None:
     bad._bind_workspace(root / "bad")
     await bad.to_workspace()
 
-    router = _stub_router([_FailingRestoreEnv(), PrisonersDilemmaEnv()])
+    router = make_env_router([_FailingRestoreEnv(), PrisonersDilemmaEnv()])
     router.run_dir = tmp_path
     router.bind_env_workspaces(root, ["bad", "good"])
     with pytest.raises(RuntimeError, match="AGENTSOCIETY_ENV_RESTORE_ALLOW_FRESH"):
@@ -260,7 +236,7 @@ async def test_partial_restore_aborts_by_default(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_partial_restore_degrades_only_with_allow_fresh(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    make_env_router, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """显式 opt-in（ENV_RESTORE_ALLOW_FRESH=1）才降级：bad fresh、good 照常恢复。"""
     monkeypatch.setattr(Config, "ENV_RESTORE_ALLOW_FRESH", True)
@@ -274,7 +250,7 @@ async def test_partial_restore_degrades_only_with_allow_fresh(
     bad._bind_workspace(root / "bad")
     await bad.to_workspace()
 
-    router = _stub_router([_FailingRestoreEnv(), PrisonersDilemmaEnv()])
+    router = make_env_router([_FailingRestoreEnv(), PrisonersDilemmaEnv()])
     router.run_dir = tmp_path
     router.bind_env_workspaces(root, ["bad", "good"])
     # 降级模式下即使 bad 抛错，good 仍恢复；整体返回 True（发生过恢复）。
@@ -285,11 +261,11 @@ async def test_partial_restore_degrades_only_with_allow_fresh(
 
 @pytest.mark.asyncio
 async def test_to_workspaces_one_module_failure_does_not_abort_others(
-    tmp_path: Path,
+    make_env_router, tmp_path: Path,
 ) -> None:
     """一个模块 to_workspace 抛错不应让本步其它模块的落盘全部丢失。"""
     root = tmp_path / "env"
-    router = _stub_router([_FailingDumpEnv(), PrisonersDilemmaEnv()])
+    router = make_env_router([_FailingDumpEnv(), PrisonersDilemmaEnv()])
     router.run_dir = tmp_path
     router.bind_env_workspaces(root, ["bad", "good"])
     await router.init(datetime(2025, 1, 1))
@@ -379,25 +355,6 @@ GAME_MODULES = [
 ]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("module_key,class_name,kwargs,mutate,check", GAME_MODULES)
-async def test_game_modules_roundtrip(
-    tmp_path, module_key, class_name, kwargs, mutate, check
-):
-    """游戏型模块 round-trip：公共 goods / 信任博弈 / volunteer / 公地悲剧。"""
-    import importlib
-
-    pkg = importlib.import_module(f"agentsociety2.contrib.env.{module_key}")
-    cls = getattr(pkg, class_name)
-    ws = tmp_path / "env" / module_key
-    m1 = cls(**kwargs)
-    m1._bind_workspace(ws)
-    mutate(m1)
-    await m1.to_workspace()
-    m2 = await cls.from_workspace(ws, **kwargs)
-    assert check(m2), f"{module_key}: round-trip mismatch"
-
-
 # ── 心理/全局模块（int 键 dict / str）──
 
 PSYCH_MODULES = [
@@ -456,11 +413,15 @@ PSYCH_MODULES = [
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("module_key,class_name,kwargs,mutate,check", PSYCH_MODULES)
-async def test_psych_global_modules_roundtrip(
+@pytest.mark.parametrize(
+    "module_key,class_name,kwargs,mutate,check",
+    GAME_MODULES + PSYCH_MODULES,
+    ids=[case[0] for case in GAME_MODULES + PSYCH_MODULES],
+)
+async def test_env_module_roundtrip(
     tmp_path, module_key, class_name, kwargs, mutate, check
 ):
-    """心理实验/全局信息模块 round-trip。"""
+    """校验博弈、心理实验和全局信息模块的状态往返。"""
     import importlib
 
     pkg = importlib.import_module(f"agentsociety2.contrib.env.{module_key}")
@@ -619,11 +580,11 @@ async def test_social_media_roundtrip(tmp_path):
 
 @pytest.mark.asyncio
 async def test_resume_requires_snapshots_only_for_persistent_modules(
-    tmp_path, monkeypatch
+    make_env_router, tmp_path, monkeypatch
 ):
     root = tmp_path / "env"
     start = datetime(2025, 1, 1)
-    router = _stub_router([PrisonersDilemmaEnv(), EconomySpace([]), _BareEnv()])
+    router = make_env_router([PrisonersDilemmaEnv(), EconomySpace([]), _BareEnv()])
     router.bind_env_workspaces(root, ["game", "economy", "stateless"])
     assert not await router.init(start)
     await router.to_workspaces()

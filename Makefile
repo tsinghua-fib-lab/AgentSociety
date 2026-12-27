@@ -96,8 +96,29 @@ ci-python-lint:
 	cd packages/agentsociety2 && $(AS2_PYTHON_ABS) -m ruff check --select D100,D101,D102,D103,D107,D205,D209,D210,D211,D300,D419 agentsociety2/storage/replay_reader.py
 	cd packages/agentsociety2 && $(AS2_PYTHON_ABS) -m mypy tests/ --follow-imports=skip
 
+# 只在能确认 MR 未改动运行时、测试或依赖时，略过进程集成用例。
 ci-python-test:
-	cd packages/agentsociety2 && MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False $(AS2_PYTHON_ABS) -m pytest -c pyproject.toml tests ../../examples/v2/daily_mobility/tests -m "not network" $(AS2_PYTEST_ARGS)
+	@markers='not network'; \
+	if [ -n "$$AS2_DIFF_BASE" ] && git rev-parse -q --verify "$$AS2_DIFF_BASE^{commit}" >/dev/null && \
+	   git diff --quiet --no-renames "$$AS2_DIFF_BASE" HEAD -- \
+	     packages/agentsociety2/agentsociety2 packages/agentsociety2/tests \
+	     ':(exclude)packages/agentsociety2/agentsociety2/backend' \
+	     ':(exclude)packages/agentsociety2/agentsociety2/storage' \
+	     ':(exclude)packages/agentsociety2/agentsociety2/trace' \
+	     pyproject.toml packages/agentsociety2/pyproject.toml uv.lock \
+	     Makefile scripts/ci .gitlab-ci.yml .github/workflows; then \
+	    markers='not network and not runtime_process'; \
+	fi; \
+	echo "pytest -m $$markers"; \
+	cd packages/agentsociety2 && MEM0_TELEMETRY=False ANONYMIZED_TELEMETRY=False $(AS2_PYTHON_ABS) -m pytest -c pyproject.toml tests ../../examples/v2/daily_mobility/tests -m "$$markers" $(AS2_PYTEST_ARGS)
+
+# GitLab 分开使用 Python 和 Node 镜像。开发环境直接读取本地应用。
+.PHONY: export-api-schema generate-api-types check-api-types
+export-api-schema:
+	@$(AS2_PYTHON) -c 'import json; from agentsociety2.backend.app import app; print(json.dumps(app.openapi()))'
+
+generate-api-types check-api-types:
+	$(if $(API_SCHEMA),cat "$(API_SCHEMA)",$(MAKE) --no-print-directory export-api-schema) | node extension/scripts/generate-api-types.mjs $(if $(filter check-api-types,$@),--check)
 
 ci-extension:
 	npm --prefix extension run check
@@ -132,6 +153,8 @@ ci-docs-browser:
 ci-package:
 	cd packages/agentsociety2 && uv build --out-dir dist
 	uvx twine check packages/agentsociety2/dist/*
+	# 技能脚本按文件路径执行，目录名允许含连字符，保留其余检查及源码树比对。
+	cd packages/agentsociety2 && uvx check-wheel-contents==0.6.3 --ignore W004 --package agentsociety2 dist/*.whl
 
 ci-release-check:
 	$(AS2_PYTHON) scripts/ci/release.py check --release
@@ -141,7 +164,7 @@ ci-config:
 	$(AS2_PYTHON) scripts/ci/check_config.py
 	$(AS2_PYTHON) scripts/ci/release.py check
 
-check: ci-config ci-python-lint ci-python-test ci-extension check-frontend
+check: ci-config ci-python-lint ci-python-test check-api-types ci-extension check-frontend
 
 # 扩展：检查后打包 VSIX（产出 extension/ai-social-scientist.vsix）
 package-extension:

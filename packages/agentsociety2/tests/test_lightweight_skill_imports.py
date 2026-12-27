@@ -79,6 +79,7 @@ def test_script_context_legacy_import_keeps_identity():
     assert legacy is SkillScriptContext
 
 
+@pytest.mark.runtime_process
 def test_ray_registry_skips_training_and_external_memory_imports(tmp_path):
     """Worker discovery must leave optional runtimes unloaded."""
     env = os.environ.copy()

@@ -99,7 +99,7 @@ make ci-docs-browser
 
 会进入 autodoc 的模块 docstring 应说明模块职责，引用 Python 对象使用 `:mod:`、`:class:` 等 Sphinx 角色，链接用户指南使用 `:doc:`。编辑器专用的 `@packages/...` 标记不是文档链接，不应放进公开 API 说明。HTTP 方法、路径和参数由 OpenAPI / Swagger 维护，避免在多个模块头部复制接口清单。中文 docstring 的英文输出通过翻译目录维护，并由语言检查器验证。
 
-Swagger `/docs` 与 ReDoc `/redoc` 共用后端生成的 `/openapi.json`。其 Markdown 简介、分组、接口摘要、参数示例与字段说明集中在 `packages/agentsociety2/agentsociety2/backend/api_documentation.py`，与 Sphinx 的 reStructuredText docstring 分开维护，避免在 Swagger 中显示 `:param:` 等标记。新增接口后同步补充对应说明；`tests/test_backend_openapi.py` 检查接口说明覆盖、反向代理路径，以及参数、模型和响应的原生结构未被说明层改变。这些测试随两处 SDK CI 自动执行。
+Swagger `/docs` 与 ReDoc `/redoc` 共用后端生成的 `/openapi.json`。其 Markdown 简介、分组、接口摘要、参数示例与字段说明集中在 `packages/agentsociety2/agentsociety2/backend/api_documentation.py`，与 Sphinx 的 reStructuredText docstring 分开维护，避免在 Swagger 中显示 `:param:` 等标记。新增接口后同步补充对应说明；`packages/agentsociety2/tests/test_backend_openapi.py` 核对服务版本、健康响应与文档示例、接口说明和反向代理路径，并验证说明层保留原生请求与响应结构。这些测试随两处 SDK CI 自动执行。
 
 Swagger 页面外观由 `backend/docs_ui.py` 和 `backend/static/api-docs.css`、`api-docs.js` 维护，继续复用 FastAPI 的 Swagger 初始化与原生请求控件。页面资源通过 `/docs-assets/` 提供，不进入业务接口目录；反向代理前缀同时用于资源、ReDoc、OpenAPI 和 OAuth 回调链接。发布前检查 wheel 与源码包是否包含这两个静态文件，并在深浅色、手机宽度下验证分组跳转、筛选和只读请求。ReDoc 保持阅读视图，两处展示同一份接口定义。
 

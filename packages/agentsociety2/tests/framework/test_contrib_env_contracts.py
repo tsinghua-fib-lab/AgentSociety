@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from agentsociety2.contrib.env.economy_space import EconomySpace
+from agentsociety2.contrib.env.mobility_space.environment import MobilitySpace
 from agentsociety2.contrib.env.reputation_game import (
     ReputationGameConfig,
     ReputationGameEnv,
@@ -13,6 +14,10 @@ from agentsociety2.contrib.env.reputation_game import (
 from agentsociety2.contrib.env.simple_social_space import SimpleSocialSpace
 from agentsociety2.env import CodeGenRouter
 from agentsociety2.env.router_codegen import CodeStage
+from agentsociety2.registry import (
+    get_registered_agent_modules,
+    get_registered_env_modules,
+)
 
 START = datetime(2026, 1, 2, 7, 30)
 DAY = 86400
@@ -109,3 +114,22 @@ async def test_income_crossing_tax_brackets_is_charged_once_per_band():
     assert balances[1] - balances[0] == pytest.approx(cutoff * 0.90)
     assert balances[2] - balances[1] == pytest.approx(0.88)
     assert balances[4] - balances[3] == pytest.approx(0.63)
+
+
+def test_registered_modules_expose_description_and_init_description():
+    agents = dict(get_registered_agent_modules())
+    envs = dict(get_registered_env_modules())
+    assert "PersonAgent" in agents
+    assert "MobilitySpace" in envs
+    for name, cls in [*envs.items(), *agents.items()]:
+        for text in (cls.description(), cls.init_description()):
+            assert isinstance(text, str) and text.strip(), name
+
+
+def test_env_skill_dirs_use_new_classmethod_interface():
+    mobility_dirs = MobilitySpace.skill_dirs()
+    economy_dirs = EconomySpace.skill_dirs()
+
+    assert any(path.name == "agent_skills" for path in mobility_dirs)
+    assert any(path.name == "economy_space_agent_skills" for path in economy_dirs)
+    assert all(path.is_dir() for path in mobility_dirs + economy_dirs)

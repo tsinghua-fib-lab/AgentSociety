@@ -216,7 +216,7 @@ Gateway 关闭或扩展卸载时会恢复可用的直连配置；若路由状态
 | 打包 VSIX            | `npm run package`       |
 | 检查后打包           | `npm run package:check` |
 | Lint                 | `npm run lint`          |
-| 扩展冒烟单测（网关 / 分享 / 技能源 / 后端 / 命令契约 / 安全） | `npm run test:gateway`  |
+| 类型检查与全部 Node 单测 | `npm run test:gateway`  |
 
 更完整的模块说明见 [开发指南](docs/DEVELOPMENT.md)。发版与变更记录见 [CHANGELOG](CHANGELOG.md)。
 

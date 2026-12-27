@@ -49,8 +49,17 @@ npm run clean:dry-run # 仅预览，不删除
 
 ```bash
 npm run lint              # ESLint 检查
-npm run test:gateway      # extension/test 冒烟单测（网关 / 分享 / 技能源 / 后端 / 命令契约 / 安全）
-npm run check             # lint + test:gateway + build
+npm run test:gateway      # 类型检查和 test/*.test.js 匹配的全部 Node 单测
+npm run check             # lint + test:gateway（含类型检查）+ bundle
+```
+
+运行单个模块时，先执行 `npm run check-types` 生成最新的宿主代码。例如，运行 `node --test test/marketplaceSources.test.js` 可检查技能源 URL、目录解析和安装失败回滚。
+
+Webview 交互测试独立于 `npm run check`。先在 `frontend` 安装依赖和 Playwright 的 Chromium，再回到 `extension` 运行以下命令。已有最新构建时可以跳过第一步。
+
+```bash
+npm run build-webview
+node --test test/webviewViews.browser.cjs
 ```
 
 ### 文档配图维护
@@ -210,13 +219,7 @@ extension/
 │   └── xlsx/                         # Excel 文档处理
 ├── docs/                             # 开发文档
 │   └── DEVELOPMENT.md                # 开发指南
-├── test/                             # 单测（node:test，仅保留必要冒烟）
-│   ├── backendManager.test.js        # 后端管理器
-│   ├── commandContracts.test.js      # 命令契约
-│   ├── gateway.test.js               # 网关鉴权 / 角色 / 用量
-│   ├── parseSkillSourceInput.test.js # 技能源 URL 解析
-│   ├── security.test.js              # 安全校验
-│   └── workspaceShare.test.js        # 工作区分享包导入安全
+├── test/                             # 宿主单测、共用测试数据与独立 Webview 浏览器套件
 ├── CHANGELOG.md                      # 变更入口（指向仓库根 CHANGELOG）
 ├── README.md                         # 项目说明
 ├── package.json                      # 插件配置
@@ -534,7 +537,7 @@ const { isDark, palette, themeConfig } = useVscodeTheme();
 
 ```bash
 npm ci
-npm run check            # lint + test:gateway + build
+npm run check            # lint + test:gateway（含类型检查）+ bundle
 npm run package          # 产出 ai-social-scientist.vsix
 # 或一步完成：
 npm run package:check

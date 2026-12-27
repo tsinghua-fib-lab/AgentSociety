@@ -7,6 +7,7 @@ import pytest
 
 from agentsociety2.config.llm_dispatcher import LLMClient
 from agentsociety2.contrib.agent.commons_tragedy_agent import CommonsTragedyAgent
+from agentsociety2.contrib.agent.public_goods_agent import PublicGoodsAgent
 from agentsociety2.contrib.env.prisoners_dilemma import PrisonersDilemmaEnv
 from agentsociety2.contrib.env.trust_game import TrustGameEnv
 from experiments._games import GAMES, game_configuration
@@ -201,3 +202,75 @@ def test_pool_resources_follow_react_tool_results_and_ignore_the_clock():
         assert agent._parse_pool_resources(text, result) == 0
     with pytest.raises(RuntimeError, match="get_pool_resources"):
         agent._parse_pool_resources("42", {"status": "error"})
+
+
+def _public_goods_agent() -> PublicGoodsAgent:
+    agent = PublicGoodsAgent()
+    agent._name = "Alice"
+    agent._profile = {"name": "Alice", "personality": "cooperative"}
+    agent.num_rounds = 2
+    agent.num_agents = 2
+    agent.initial_endowment = 20
+    agent.public_pool_multiplier = 1.6
+    agent.min_contribution = 0
+    agent.max_contribution = 20
+    agent.history = []
+    return agent
+
+
+async def test_contribution_decision_requests_a_bounded_response() -> None:
+    agent = _public_goods_agent()
+    request: dict = {}
+
+    async def completion(messages, **kwargs):
+        request.update(kwargs)
+        message = SimpleNamespace(content="12 - Support the shared fund.")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    agent.acompletion = completion  # type: ignore[method-assign]
+    contribution, explanation = await agent._decide_contribution(1, [])
+
+    assert contribution == 12
+    assert explanation == "Support the shared fund."
+    assert request["max_tokens"] == 2048
+
+
+@pytest.mark.parametrize(
+    ("content", "finish_reason"), [("", "stop"), ("20 - incomplete", "length")]
+)
+async def test_incomplete_decision_is_retried_before_parsing(content, finish_reason):
+    agent = _public_goods_agent()
+    budgets = []
+
+    async def completion(messages, **kwargs):
+        budgets.append(kwargs["max_tokens"])
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content=content if len(budgets) == 1 else "12 - Cooperate."
+                    ),
+                    finish_reason=finish_reason if len(budgets) == 1 else "stop",
+                )
+            ]
+        )
+
+    agent.acompletion = completion  # type: ignore[method-assign]
+    assert await agent._decide_contribution(1, []) == (12, "Cooperate.")
+    assert budgets == [2048, 4096]
+
+
+async def test_empty_decisions_fail_after_bounded_retries_without_a_default_contribution():
+    agent = _public_goods_agent()
+    budgets = []
+
+    async def completion(messages, **kwargs):
+        budgets.append(kwargs["max_tokens"])
+        return SimpleNamespace(choices=[])
+
+    agent.acompletion = completion  # type: ignore[method-assign]
+    with pytest.raises(
+        RuntimeError, match="empty or truncated responses after 3 attempts"
+    ):
+        await agent._decide_contribution(1, [])
+    assert budgets == [2048, 4096, 8192]

@@ -7,6 +7,7 @@ import pytest
 from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 
+from agentsociety2 import __version__
 from agentsociety2.backend.app import app
 
 _DISPLAY_KEYS = {
@@ -102,7 +103,18 @@ def test_request_fields_and_health_example_are_explained(
     with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.get("/health")
         assert response.status_code == 200
-        assert response.json() == example
+        assert response.json() == example == {"status": "healthy"}
+
+
+def test_root_returns_service_metadata():
+    with TestClient(app, base_url="http://localhost") as client:
+        response = client.get("/")
+    assert response.status_code == 200
+    body = response.json()
+    assert isinstance(__version__, str) and __version__
+    assert body["version"] == app.version == __version__
+    assert body["status"] == "running"
+    assert "endpoints" in body
 
 
 def test_docs_use_the_proxy_prefix_and_schema_cache(

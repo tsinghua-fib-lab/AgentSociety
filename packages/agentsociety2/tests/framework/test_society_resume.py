@@ -15,31 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agentsociety2.contrib.env.prisoners_dilemma import PrisonersDilemmaEnv
-from agentsociety2.env.router_base import RouterBase
 from agentsociety2.society.society import SOCIETY_SCHEMA_VERSION, AgentSociety
-
-
-class _StubRouter(RouterBase):
-    """用于 society-resume 测试的最小 RouterBase。"""
-
-    async def ask(
-        self,
-        ctx: dict,
-        instruction: str,
-        readonly: bool = False,
-        template_mode: bool = False,
-        trace_id: str | None = None,
-        parent_span_id: str | None = None,
-    ):
-        return ctx, ""
-
-
-def _stub_router(env_modules):
-    return _StubRouter(
-        env_modules=env_modules,
-        llm_clients_spec={"coder": object(), "default": object()},
-    )
-
 
 # ---------------------------------------------------------------------------
 # to_workspace / from_workspace 机制
@@ -261,14 +237,14 @@ async def test_intervention_must_save_environment_before_advancing_cursor(
 
 
 @pytest.mark.asyncio
-async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
+async def test_society_env_resume_end_to_end(make_env_router, tmp_path: Path) -> None:
     root = tmp_path / "env"
     module_type = "prisoners_dilemma"
     start = datetime(2025, 1, 1)
 
     # 阶段 1：跑 2 步并持久化。
     env1 = PrisonersDilemmaEnv()
-    router1 = _stub_router([env1])
+    router1 = make_env_router([env1])
     router1.run_dir = tmp_path
     router1.bind_env_workspaces(root, [module_type])
     await router1.init(start)
@@ -299,7 +275,7 @@ async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
 
     # 阶段 2：用全新对象 resume。
     env2 = PrisonersDilemmaEnv()
-    router2 = _stub_router([env2])
+    router2 = make_env_router([env2])
     router2.run_dir = tmp_path
     router2.bind_env_workspaces(root, [module_type])
 

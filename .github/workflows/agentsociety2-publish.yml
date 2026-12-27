@@ -60,7 +60,7 @@ jobs:
         working-directory: extension
         run: |
           npm ci --prefer-offline --no-audit --fund=false
-          make -C .. ci-extension
+          make -C .. check-api-types ci-extension
           # Advisory failures (transitive deps) must not block the release;
           # follows the existing GitLab audit policy.
           npm audit --audit-level=high --registry=https://registry.npmjs.org || true
@@ -129,15 +129,8 @@ jobs:
           enable-cache: true
           cache-suffix: build-3.12
 
-      - name: Build package
-        run: |
-          cd packages/agentsociety2
-          uv build --out-dir dist
-
-      - name: Check distribution
-        run: |
-          cd packages/agentsociety2
-          uv run --with twine twine check dist/*
+      - name: Build and check distribution
+        run: make ci-package
 
       - name: Store the distribution packages
         uses: actions/upload-artifact@v7

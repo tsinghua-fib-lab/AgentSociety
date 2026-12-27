@@ -56,12 +56,12 @@ msgid "运行测试与检查"
 msgstr "Run Tests and Checks"
 
 #: ../../development.rst:45
-msgid "从仓库根目录运行 SDK 静态检查和离线测试："
-msgstr "Run SDK static checks and offline tests from the repository root:"
+msgid "从仓库根目录运行 SDK 静态检查和离线测试。测试覆盖 SDK 和 Daily Mobility 示例，默认排除标记为 ``network`` 的用例。调试单个功能时可以用 ``-k`` 按名称筛选，例如只检查断点恢复。"
+msgstr "Run static checks and offline tests from the repository root. The suite covers the SDK and the Daily Mobility example and excludes tests marked ``network``. Use ``-k`` to focus on a feature such as resuming a run."
 
 #: ../../development.rst:47
-msgid "make ci-python-lint ci-python-test"
-msgstr "make ci-python-lint ci-python-test"
+msgid "make ci-python-lint ci-python-test\nmake ci-python-test AS2_PYTEST_ARGS=\"-q -k resume\""
+msgstr "make ci-python-lint ci-python-test\nmake ci-python-test AS2_PYTEST_ARGS=\"-q -k resume\""
 
 #: ../../development.rst:28
 msgid "扩展与前端的安装、检查及构建分别在各自目录运行："

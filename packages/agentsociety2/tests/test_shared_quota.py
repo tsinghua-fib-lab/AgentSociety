@@ -1,4 +1,4 @@
-"""跨进程共享配额门测试(评审 P0,2026-10-19)。
+"""跨进程共享配额和本地并发容量。
 
 契约:
 - 未启用(默认 env)时 acquire/release 零开销立即返回
@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from agentsociety2.config.llm_dispatcher import _AdjustableSemaphore
 
 
 def _patch_env(monkeypatch, tmp_path, limit):
@@ -59,27 +61,6 @@ async def test_limit_enforced_and_released(monkeypatch, tmp_path):
     await asyncio.wait_for(_acquire_shared_quota(), timeout=1.0)
     _release_shared_quota()
     _release_shared_quota()
-
-
-def _child_worker(lock_file: str, limit: int, hold: float, out_file: str):
-    """子进程工作体:获取一份配额,写入时刻,持有一段时间后释放。"""
-    import asyncio
-    import time
-
-    import agentsociety2.config.llm_dispatcher as d
-
-    d._SHARED_QUOTA_LIMIT = limit
-    d._SHARED_QUOTA_FILE = lock_file
-    d._SHARED_QUOTA_POLL = 0.05
-
-    async def main():
-        await d._acquire_shared_quota()
-        with open(out_file, "w") as f:
-            f.write(f"acquired@{time.time():.3f}")
-        await asyncio.sleep(hold)
-        d._release_shared_quota()
-
-    asyncio.run(main())
 
 
 @pytest.mark.asyncio
@@ -504,3 +485,38 @@ async def test_quota_timeout_reduces_next_batch_even_after_success(monkeypatch):
     assert attempts == 6
     assert client._router.acompletion.await_count == 3
     assert client._sem._next_batch_limit(8) == 2
+
+
+async def test_shrink_below_inflight_debt_is_repaid():
+    """缩容低于在途数:先偿还债务,最终仅留下新容量的可用许可。"""
+    sem = _AdjustableSemaphore(8)
+    holders = [asyncio.create_task(sem.acquire()) for _ in range(8)]
+    await asyncio.gather(*holders)
+    await sem.set_capacity(2)
+    # 8 个旧许可归还,只有 2 个计入
+    for _ in range(8):
+        await sem.release()
+    assert sem._available == 2
+    # 再 release 也不超(钳上界)
+    await sem.release()
+    assert sem._available == 2
+
+
+async def test_shrink_retains_inflight_debt_under_waiting_demand():
+    sem = _AdjustableSemaphore(4)
+    for _ in range(4):
+        await sem.acquire()
+    await sem.set_capacity(1)
+    waiter = asyncio.create_task(sem.acquire())
+    try:
+        for _ in range(3):
+            await sem.release()
+            await asyncio.sleep(0)
+            assert not waiter.done(), (
+                "new request started while capacity still occupied"
+            )
+        await sem.release()
+        await asyncio.wait_for(waiter, timeout=1)
+    finally:
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)

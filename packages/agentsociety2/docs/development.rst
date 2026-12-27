@@ -42,11 +42,12 @@
 运行测试与检查
 ------------------
 
-从仓库根目录运行 SDK 静态检查和离线测试：
+从仓库根目录运行 SDK 静态检查和离线测试。测试覆盖 SDK 和 Daily Mobility 示例，默认排除标记为 ``network`` 的用例。调试单个功能时可以用 ``-k`` 按名称筛选，例如只检查断点恢复。
 
 .. code-block:: bash
 
    make ci-python-lint ci-python-test
+   make ci-python-test AS2_PYTEST_ARGS="-q -k resume"
 
 扩展与前端的安装、检查及构建分别在各自目录运行：
 

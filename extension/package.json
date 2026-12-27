@@ -989,7 +989,8 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
-    "build": "npm run check-types && npm run build-extension && npm run build-webview",
+    "build": "npm run check-types && npm run bundle",
+    "bundle": "npm run build-extension && npm run build-webview",
     "rebuild": "npm run clean && npm run build",
     "check-types": "tsc -p ./ && tsc -p src/webview/tsconfig.json --noEmit",
     "compile": "npm run check-types && npm run build-extension",
@@ -1002,7 +1003,7 @@
     "clean-webview": "node -e \"const fs=require('fs'); fs.rmSync('out/webview', { recursive: true, force: true }); fs.mkdirSync('out/webview', { recursive: true });\"",
     "build-webview": "npm run clean-webview && WEBPACK_TARGET=webview NODE_ENV=production NODE_OPTIONS=--max-old-space-size=8192 node ./node_modules/webpack/bin/webpack.js --mode production",
     "watch-webview": "WEBPACK_TARGET=webview NODE_ENV=development NODE_OPTIONS=--max-old-space-size=4096 webpack --mode development --watch",
-    "check": "npm run lint && npm run test:gateway && npm run build",
+    "check": "npm run lint && npm run test:gateway && npm run bundle",
     "package": "vsce package -o ai-social-scientist.vsix",
     "package:check": "npm run check && npm run package",
     "lint": "eslint src",

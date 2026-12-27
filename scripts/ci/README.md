@@ -5,14 +5,15 @@ GitLab 和 GitHub 共用根目录 Makefile 与 npm 脚本的检查入口。修�
 | 入口 | 检查内容 |
 | --- | --- |
 | `make ci-python-lint` | SDK 与 CI 脚本 Ruff、SDK 测试代码 mypy |
-| `make ci-python-test` | 无需真实模型的 SDK 回归，排除 `network` 用例 |
-| `make ci-extension` | 扩展 lint、测试、类型检查与构建 |
+| `make ci-python-test` | SDK 和 Daily Mobility 示例回归，排除 `network` 用例 |
+| `make check-api-types` | 比对本地 OpenAPI 与插件生成的 TypeScript 类型 |
+| `make ci-extension` | 扩展 lint、Node 单测、类型检查与构建 |
 | `make ci-frontend` | 前端 lint、类型检查与生产构建 |
 | `make check-frontend` | 本地前端 lint、构建与浏览器回归 |
 | `make ci-docs-build` | 双语严格构建、翻译与英文页面、离线示例、本地资源与链接 |
-| `make ci-docs-browser` | 本地中英文搜索、导航、复制、主题和关键布局的六项检查 |
+| `make ci-docs-browser` | 本地中英文搜索、导航、复制、主题、环境参考表格和页面布局检查 |
 | `make ci-release-check` | 标签发版前校验 SDK、运行时、锁文件、插件版本和 CHANGELOG；读取 `AS2_RELEASE_TAG` 或 `CI_COMMIT_TAG` |
-| `make ci-package` | SDK 源码包与 wheel 构建、Twine 元数据校验 |
+| `make ci-package` | SDK 构建、Twine 元数据校验及 check-wheel-contents 源码树比对（含技能资源） |
 
 Python 环境默认使用根目录 `.venv`，可用 `AS2_PYTHON=/absolute/path/to/python` 指定已有环境。先按 CONTRIBUTING.md 安装对应依赖与浏览器。`make check` 组合执行配置、Python、扩展与前端检查；文档和分发包检查可单独运行。
 
@@ -21,13 +22,19 @@ Python 环境默认使用根目录 `.venv`，可用 `AS2_PYTHON=/absolute/path/t
 | 触发方式 | 执行流程 |
 | --- | --- |
 | 合并请求、main/develop 更新 | 根据路径选择 Python、插件、前端、文档与 CodeQL 检查 |
-| Python 变更 | lint → 三版本测试和分发包构建并行 |
+| Python 合并请求 | lint 生成 OpenAPI 后，并行检查插件接口类型、Python 3.12 离线回归和分发包 |
+| main / develop 上的 Python 变更 | 运行 Python 3.11、3.12、3.13 完整离线回归 |
+| 仅修改 CHANGELOG.md、cliff.toml 或 .gitignore | 校验仓库路径和发布元数据，跳过 SDK 构建与测试 |
 | 文档变更 | 中英文严格构建、翻译、链接与离线示例检查 |
 | 镜像输入变更 | SDK 输入等待 Python 3.12，插件输入等待插件检查，镜像元数据直接构建；每次只选一个镜像构建入口 |
 | main 镜像发布 | 先保存本次流水线的候选镜像，再等待所有已触发的相关检查通过，最后更新 `:v2`；发布入口共用资源组 |
 | develop 镜像发布 | 复用相同构建和检查流程，通过后更新 `:v2-beta`，供 Coder 测试模板使用 |
 | main 同步 GitHub | 前序阶段成功后同步 main；镜像发布与同步属于同一阶段 |
 | 人工推送 `agentsociety2-vX.Y.Z` | 校验版本与变更日志，运行发布检查并创建 GitLab Release；同步标签后由 GitHub 打包、发布 PyPI 和 GitHub Release |
+
+合并请求中，只有能从基准提交确认运行时未变时，才跳过标为 `runtime_process` 的技能与工作区进程回收、Ray 冷导入测试。只改后端接口、存储、追踪或示例可以走这条路径。改动其他 SDK 模块、SDK 测试、Python 依赖或 CI 配置，以及浅克隆缺少基准提交时，均运行完整离线回归。
+
+本地 `make ci-python-test` 默认运行完整离线回归。用 `make ci-python-test AS2_DIFF_BASE="$(git merge-base HEAD origin/develop)"` 可按已提交的改动复现面向 develop 的合并请求。GitLab 发布标签仍检验三个 Python 版本，GitHub 发布流程在打包前用 Python 3.12 复验。
 
 创建 MR 触发检查和构建；合并到 main 后，配置中的镜像发布与 GitHub 同步会自动执行。版本号与标签由维护者决定；推送发布标签会启动正式发版流程。
 
@@ -80,6 +87,8 @@ Runner 日志出现 `No URL provided` 表示没有配置共享缓存服务，任
 ## 本地浏览器检查
 
 浏览器交互回归在开发阶段完成，GitHub、GitLab 和标签发布任务均不下载或运行 Playwright 浏览器。`make check` 仍包含前端浏览器回归；修改文档交互后，先运行 `make ci-docs-build`，再运行 `make ci-docs-browser`。
+
+插件 Webview 交互单独运行。先安装 `extension` 和 `frontend` 的依赖及 Chromium，执行 `make ci-extension` 后运行 `node --test extension/test/webviewViews.browser.cjs`。可用 `CHROMIUM_EXECUTABLE_PATH` 指定已安装的 Chromium。
 
 只检查文档时，可安装轻量 workspace，与仪表盘共用 `frontend/package-lock.json`：
 

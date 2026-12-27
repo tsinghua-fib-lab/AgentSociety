@@ -425,3 +425,12 @@ def test_recent_falls_back_for_an_oversized_last_episode(tmp_path):
         encoding="utf-8",
     )
     assert store.recent(limit=2) == rows
+
+
+def test_memory_consolidation_public_import_remains_compatible():
+    from agentsociety2.agent import MemoryConsolidationResult
+
+    assert (
+        MemoryConsolidationResult(memory_md="  remember this  ").memory_md
+        == "remember this"
+    )
