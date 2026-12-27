@@ -52,6 +52,11 @@ def _rubric_value_valid(key: str, value: object) -> bool:
 
 
 def validate_attestation(att: PhaseAttestation) -> ValidationResult:
+    """按分析阶段核对主要发现、评审项和阻塞原因。
+
+    :param att: 待检查的阶段评审声明。
+    :returns: 校验结果，阻塞时附带问题或下一步建议。
+    """
     issues: list[ValidationIssue] = []
     phase = att.phase.strip()
     if phase not in PHASE_RUBRIC_KEYS:

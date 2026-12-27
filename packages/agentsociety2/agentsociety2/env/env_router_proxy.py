@@ -95,6 +95,12 @@ class EnvRouterProxy:
         run_dir: Any = None,
         env_module_types: list[str] | None = None,
     ) -> None:
+        """绑定环境路由 Actor，在本地解析可供智能体使用的技能目录。
+
+        :param actor_handle: 已启动的环境路由 Actor 句柄。
+        :param run_dir: 本次仿真的运行目录。
+        :param env_module_types: 用于发现环境技能的模块类型名列表。
+        """
         self._actor = actor_handle
         self._closed = False
         self.run_dir = run_dir
@@ -139,6 +145,7 @@ class EnvRouterProxy:
         )
 
     async def get_world_description(self) -> str:
+        """向环境路由 Actor 请求当前世界描述。"""
         return await _await_actor_call(
             self._actor.get_world_description.remote(),
             operation="get_world_description",
@@ -146,6 +153,11 @@ class EnvRouterProxy:
         )
 
     async def init(self, start_datetime: datetime) -> bool:
+        """初始化远端环境模块并尝试恢复检查点。
+
+        :param start_datetime: 仿真起始时间。
+        :returns: 是否有环境模块从检查点恢复。
+        """
         return await _await_actor_call(
             self._actor.init.remote(start_datetime),
             operation="init",
@@ -153,6 +165,11 @@ class EnvRouterProxy:
         )
 
     async def step(self, tick: int, t: datetime) -> None:
+        """等待远端环境完成一个仿真步。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        """
         await _await_actor_call(
             self._actor.step.remote(tick, t),
             operation="step",
@@ -193,7 +210,10 @@ class EnvRouterProxy:
             self._closed = True
 
     def get_token_usages(self) -> dict[str, Any]:
-        """Fetch diagnostic statistics without blocking experiment teardown."""
+        """获取路由器的模型用量。等待超过两秒时取消请求并抛出超时异常。
+
+        :returns: 环境路由器报告的用量统计。
+        """
         import ray
 
         ref = self._actor.get_token_usages.remote()

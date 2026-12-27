@@ -10,10 +10,9 @@ tool / react) has been pushed down into ``agent.base``.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from agentsociety2.agent.base import AgentBase, ReactToolResult
 from agentsociety2.agent.memory_runtime import (
@@ -27,9 +26,6 @@ from agentsociety2.agent.person_prompt import (
     xml_block,
 )
 from agentsociety2.logger import get_logger
-
-if TYPE_CHECKING:
-    from agentsociety2.agent.service_proxy import ServiceProxy
 
 logger = get_logger()
 
@@ -65,12 +61,6 @@ class PersonAgent(AgentBase):
     通用 agent 机器(workspace 绑定、skill 发现、文件``/skill/ask_env`` 工具分发、
     ReAct 循环、LLM 分发、响应解析、TODO 状态、trace span、AGENT.json 持久化、构造模型)全部继承自 :class:`AgentBase` 。
     """
-
-    # ==================== Workspace contract ====================
-    # ``create`` / ``from_workspace`` are inherited verbatim from AgentBase
-    # (they delegate to the concrete base implementations, which call
-    # ``cls()`` + ``await agent.restore(...)``).  PersonAgent only overrides
-    # ``restore`` to add person-specific state on top of the base restore.
 
     # ==================== Descriptions ====================
 
@@ -146,31 +136,19 @@ Minimal config example:
         # 80/80 回答 sleep——每步都是花钱让模型说"我在睡觉"。
         self._idle_skip_enabled = bool(cfg.get("idle_skip_enabled", False))
 
-    # ==================== restore override ====================
+    def _restore_extra_state(self, workspace_path: Path, meta: dict[str, Any]) -> None:
+        """恢复人物的世界描述、提示词和记忆运行时。
 
-    async def restore(
-        self,
-        workspace_path: Path,
-        service_proxy: ServiceProxy,
-    ) -> None:
-        """先恢复基类状态,再构建 person 专属运行时(记忆)。
-
-        :param workspace_path: agent workspace 根目录。
-        :param service_proxy: 共享服务容器。
+        :param workspace_path: 智能体工作区目录。
+        :param meta: 基类读取的智能体元数据。
         """
-        await super().restore(workspace_path, service_proxy)
         self._apply_person_config()
-        meta = json.loads(
-            (Path(workspace_path) / "AGENT.json").read_text(encoding="utf-8")
-        )
         self._world_description = str(meta.get("world_description") or "")
         # run 级提示词 override:workspace 布局为 run_dir/agents/agent_XXXX,
         # 上溯两级即 run_dir;布局不符/文件缺失时 load_prompt_overrides
         # 返回空 dict,提示词与默认逐字节一致(fail-safe)。Ray 下 agent
         # 每 tick restore,RSI 循环改 override 文件下一 tick 即生效。
-        self._prompt_overrides = load_prompt_overrides(
-            Path(workspace_path).parent.parent
-        )
+        self._prompt_overrides = load_prompt_overrides(workspace_path.parent.parent)
         self._build_memory_runtime()
 
     def _build_memory_runtime(self) -> None:
@@ -572,7 +550,12 @@ Minimal config example:
         return None
 
     async def step(self, tick: int, t: datetime) -> str:
-        """运行一个模拟 step。"""
+        """按本步起始时刻更新智能体状态并执行行动。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        :returns: 本步的执行摘要。
+        """
         await self._ensure_initialized()
         self._step_count += 1
         self._current_time = t

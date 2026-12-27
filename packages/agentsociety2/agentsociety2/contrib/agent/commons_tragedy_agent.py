@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agentsociety2.agent.base import AgentBase
+from agentsociety2.agent.json_utils import loads_llm_json
 from agentsociety2.agent.xml_utils import extract_xml_tag_value
 
 
@@ -20,9 +21,9 @@ class CommonsTragedyAgent(AgentBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this agent class.
-        Includes parameter descriptions.
+        """提供公地悲剧参与者的初始化说明。
+
+        :returns: 供模型参考的参数说明和配置示例。
         """
         description = f"""{cls.__name__}: Agent for Tragedy of the Commons game.
 
@@ -50,7 +51,12 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
 
     @classmethod
     def create(cls, workspace_path: Path, profile: dict, config: dict) -> None:
-        """Create the initial agent workspace."""
+        """初始化公地悲剧参与者的工作区，重置步数和决策记录。
+
+        :param workspace_path: 智能体目录，已有的 ``config.json`` 和 ``AGENT.json`` 将被覆盖。
+        :param profile: 参与者资料，未提供名称时根据 ``id`` 生成。
+        :param config: 保存到工作区的配置，资源余量由环境提供。
+        """
         workspace_path = Path(workspace_path)
         workspace_path.mkdir(parents=True, exist_ok=True)
         (workspace_path / "config.json").write_text(
@@ -77,7 +83,12 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
     async def from_workspace(
         cls, workspace_path: Path, service_proxy: Any
     ) -> "CommonsTragedyAgent":
-        """Reconstruct a ready CommonsTragedyAgent from its workspace."""
+        """从智能体状态文件恢复各轮资源提取与收益记录。
+
+        :param workspace_path: 保存参与者资料与进度的智能体目录。
+        :param service_proxy: 用于绑定环境和模型服务的代理。
+        :returns: 已恢复进度的公地悲剧参与者。
+        """
         agent = cls()
         await agent._restore(workspace_path, service_proxy)
         return agent
@@ -98,7 +109,10 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
         self.max_extraction = 10
 
     async def to_workspace(self, workspace_path: Path) -> None:
-        """Write current dynamic state (history) back to the workspace."""
+        """将当前步数、各轮资源提取与收益记录写回 ``AGENT.json``。
+
+        :param workspace_path: 已初始化的智能体目录。
+        """
         workspace_path = Path(workspace_path)
         (workspace_path / "AGENT.json").write_text(
             json.dumps(
@@ -118,7 +132,13 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
     async def ask(
         self, message: str, readonly: bool = True, *, t: datetime | None = None
     ) -> str:
-        """Answer questions"""
+        """以公地悲剧参与者的身份回答问题，不提交行动。
+
+        :param message: 要向参与者提出的问题。
+        :param readonly: 接口保留参数，两种取值均不改写博弈记录。
+        :param t: 可选的仿真时间，当前不参与回答生成。
+        :returns: 模型的回答，调用失败时返回错误信息。
+        """
         # Build prompt from profile dict
         profile_str = self._build_profile_string()
         prompt = f"{profile_str}\n\n{message}"
@@ -137,16 +157,22 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
             return f"[错误] {error_message}"
 
     async def step(self, tick: int, t: datetime) -> str:
-        """Execute one step - make extraction decision and submit to environment"""
+        """查看资源池余量与历史收益，决定并提交本轮提取量。
+
+        :param tick: 本步时间跨度（秒），每次调用最多提交一次决策。
+        :param t: 本步开始时的仿真时间。
+        :returns: 本轮决策的提交结果。环境尚未初始化时返回提示。
+        :raises RuntimeError: 获取环境状态、生成决策或提交时出错。
+        """
         if self._env is None:
             return f"[{self.name}] Environment not initialized"
         self._step_count += 1
 
         try:
             # Step 1: Get current pool resources from environment
-            _, pool_response = await self.ask_env(
+            pool_result, pool_response = await self.ask_env(
                 {},
-                "Please call get_pool_resources() to get the current pool resources.",
+                "Call get_pool_resources() and store the current integer amount in results['current_pool_resources'].",
                 readonly=True,
                 template_mode=True,
             )
@@ -154,8 +180,9 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
                 f"[{self.name}] Pool resources response: {pool_response}"
             )
 
-            # Parse pool resources from response
-            current_pool_resources = self._parse_pool_resources(pool_response)
+            current_pool_resources = self._parse_pool_resources(
+                pool_response, pool_result
+            )
 
             # Step 2: Get round history from environment
             history_result, history_response = await self.ask_env(
@@ -245,7 +272,10 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
         return "\n".join(history_lines)
 
     def update_history(self, round_summary: dict):
-        """Update history record"""
+        """将一轮资源分配结果追加到本地历史。
+
+        :param round_summary: 包含各方提取量和收益的轮次记录。
+        """
         self.history.append(round_summary)
 
     def _build_profile_string(self) -> str:
@@ -282,30 +312,40 @@ This agent participates in a 10-round Tragedy of the Commons game where multiple
                 f"Make your decisions wisely based on the current resource pool size and past extraction behaviors."
             )
 
-    def _parse_pool_resources(self, response: str) -> int:
-        """Parse current pool resources from environment response"""
-        # Try to extract from JSON-like response
-        try:
-            # Look for JSON in the response
-            json_match = re.search(r"\{[^}]+\}", response)
-            if json_match:
-                data = json.loads(json_match.group(0))
-                if isinstance(data, dict):
-                    return data.get("current_pool_resources", 100)
-        except (json.JSONDecodeError, ValueError, KeyError):
-            import logging
+    def _parse_pool_resources(self, response: str, result: Any = None) -> int:
+        """读取公地剩余资源，优先使用环境返回的结构化字段。
 
-            logging.getLogger(__name__).debug(
-                "Failed to parse pool resources from JSON", exc_info=True
+        :param response: 环境生成的文本摘要。
+        :param result: 环境工具返回的结果。
+        :returns: 当前剩余资源的非负整数值。
+        :raises RuntimeError: 路由器报告查询失败。
+        :raises ValueError: 资源数缺失、无效或摘要中存在多个候选数值。
+        """
+        if isinstance(result, dict) and "status" in result:
+            self._ensure_env_ask_ok(result, response, op="get_pool_resources")
+        key = "current_pool_resources"
+        # ReAct 按工具名存放响应，CodeGen 可以直接写入结果字段。
+        payload = (
+            result.get("get_pool_resources", result)
+            if isinstance(result, dict)
+            else result
+        )
+        if isinstance(payload, dict) and key in payload:
+            amount = payload[key]
+        elif hasattr(payload, key):
+            amount = getattr(payload, key)
+        elif "{" in response:
+            data = loads_llm_json(response, expect="object", normalize_tools=False)
+            amount = data.get(key)
+        else:
+            summary = re.sub(
+                r"^\[[^\]]+, \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*", "", response
             )
-
-        # Fallback: try to extract number from text
-        numbers = re.findall(r"\d+", response)
-        if numbers:
-            return int(numbers[0])
-
-        # Default fallback
-        return 100
+            numbers = re.findall(r"-?\d+", summary)
+            amount = int(numbers[0]) if len(numbers) == 1 else None
+        if type(amount) is not int or amount < 0:
+            raise ValueError("Missing or invalid current_pool_resources")
+        return amount
 
     def _parse_round_history(self, env_result: Any, response: str) -> list:
         """Parse round history from environment response"""

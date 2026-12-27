@@ -66,6 +66,11 @@ def _load_json_model(
 
 
 def validate_release(presentation_dir: Path) -> ValidationResult:
+    """检查发布目录布局、双语报告、证据索引及资源清单是否一致。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 发布所缺少的文件、无效引用和格式问题。
+    """
     issues: list = []
     for raw in charts_path_refs_in_reports(presentation_dir):
         issues.append(

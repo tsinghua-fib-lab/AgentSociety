@@ -19,7 +19,13 @@ def validate_refine(
     workspace: Path,
     hypothesis_id: str,
 ) -> ValidationResult:
-    """Holistic refine gate: contracts and chart outputs on disk."""
+    """综合检查图表约定、关联结论和磁盘上的实际产物。
+
+    :param state: 记录图表约定和已校验文件的假设状态。
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 精修阶段的整体校验结果。
+    """
     issues = []
     pres = workspace / "presentation" / f"hypothesis_{hypothesis_id}"
     assets = pres / "assets"

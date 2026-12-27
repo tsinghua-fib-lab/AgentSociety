@@ -23,6 +23,12 @@ from io import StringIO
 
 @lru_cache(maxsize=32)
 def policy_bindings(policy, np):
+    """按策略构造生成代码可用的全局绑定。
+
+    :param policy: 允许的模块、内置函数和属性访问规则。
+    :param np: 本执行环境使用的 NumPy 模块。
+    :returns: 含受限导入和属性访问函数的绑定。
+    """
     router = types.SimpleNamespace(
         **{name: frozenset(values) for name, values in policy}
     )
@@ -232,12 +238,30 @@ def policy_bindings(policy, np):
 
 class LimitedOutput(StringIO):
     def write(self, value):
+        """向输出缓冲区写入文本。
+
+        :param value: 本次输出的字符串。
+        :returns: 实际写入的字符数。
+        :raises ValueError: 写入后会超过 65,536 个字符。
+        """
         if self.tell() + len(value) > 65536:
             raise ValueError("Generated output exceeds 65536 characters")
         return super().write(value)
 
 
 async def execute(compiled, is_async, ctx, modules, policy, timeout, np):
+    """在指定的工具和访问策略下运行编译好的代码。
+
+    :param compiled: 经过校验的代码对象。
+    :param is_async: 是否需要等待异步执行结果。
+    :param ctx: 供程序读写的上下文。
+    :param modules: 按名称索引的工具代理。
+    :param policy: 构造全局绑定的访问策略。
+    :param timeout: 执行时限（秒）。
+    :param np: 当前执行环境的 NumPy 模块。
+    :returns: 执行状态、结果与捕获的输出。缺失有效分类状态时标记失败。
+    :raises TimeoutError: 执行超时。
+    """
     results = {}
     captured_output = LimitedOutput()
 

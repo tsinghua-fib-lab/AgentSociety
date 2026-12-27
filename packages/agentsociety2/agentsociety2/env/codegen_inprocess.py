@@ -20,6 +20,18 @@ def _compiled_cached(program):
 
 
 async def execute_inprocess(router, prepared, ctx, readonly, policy, timeout, state):
+    """在当前进程运行已校验的程序，调用前检查环境工具的写权限。
+
+    :param router: 提供环境模块的路由器。
+    :param prepared: 已编译的程序及异步标记。
+    :param ctx: 生成代码可修改的上下文。
+    :param readonly: 是否仅允许只读工具。
+    :param policy: 导入、内置函数及属性访问策略。
+    :param timeout: 执行时限（秒）。
+    :param state: 记录是否尝试调用写入工具。
+    :returns: 执行结果、输出及写入尝试标记。
+    :raises CodeExecutionTimeout: 执行超过时限。
+    """
     bindings, _manifest = tool_bindings(router._modules)
     modules = {}
 

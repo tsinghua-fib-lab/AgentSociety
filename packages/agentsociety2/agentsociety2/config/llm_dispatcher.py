@@ -146,21 +146,40 @@ def _release_shared_quota() -> None:
         os.close(fd)
 
 
+async def _finish_shared_quota_release() -> None:
+    """在线程中归还共享配额，取消请求时也要等排队中的释放完成。"""
+    release = asyncio.get_running_loop().run_in_executor(None, _release_shared_quota)
+    try:
+        await asyncio.shield(release)
+    except asyncio.CancelledError:
+        await asyncio.shield(release)
+        raise
+
+
 # ═══════════════════════════════════════════════════════════
 # Errors / helpers
 # ═══════════════════════════════════════════════════════════
 
 
 class LLMDispatchError(RuntimeError):
-    """LLM 请求在重试耗尽后失败。"""
+    """调度器无法继续请求或已耗尽重试次数。"""
 
     def __init__(self, message: str, *, rate_limit_like: bool = False) -> None:
+        """记录请求失败的原因。
+
+        :param message: 调度失败说明。
+        :param rate_limit_like: 是否识别到限流或暂无可用部署的信号。
+        """
         super().__init__(message)
         self.rate_limit_like = rate_limit_like
 
 
 def is_rate_limit_like_error(error: Exception) -> bool:
-    """判断异常是否形似限流(429)。"""
+    """识别服务方或路由器返回的限流信号。
+
+    :param error: 模型请求抛出的异常。
+    :returns: 是否检测到 HTTP 429、路由器限流或暂时没有可用部署。
+    """
     from litellm.exceptions import RateLimitError
     from litellm.types.router import RouterRateLimitError
 
@@ -179,10 +198,11 @@ def is_rate_limit_like_error(error: Exception) -> bool:
 
 
 def rate_limit_retry_seconds(error: Exception, fallback: float) -> float:
-    """从限流错误中提取服务方要求的等待秒数,取不到则用 ``fallback`` 。
+    """优先读取 ``Retry-After`` 中的秒数，再从限流消息中查找等待时间。
 
-    DeepSeek / OpenAI 兼容网关常返回 ``Try again in N seconds`` 。无视它而只睡
-    1–4 秒会把重试烧成必然失败。
+    :param error: 服务方或路由器返回的异常。
+    :param fallback: 无法解析等待时间时使用的秒数。
+    :returns: 下次重试前建议等待的秒数。
     """
     response = getattr(error, "response", None)
     headers = getattr(response, "headers", None)
@@ -197,11 +217,10 @@ def rate_limit_retry_seconds(error: Exception, fallback: float) -> float:
 
 
 def is_context_limit_error(error: Exception) -> bool:
-    """判断请求在当前规模下是否永远不可能成功。
+    """检测上下文超限，避免重复提交相同的超长请求。
 
-    上下文超限错误是确定性的: 重试只会把同一个超长 prompt(整个运行中最贵的
-    请求)再发一遍,换来一次必然相同的失败。``call`` 对这类错误直接快速失败,
-    而不是烧掉 ``max_retries`` 次额外尝试。
+    :param error: 模型请求抛出的异常。
+    :returns: 异常类型或网关错误消息是否表明请求超出了上下文窗口。
     """
     from litellm.exceptions import ContextWindowExceededError
 
@@ -270,7 +289,7 @@ class _AdjustableSemaphore:
 
 
 class AdaptiveSemaphore:
-    """TCP 风格的 AIMD 自适应并发信号量(每进程一个)。
+    """每个 LLM 客户端在当前事件循环内使用的 AIMD 自适应并发信号量。
 
     ``max_limit=None`` 表示不设上限——AIMD(加性增/乘性减)自由探测,没有人为
     封顶,靠延迟变慢与限流错误来退避。LLM I/O 这类远端 API 才是真实天花板的
@@ -292,6 +311,21 @@ class AdaptiveSemaphore:
         baseline_percentile: float = 0.25,
         warmup_samples: int = 16,
     ) -> None:
+        """设置并发调整策略。每轮根据过载和慢请求的合计占比调整并发。
+
+        :param initial: 起始并发数。
+        :param min_limit: 退避时保留的最小并发数。
+        :param max_limit: 提升并发时的上限，``None`` 表示不设上限。
+        :param decrease_factor: 退避时当前并发数乘以的系数。
+        :param overload_threshold: 合计占比超过该值时降低并发。
+        :param min_round_size: 每轮至少等待完成的请求数。
+        :param round_sample_cap: 根据并发数确定每轮样本量时采用的上限，仍须满足最小样本量。
+        :param latency_degrade_factor: 延迟超过基线的该倍数时计为慢请求，无穷大表示停用。
+        :param slow_latency_ms: 慢请求的绝对延迟阈值，单位毫秒。为 ``None`` 时停用此阈值。
+        :param baseline_window: 计算基线时保留的最近成功请求数，至少为 8。
+        :param baseline_percentile: 延迟基线分位数，范围为 0 到 1。
+        :param warmup_samples: 启用相对延迟判断所需的成功样本数，应不超过窗口大小。
+        """
         self._sem = _AdjustableSemaphore(initial)
         self._limit = initial
         self._min = min_limit
@@ -318,14 +352,17 @@ class AdaptiveSemaphore:
 
     @property
     def limit(self) -> int:
+        """当前并发上限。退避时已发出的请求仍可继续执行。"""
         return self._limit
 
     @property
     def in_flight(self) -> int:
+        """已获取并发名额且尚未释放的请求数。"""
         return self._in_flight
 
     @property
     def baseline_latency_ms(self) -> float | None:
+        """最近成功请求的延迟基线，单位毫秒。预热样本不足时为 ``None``。"""
         if len(self._latency_window) < self._warmup_samples:
             return None
         ordered = sorted(self._latency_window)
@@ -333,15 +370,16 @@ class AdaptiveSemaphore:
         return ordered[idx]
 
     async def acquire(self) -> None:
+        """等待并占用一个并发名额。成功后应在 ``finally`` 中调用 ``release``。"""
         await self._sem.acquire()
         self._in_flight += 1
         self._peak_in_flight = max(self._peak_in_flight, self._in_flight)
 
     def _next_batch_limit(self, initial: int) -> int | None:
-        """Carry backpressure across short Ray tasks without sharing loop state.
+        """根据短批次的过载反馈计算下一批并发，不跨事件循环共享信号量。
 
-        :param initial: Configured start for a fresh task.
-        :returns: Reduced start for the next tick, or None for a fresh start.
+        :param initial: 新任务的起始并发数。
+        :returns: 下一批的并发上限。恢复到初始值时返回 ``None``。
         """
         # Full sampling rounds already adjusted the live semaphore. Short
         # tasks end before the first round, so inspect their remaining samples.
@@ -361,6 +399,10 @@ class AdaptiveSemaphore:
         return limit if limit < initial else None
 
     async def release(self, overloaded: bool = False) -> None:
+        """归还并发名额。当前轮次收集到足够样本后调整并发上限。
+
+        :param overloaded: 本次请求是否遇到限流、超时等过载信号。
+        """
         self._in_flight = max(0, self._in_flight - 1)
         async with self._adjust_lock:
             self._round_finished += 1
@@ -377,6 +419,11 @@ class AdaptiveSemaphore:
             await self._adjust()
 
     def record_latency(self, latency_ms: float, is_error: bool = False) -> None:
+        """在归还名额前记录延迟，更新延迟基线和本轮慢请求数。
+
+        :param latency_ms: 本次请求耗时，单位毫秒。
+        :param is_error: 失败请求不参与延迟统计。
+        """
         if is_error:
             return
         self._latency_window.append(latency_ms)
@@ -515,20 +562,12 @@ def _usage_field(obj: Any, key: str) -> Any:
 
 
 def extract_cached_tokens(response: Any) -> int:
-    """由服务方前缀缓存命中的 prompt token 数,否则为 0。
+    """提取服务方报告的输入前缀缓存命中量。
 
-    prompt 前缀缓存是服务方行为,各网关对命中计数落在哪里并无共识。按优先级
-    兼容我们见过的所有形态:
-
-    - ``usage.prompt_tokens_details.cached_tokens`` —— 规范字段。litellm 已把
-      DeepSeek 的 ``prompt_cache_hit_tokens`` 与 Anthropic 的
-      ``cache_read_input_tokens`` 折叠进该字段,对二者同样成立。
-    - ``usage.cached_tokens`` / ``usage.prompt_cache_hit_tokens`` /
-      ``usage.cache_read_input_tokens`` —— 供不经 litellm 规范化、直接透传
-      上游 usage 的网关回退使用。
-
-    它在每次补全的热路径上被调用,因此吞掉一切错误并返回 0,而不是冒险让请求
-    失败。
+    :param response: 模型响应对象或字典，优先读取 ``usage.prompt_tokens_details.cached_tokens``，
+        其次读取 ``usage`` 下的 ``cached_tokens``、``prompt_cache_hit_tokens`` 或
+        ``cache_read_input_tokens``。
+    :returns: 首个有效的正数计数，缺少数据时返回 0。
     """
     usage = _usage_field(response, "usage")
     if usage is None:
@@ -552,14 +591,10 @@ def extract_cached_tokens(response: Any) -> int:
 
 
 def merge_token_stats(*deltas: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
-    """把多份 token 统计增量纯函数式地合并进新 dict(无全局状态)。
+    """按模型累加调用和用量统计，不修改输入。
 
-    每个 agent Ray Task 返回自己的 :meth:`LLMClient.take_token_stats` 增量,
-    driver 用本函数把它们汇总。把累计值作为第一个参数传入即可跨 tick 累加,
-    例如 ``self._token_stats = merge_token_stats(self._token_stats, delta)`` 。
-
-    所有键都用 ``.get(..., 0)`` 读取,因此旧版本产出的增量(只有
-    ``calls``/``input``/``output``)在混合版本的 Ray 集群里仍能干净合并。
+    :param deltas: 各任务返回的增量。跨仿真步汇总时，可将累计值作为第一个参数。
+    :returns: 按模型名索引的调用次数、输入、输出和缓存命中 token 数，缺失项按 0 计算。
     """
     merged: dict[str, dict[str, int]] = {}
     for delta in deltas:
@@ -575,16 +610,13 @@ def merge_token_stats(*deltas: dict[str, dict[str, int]]) -> dict[str, dict[str,
 
 
 def cache_hit_rate(stats: dict[str, dict[str, int]]) -> float:
-    """token 统计上的 prompt 缓存命中率: ``cached_input / input`` 。
+    """用所有模型的缓存命中量之和除以输入总量。
 
-    结果夹在 ``[0, 1]``: Anthropic 形态的 usage 上报的 ``prompt_tokens``
-    *不含*缓存读取,直接透传该形态的网关会让朴素比值超过 1。原始计数保留在
-    统计里,了解自己网关约定的调用方可以自行重算。
+    部分网关的输入量不含缓存读取，原始比值可能超过 1。统计包含工具调用和问答，
+    评估单轮提示词布局时应查看对应的追踪记录。
 
-    注意分母是*全部*计费输入 token,包括一次性工具调用(世界描述、记忆整理)
-    以及结构上就是前缀唯一、命中率恒为 0% 的 ask 模式轮次。因此聚合命中率会
-    低估 ReAct 循环自身的命中率——评估 prompt 布局改动时,请优先看逐轮的
-    trace span。
+    :param stats: 按模型汇总的 token 统计。
+    :returns: 限制在 0 到 1 之间的命中率。输入总量不为正时返回 0。
     """
     total_input = sum(int(s.get("input", 0)) for s in stats.values())
     if total_input <= 0:
@@ -594,14 +626,10 @@ def cache_hit_rate(stats: dict[str, dict[str, int]]) -> float:
 
 
 def build_client_for_role(role: str) -> LLMClient:
-    """构建携带某角色连接参数的可序列化 :class:`LLMClient` 。
+    """按角色读取模型连接、采样和推理设置。
 
-    从 :class:`Config` 解析该角色的 ``(base_url, api_key, model_name)``,返回
-    只携带参数、可跨 Ray task 边界的 client;每个消费者在首次调用时于自己的
-    事件循环里构建自己的 Router + AIMD 信号量。
-
-    同时解析该角色的推理(thinking)设置——见
-    :func:`agentsociety2.config.config.get_llm_thinking` 。
+    :param role: 模型配置中的角色名，如 ``coder``。
+    :returns: 可跨 Ray 任务传递的客户端。首次请求时才在当前事件循环创建路由器和信号量。
     """
     from agentsociety2.config.config import (
         get_llm_api_type,
@@ -628,9 +656,10 @@ def build_client_for_role(role: str) -> LLMClient:
 
 
 def reasoning_fields(response: Any) -> dict[str, Any]:
-    """对原生 Messages 或显式开启推理的情形回放推理内容。
+    """提取下一轮请求需要回传的推理字段。
 
-    默认 Chat Completions 保持其原有的历史编码与 token 开销。
+    :param response: 包含首个候选消息和推理保留标记的模型响应。
+    :returns: 需要回传的 ``reasoning_content`` 和 ``thinking_blocks``。未启用保留时返回空字典。
     """
     metadata = getattr(response, "_hidden_params", {})
     if not isinstance(metadata, dict) or not metadata.get(
@@ -664,7 +693,13 @@ class ThinkingSettings:
     def request_kwargs(
         self, api_type: str = "openai", *, policy: str | None = None
     ) -> dict[str, Any]:
-        """生成真实的开/关指令,同时保留自定义 body 字段。"""
+        """按接口协议生成推理控制参数，保留无关的自定义请求字段。
+
+        :param api_type: 请求使用的接口协议。
+        :param policy: 仅覆盖本次请求的策略，省略时使用角色设置。
+        :returns: 可传给模型接口的关键字参数。``inherit`` 返回空字典。
+        :raises ValueError: 推理策略或控制格式不受支持。
+        """
         selected = policy or self.policy
         if selected == "inherit":
             return {}
@@ -938,13 +973,16 @@ class LLMClient:
         )
 
     def take_token_stats(self) -> dict[str, dict[str, int]]:
-        """返回并清空本 client 的 token 统计(一份增量)。"""
+        """取出自上次读取并清零以来的用量，随后清空计数器。
+
+        :returns: 按模型名汇总的调用次数、输入、输出和缓存命中 token 数。
+        """
         snapshot = {model: dict(s) for model, s in self._token_stats.items()}
         self._token_stats.clear()
         return snapshot
 
     def snapshot_token_stats(self) -> dict[str, dict[str, int]]:
-        """返回本 client token 统计的副本,不清空。"""
+        """复制各模型自上次清零以来的用量，不影响后续增量汇总。"""
         return {model: dict(s) for model, s in self._token_stats.items()}
 
     async def call(
@@ -958,15 +996,19 @@ class LLMClient:
         thinking: str = "inherit",
         **kwargs: Any,
     ) -> litellm.types.utils.ModelResponse:
-        """发送补全请求,带按循环的 AIMD 门控与重试。
+        """按当前事件循环的并发限制发送补全请求。
 
-        ``thinking`` 在此消费、绝不转发: ``"inherit"`` (默认)应用本 client 的
-        角色级 :class:`ThinkingSettings` ，``"on"`` 与 ``"off"`` 则为本次调用
-        发送显式指令。内置工具调用继承所配置的策略,使必须思考的模型在未选择
-        关闭策略时仍可用。
-
-        调用方在 ``kwargs`` 里传入的 ``reasoning_effort`` / ``extra_body`` 会
-        **整体替换** 角色级取值——不做深合并,因此实际发送内容始终可预测。
+        :param model: 模型名称，留空时使用客户端的默认模型。
+        :param messages: 当前对话的消息列表。
+        :param stream: 仅支持非流式调用，须为 ``False``。
+        :param max_retries: 首次请求之外的最大重试次数，设为 0 时不重试。
+        :param base_delay: 指数退避的初始等待秒数。
+        :param max_delay: 指数退避的最大等待秒数。
+        :param thinking: 使用 ``inherit`` 继承角色推理设置，或用 ``on``、``off`` 覆盖本次调用。
+        :param kwargs: 额外请求参数。``reasoning_effort`` 和 ``extra_body`` 分别整体替换同名的角色设置。
+        :returns: 模型补全响应。
+        :raises NotImplementedError: 请求流式响应。
+        :raises LLMDispatchError: 请求无法重试，或耗尽重试次数。
         """
         if stream:
             raise NotImplementedError(
@@ -986,10 +1028,8 @@ class LLMClient:
 
         for attempt in range(max_retries + 1):
             await sem.acquire()
-            # 跨进程共享配额(评审 P0):多实验并行时限制全机在途请求数。
-            # 未启用(默认)时 _acquire_shared_quota 立即返回,零开销;
-            # 超时抛 asyncio.TimeoutError,走本循环既有异常路径计入
-            # 重试(与限流同型处理)。
+            # 配额等待超时计入过载，取消和文件错误仅归还本地容量。
+            overloaded = False
             quota_held = False
             try:
                 await _acquire_shared_quota()
@@ -1006,11 +1046,9 @@ class LLMClient:
                     ) from e
                 continue
             finally:
-                # 等待配额失败（包括取消）时也必须归还本地容量。
                 if not quota_held:
-                    await sem.release(overloaded=False)
+                    await sem.release(overloaded=overloaded)
             t0 = time.monotonic()
-            overloaded = False
             retry_delay = 0.0
             try:
                 response = await router.acompletion(
@@ -1155,9 +1193,8 @@ class LLMClient:
                     )
             finally:
                 try:
-                    if quota_held and _SHARED_QUOTA_LIMIT > 0:
-                        # 在线程中等待计数锁，不阻塞事件循环。
-                        await asyncio.to_thread(_release_shared_quota)
+                    if _SHARED_QUOTA_LIMIT > 0:
+                        await _finish_shared_quota_release()
                 finally:
                     await sem.release(overloaded=overloaded)
             # 退避期间没有在途请求，不占共享额度和本地容量。

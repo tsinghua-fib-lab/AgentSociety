@@ -9,6 +9,11 @@ logger = get_logger()
 
 
 def find_free_ports(num_ports: int = 1) -> list[int]:
+    """临时绑定本机回环地址，向系统申请空闲 TCP 端口。
+
+    :param num_ports: 要查找的端口数。
+    :returns: 端口号列表，函数返回时已释放占用。
+    """
     ports: list[int] = []
     sockets = []
 
@@ -26,15 +31,13 @@ def find_free_ports(num_ports: int = 1) -> list[int]:
 def wait_for_port(
     host: str, port: int, timeout: float = 30.0, check_interval: float = 0.5
 ) -> bool:
-    """
-    Wait for a port to become available (listening).
+    """轮询 TCP 连接，等待服务开始监听。
 
-    :param host: The host to check (e.g., "localhost" or "127.0.0.1")
-    :param port: The port number to check
-    :param timeout: Maximum time to wait in seconds (default: 30.0)
-    :param check_interval: Time between checks in seconds (default: 0.5)
-
-    :returns: True if the port becomes available within the timeout, False otherwise
+    :param host: 目标主机名或 IPv4 地址。
+    :param port: 目标端口。
+    :param timeout: 允许轮询的时长（秒）。
+    :param check_interval: 两次连接尝试的间隔（秒）。
+    :returns: 连接成功时为真，轮询超时后为假。
     """
     start_time = time.time()
     while time.time() - start_time < timeout:

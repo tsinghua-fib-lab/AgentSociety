@@ -21,6 +21,7 @@ from pathlib import Path
 
 
 def main():
+    """设置父进程退出信号和资源限制，启动接收程序与转发工具调用的工作循环。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parent-pid", type=int, required=True)
     parser.add_argument("--numpy-path", required=True)

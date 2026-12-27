@@ -11,6 +11,7 @@ class WeatherEnvironment(EnvBase):
     """Demo env with weather/temperature tools for intervene + ask examples."""
 
     def __init__(self) -> None:
+        """将初始天气设为晴天、气温设为 25 摄氏度，地点表留空。"""
         super().__init__()
         self._weather = "sunny"
         self._temperature = 25
@@ -18,10 +19,18 @@ class WeatherEnvironment(EnvBase):
 
     @classmethod
     def description(cls) -> str:
+        """概述天气教学示例。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Onboarding demo: weather and temperature tools."
 
     @classmethod
     def init_description(cls) -> str:
+        """说明如何配置天气教学示例。
+
+        :returns: 默认天气、气温和可用工具说明。
+        """
         return """WeatherEnvironment: onboarding demo environment.
 
 No constructor kwargs. Default weather=sunny, temperature=25.
@@ -35,6 +44,10 @@ No constructor kwargs. Default weather=sunny, temperature=25.
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
+        """声明天气教学示例的工具并发约束。
+
+        :returns: 不允许并发调用，天气和地点由工具直接修改。
+        """
         return False
 
     @tool(readonly=True, kind="observe")
@@ -64,4 +77,8 @@ No constructor kwargs. Default weather=sunny, temperature=25.
         return f"The current temperature is {self._temperature}°C."
 
     async def step(self, tick: int, t: datetime) -> None:
-        return None
+        """保持当前天气和地点，只有显式调用工具时才更新。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        """

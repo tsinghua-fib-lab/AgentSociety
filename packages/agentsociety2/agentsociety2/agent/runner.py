@@ -271,7 +271,9 @@ async def _questionnaire_agent_batch_async(
     """
     from agentsociety2.society.questionnaire import QuestionnaireRunner
 
-    _seed_process("questionnaire", agent_class_name, t.isoformat(), step_count, agent_ids)
+    _seed_process(
+        "questionnaire", agent_class_name, t.isoformat(), step_count, agent_ids
+    )
 
     cls = _resolve_agent_class(agent_class_name, workspace_root)
     runner = QuestionnaireRunner()
@@ -361,7 +363,7 @@ def step_agent_batch(
     :param workspace_root: 存放 ``agent_<id:04d>`` 工作区的目录。
     :param agent_class_name: 已注册的 agent 类名。
     :param tick: 本次 step 的 tick 跨度(秒)。
-    :param t: 当前仿真时间。
+    :param t: 本步开始时的仿真时间。
     :param service_proxy: 共享服务句柄(env / llm / trace / replay),
         注入式提供,任务内从不重建。
     :param llm_limit: 同一批上轮限流后建议的起始并发。
@@ -393,25 +395,38 @@ def step_agent_batch(
     return {
         "results": results,
         "token_stats": service_proxy.take_token_stats(),
-        "llm_limit": client._next_batch_limit() if isinstance(client, LLMClient) else None,
+        "llm_limit": client._next_batch_limit()
+        if isinstance(client, LLMClient)
+        else None,
     }
 
 
 def _check_agent_workspaces(
     agent_ids: list[int], workspace_root: str, agent_class_name: str
 ) -> None:
-    """Check a resumed batch on a worker without creating or stepping agents.
+    """在工作进程检查恢复批次的目录，不创建智能体，也不推进仿真。
 
-    :param agent_ids: IDs from the saved batch.
-    :param workspace_root: Directory containing the agent workspaces.
-    :param agent_class_name: Registered class in the checkpoint.
-    :raises FileNotFoundError: An agent directory is missing on the worker.
+    :param agent_ids: 已保存批次中的智能体编号。
+    :param workspace_root: 存放智能体工作区的根目录。
+    :param agent_class_name: 检查点记录的智能体注册类名。
+    :raises FileNotFoundError: 缺少智能体目录或恢复所需的文件。
+    :raises ValueError: 标准智能体检查点格式无效。
     """
-    _resolve_agent_class(agent_class_name, workspace_root)
+    from agentsociety2.agent.base.agent import AgentBase, read_agent_state
+
+    cls = _resolve_agent_class(agent_class_name, workspace_root)
+    # 自定义入口可能完全绕开基类 restore，并采用自己的存档格式。
+    standard_state = (
+        getattr(cls, "restore", None) is AgentBase.restore
+        and getattr(cls.from_workspace, "__func__", None)
+        is AgentBase.from_workspace.__func__
+    )
     for agent_id in agent_ids:
         path = _workspace_for(workspace_root, agent_id)
         if not path.is_dir():
             raise FileNotFoundError(f"Cannot resume: missing agent workspace {path}")
+        if standard_state:
+            read_agent_state(path)
 
 
 check_agent_workspaces = _ray_remote(_check_agent_workspaces)

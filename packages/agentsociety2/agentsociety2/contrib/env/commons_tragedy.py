@@ -48,7 +48,10 @@ class CommonsTragedyEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明公地资源分配的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护剩余资源和待结算的申请。
+        """
         return True
 
     _env_state_columns: ClassVar[list[ColumnDef]] = [
@@ -67,11 +70,11 @@ class CommonsTragedyEnv(EnvBase):
         initial_pool_resources: int = 100,
         max_extraction_per_agent: int = 10,
     ):
-        """Initialize environment
+        """设置共享资源池和每人每轮的提取上限。
 
-        :param num_agents: Number of agents (default: 4)
-        :param initial_pool_resources: Initial resource pool size (default: 100)
-        :param max_extraction_per_agent: Maximum extraction per agent per round (default: 10)
+        :param num_agents: 参与人数。
+        :param initial_pool_resources: 资源池初始总量。
+        :param max_extraction_per_agent: 单个参与者一轮最多可申请的数量。
         """
         super().__init__()
 
@@ -139,7 +142,10 @@ class CommonsTragedyEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """Return AI-readable initialization guidance for this environment module"""
+        """说明如何配置公地资源分配。
+
+        :returns: 参与人数、资源总量和提取上限的配置示例。
+        """
         description = f"""{cls.__name__}: Commons Tragedy game environment module.
 
 **Description:** Manages a Tragedy of the Commons game where agents extract resources from a shared pool. The pool is depletable and if total extraction exceeds available resources, allocations are proportional.
@@ -162,7 +168,10 @@ class CommonsTragedyEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述公地资源分配。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Commons Tragedy game environment for shared-pool resource extraction decisions."
 
     @tool(readonly=True, kind="observe")
@@ -291,7 +300,10 @@ class CommonsTragedyEnv(EnvBase):
             return self.round_history.copy()
 
     async def init(self, start_datetime: datetime):
-        """Initialize the environment"""
+        """恢复初始资源总量，清空提取申请和历史记录。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         # Reset environment state for a new game
         self.current_pool_resources = self.initial_pool_resources
@@ -303,15 +315,10 @@ class CommonsTragedyEnv(EnvBase):
         self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """有申请即结算，资源不足时按比例分配，以实际提取量计收益。
 
-        This method is called by the environment router after agents have submitted their decisions.
-        All submissions for the current round are processed and the round is executed here,
-        ensuring atomicity and consistent state for the next round.
-
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

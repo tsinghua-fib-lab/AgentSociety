@@ -399,6 +399,7 @@ class EnvBase(metaclass=EnvMeta):
         return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
 
     def __init__(self):
+        """初始化环境时钟、工具管理器和调用记录，工作区及回放写入器稍后绑定。"""
         self.t = datetime.now()
 
         # Initialize tool call history storage
@@ -553,7 +554,7 @@ class EnvBase(metaclass=EnvMeta):
         """推进环境模块一个仿真步。
 
         :param tick: 本步时间跨度（秒）。
-        :param t: 本步结束后的仿真时间。
+        :param t: 本步开始时的仿真时间。
         :raises NotImplementedError: 基类不提供默认实现。
         """
         raise NotImplementedError

@@ -20,9 +20,9 @@ class PrisonersDilemmaAgent(AgentBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this agent class.
-        Includes parameter descriptions.
+        """提供囚徒困境参与者的初始化说明。
+
+        :returns: 供模型参考的参数说明和配置示例。
         """
         description = f"""{cls.__name__}: Agent for Prisoner's Dilemma game.
 
@@ -53,7 +53,12 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
 
     @classmethod
     def create(cls, workspace_path: Path, profile: dict, config: dict) -> None:
-        """Create the initial agent workspace."""
+        """初始化囚徒困境参与者的工作区，重置步数和决策记录。
+
+        :param workspace_path: 智能体目录，已有的 ``config.json`` 和 ``AGENT.json`` 将被覆盖。
+        :param profile: 参与者资料，未提供名称时根据 ``id`` 生成。
+        :param config: 保存到工作区的配置，恢复对局时只读取智能体状态。
+        """
         workspace_path = Path(workspace_path)
         workspace_path.mkdir(parents=True, exist_ok=True)
         (workspace_path / "config.json").write_text(
@@ -80,7 +85,12 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
     async def from_workspace(
         cls, workspace_path: Path, service_proxy: Any
     ) -> "PrisonersDilemmaAgent":
-        """Reconstruct a ready PrisonersDilemmaAgent from its workspace."""
+        """从智能体状态文件恢复按己方、对方排列的历轮行动。
+
+        :param workspace_path: 保存参与者资料与进度的智能体目录。
+        :param service_proxy: 用于绑定环境和模型服务的代理。
+        :returns: 已恢复进度的囚徒困境参与者。
+        """
         agent = cls()
         await agent._restore(workspace_path, service_proxy)
         return agent
@@ -100,7 +110,10 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
         self.history = list(meta.get("history", []))
 
     async def to_workspace(self, workspace_path: Path) -> None:
-        """Write current dynamic state (history) back to the workspace."""
+        """将当前步数、按己方、对方排列的历轮行动写回 ``AGENT.json``。
+
+        :param workspace_path: 已初始化的智能体目录。
+        """
         workspace_path = Path(workspace_path)
         (workspace_path / "AGENT.json").write_text(
             json.dumps(
@@ -120,7 +133,13 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
     async def ask(
         self, message: str, readonly: bool = True, *, t: datetime | None = None
     ) -> str:
-        """Answer questions"""
+        """以囚徒困境参与者的身份回答问题，不提交行动。
+
+        :param message: 要向参与者提出的问题。
+        :param readonly: 接口保留参数，两种取值均不改写博弈记录。
+        :param t: 可选的仿真时间，当前不参与回答生成。
+        :returns: 模型的回答，调用失败时返回错误信息。
+        """
         profile_str = self._build_profile_string()
         prompt = f"{profile_str}\n\n{message}"
         try:
@@ -138,7 +157,13 @@ This agent participates in a 10-round Prisoner's Dilemma game where two players 
             return f"[错误] {error_message}"
 
     async def step(self, tick: int, t: datetime) -> str:
-        """Execute one step - make action decision and submit to environment"""
+        """按双方历次行动决定本轮合作或背叛，并向环境提交选择。
+
+        :param tick: 本步时间跨度（秒），每次调用最多提交一次决策。
+        :param t: 本步开始时的仿真时间。
+        :returns: 本轮决策的提交结果。环境尚未初始化时返回提示。
+        :raises RuntimeError: 获取环境状态、生成决策或提交时出错。
+        """
         if self._env is None:
             return f"[{self.name}] Environment not initialized"
         self._step_count += 1

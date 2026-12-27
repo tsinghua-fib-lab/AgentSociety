@@ -36,6 +36,10 @@ class SetGlobalInformationResponse(BaseModel):
 class GlobalInformationEnv(EnvBase):
     @classmethod
     def is_concurrency_safe(cls) -> bool:
+        """声明全局信息共享的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护共享信息的读写。
+        """
         # Already self-protected by an internal asyncio.Lock around its single
         # shared field (_global_information), so concurrent tool calls are safe.
         return True
@@ -45,9 +49,7 @@ class GlobalInformationEnv(EnvBase):
     ]
 
     def __init__(self):
-        """
-        Initialize the Global Information Environment.
-        """
+        """将全局信息设为没有特殊事件的普通一天。"""
         super().__init__()
         self._default_global_information = (
             "It's a normal day without any special events."
@@ -90,9 +92,9 @@ class GlobalInformationEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions.
+        """说明如何配置全局信息共享。
+
+        :returns: 共享信息的作用和初始化方式。
         """
         description = f"""{cls.__name__}: Global information environment module.
 
@@ -110,7 +112,10 @@ No additional parameters required. This module only requires the llm parameter.
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述全局信息共享。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Global information environment for shared simulation-wide key-value context."
 
     @tool(readonly=True, kind="observe")
@@ -143,17 +148,20 @@ No additional parameters required. This module only requires the llm parameter.
         )
 
     async def init(self, start_datetime: datetime):
+        """恢复默认信息并重置步数。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         async with self._lock:
             self._global_information = self._default_global_information
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """保存当前所有参与者共享的信息快照。
 
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

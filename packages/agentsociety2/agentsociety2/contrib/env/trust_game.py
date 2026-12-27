@@ -73,7 +73,10 @@ class TrustGameEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明双人信任博弈的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护待结算的投资和返还。
+        """
         return True
 
     _env_state_columns: ClassVar[list[ColumnDef]] = [
@@ -93,11 +96,11 @@ class TrustGameEnv(EnvBase):
         initial_funds: int = 10,
         multiplication_factor: int = 3,
     ):
-        """Initialize environment
+        """设置配对规模和投资规则。
 
-        :param num_pairs: Number of Trustor-Trustee pairs (default: 4)
-        :param initial_funds: Initial coins per Trustor per round (default: 10)
-        :param multiplication_factor: Investment multiplication factor (default: 3)
+        :param num_pairs: 每轮参与交易的配对数量。
+        :param initial_funds: 投资方的初始资金。
+        :param multiplication_factor: 投资额转给受托方时的放大倍数。
         """
         super().__init__()
 
@@ -158,7 +161,10 @@ class TrustGameEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """Return AI-readable initialization guidance for this environment module"""
+        """说明如何配置双人信任博弈。
+
+        :returns: 配对数量、初始资金和投资倍数的配置示例。
+        """
         description = f"""{cls.__name__}: Trust Game environment module.
 
 **Description:** Manages a Trust Game where Trustors send coins to Trustees, which are multiplied, and Trustees return some coins back.
@@ -181,13 +187,19 @@ class TrustGameEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述双人信任博弈。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return (
             "Trust Game environment for trustor-trustee transfer and return decisions."
         )
 
     def set_partner_mapping(self, partner_mapping: dict[str, str]):
-        """Set partner mapping (trustor_name -> trustee_name, trustee_name -> trustor_name)"""
+        """指定每位投资方的受托方。
+
+        :param partner_mapping: 以投资方名称为键、受托方名称为值的映射。
+        """
         self.partner_mapping = partner_mapping
 
     def _auto_setup_partner_mapping(self) -> None:
@@ -221,7 +233,7 @@ class TrustGameEnv(EnvBase):
         Submit investment decision for a trustor.
 
         :param trustor_name: The trustor's full name (format: "Agent-{id}_Trustor_G{game_num}")
-        :param Example: "Agent-1_Trustor_G1", "Agent-2_Trustor_G2"
+            Example: "Agent-1_Trustor_G1", "Agent-2_Trustor_G2"
         :param investment: The investment amount (0 to initial_funds)
 
         :returns: Response containing submission status.
@@ -262,8 +274,8 @@ class TrustGameEnv(EnvBase):
         Submit return decision for a trustee.
 
         :param trustee_name: The trustee's full name (format: "Agent-{id}_Trustee_G{game_num}")
-        :param Example: "Agent-5_Trustee_G1", "Agent-6_Trustee_G2"
-        :param IMPORTANT: Use the exact trustee name, NOT the agent ID number!
+            Example: "Agent-5_Trustee_G1", "Agent-6_Trustee_G2"
+            Use the exact trustee name, not the numeric agent ID.
         :param return_amount: The return amount (0 to received_amount)
 
         :returns: Response containing submission status.
@@ -304,7 +316,7 @@ class TrustGameEnv(EnvBase):
         Get data for a specific trustor-trustee pair from the last round.
 
         :param trustor_name: The trustor's full name (format: "Agent-{id}_Trustor_G{game_num}")
-        :param Example: "Agent-1_Trustor_G1", "Agent-3_Trustor_G2"
+            Example: "Agent-1_Trustor_G1", "Agent-3_Trustor_G2"
 
         :returns: Response containing pair data from the last round.
         """
@@ -340,7 +352,7 @@ class TrustGameEnv(EnvBase):
         This is a convenience method for trustees who know their own name but need to find their partner's data.
 
         :param trustee_name: The trustee's full name (format: "Agent-{id}_Trustee_G{game_num}")
-        :param Example: "Agent-2_Trustee_G1", "Agent-4_Trustee_G2"
+            Example: "Agent-2_Trustee_G1", "Agent-4_Trustee_G2"
 
         :returns: Response containing pair data from the last round.
         """
@@ -558,7 +570,10 @@ class TrustGameEnv(EnvBase):
             }
 
     async def init(self, start_datetime: datetime):
-        """Initialize the environment"""
+        """清除历轮交易以及待结算的投资和返还。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         self.round_number = 0
         self.round_history.clear()
@@ -567,13 +582,10 @@ class TrustGameEnv(EnvBase):
         self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """所有配对均提交投资和返还后，分别计算双方收益。
 
-        Executes a round if all trustors and trustees have submitted their decisions.
-
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

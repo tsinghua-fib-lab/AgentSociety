@@ -17,12 +17,21 @@ class XmlParseError(ValueError):
     """Raised when an LLM XML payload cannot be repaired or parsed."""
 
     def __init__(self, message: str, *, raw_content: str | None = None) -> None:
+        """保留解析失败时的文本，便于定位格式问题。
+
+        :param message: 失败原因。
+        :param raw_content: 发生错误的原文或修复后的 XML。
+        """
         super().__init__(message)
         self.raw_content = raw_content
 
 
 def extract_xml(content: str) -> str:
-    """Extract an XML document from raw model text or a fenced ``xml`` block."""
+    """从模型回复或 Markdown 代码块中提取 XML 片段。
+
+    :param content: 模型回复原文。
+    :returns: 候选 XML，找不到起始标签时返回空字符串。
+    """
     raw = (content or "").strip()
     if not raw:
         return ""
@@ -43,7 +52,12 @@ def extract_xml(content: str) -> str:
 
 
 def parse_xml_root(content: str) -> ET.Element:
-    """Repair and parse LLM XML into an ElementTree root."""
+    """提取模型生成的 XML，按不可信输入修复后解析。
+
+    :param content: 可能带有说明文字或代码围栏的模型回复。
+    :returns: 解析出的根元素。
+    :raises XmlParseError: 没有 XML 内容或修复后仍无法解析。
+    """
     xml_str = extract_xml(content)
     if not xml_str:
         raise XmlParseError("No XML content extracted", raw_content=content)
@@ -57,7 +71,11 @@ def parse_xml_root(content: str) -> ET.Element:
 
 
 def element_to_value(el: ET.Element) -> Any:
-    """Convert an XML element into str / bool / list / dict values."""
+    """递归转换 XML 元素，将布尔文本、重复标签和嵌套字段转换为 Python 值。
+
+    :param el: 要转换的元素。
+    :returns: 字符串、布尔值、列表或字典。
+    """
     children = list(el)
     if not children:
         text = (el.text or "").strip()
@@ -99,7 +117,13 @@ def element_to_value(el: ET.Element) -> Any:
 
 
 def parse_xml_object(content: str, *, root_tag: str) -> dict[str, Any]:
-    """Parse LLM XML and return the children of ``root_tag`` as a dict."""
+    """在回复中定位指定标签，将它的直接子元素转换为字段。
+
+    :param content: 模型回复原文。
+    :param root_tag: 对象对应的标签名，也可位于文档根元素之下。
+    :returns: 以子标签名为键的字典。
+    :raises XmlParseError: XML 无法解析或找不到指定标签。
+    """
     root = parse_xml_root(content)
     node = root if root.tag == root_tag else root.find(root_tag)
     if node is None:
@@ -113,7 +137,11 @@ def parse_xml_object(content: str, *, root_tag: str) -> dict[str, Any]:
 
 
 def normalize_steps(raw_steps: Any) -> list[dict[str, Any]]:
-    """Normalize ``steps`` / ``step`` XML shapes into a list of step dicts."""
+    """统一单步、步骤列表和嵌套 ``step`` 标签的表示。
+
+    :param raw_steps: 从 XML 转换得到的步骤数据。
+    :returns: 按原始顺序排列的步骤字典列表，无有效步骤时为空。
+    """
     if raw_steps is None:
         return []
     if isinstance(raw_steps, dict):
@@ -133,7 +161,12 @@ def normalize_steps(raw_steps: Any) -> list[dict[str, Any]]:
 
 
 def normalize_args(raw_args: Any) -> dict[str, Any]:
-    """Normalize step ``args`` into a plain dict (empty if absent)."""
+    """将步骤参数转换为独立字典。
+
+    :param raw_args: 从步骤中读取的 ``args``。
+    :returns: 参数的浅拷贝，缺失或空字符串时返回空字典。
+    :raises XmlParseError: 非空参数不是字典。
+    """
     if raw_args is None or raw_args == "":
         return {}
     if isinstance(raw_args, dict):

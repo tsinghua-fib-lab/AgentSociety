@@ -722,10 +722,20 @@ if len(_OPERATION_REGISTRY) != len(_SPECS):  # pragma: no cover - import-time gu
 
 
 def operation_registry() -> Mapping[str, AnalysisOperationSpec]:
+    """获取分析操作的注册表。
+
+    :returns: 按操作标识索引的操作定义。
+    """
     return _OPERATION_REGISTRY
 
 
 def get_operation_spec(operation_id: str) -> AnalysisOperationSpec:
+    """查找单个分析操作的定义。
+
+    :param operation_id: 要查询的操作标识。
+    :returns: 操作所需的输入、能力和阶段约束。
+    :raises KeyError: 标识未注册。
+    """
     return _OPERATION_REGISTRY[operation_id]
 
 
@@ -735,6 +745,13 @@ def operation_specs_for_phase(
     passed_gates: Iterable[str] = (),
     current_gate_pass: bool = False,
 ) -> tuple[AnalysisOperationSpec, ...]:
+    """按阶段和检查点状态筛选工作流操作。
+
+    :param phase: 当前分析阶段。
+    :param passed_gates: 已通过校验的阶段集合。
+    :param current_gate_pass: 当前阶段是否已通过校验。
+    :returns: 按工作流顺序及操作标识排序的定义元组。
+    """
     passed = set(passed_gates)
     selected = [
         spec
@@ -756,6 +773,10 @@ def operation_specs_for_phase(
 
 
 def workflow_operations_by_phase() -> dict[str, list[str]]:
+    """按阶段归类有工作流顺序的操作。
+
+    :returns: 阶段名到有序操作标识列表的映射。
+    """
     return {
         phase: [
             spec.id

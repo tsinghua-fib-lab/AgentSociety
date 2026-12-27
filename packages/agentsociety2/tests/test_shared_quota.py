@@ -208,6 +208,8 @@ async def test_admission_failure_returns_local_capacity(monkeypatch, failure):
         await client.call(max_retries=1)
     assert sem.acquire.await_count > 0
     assert sem.release.await_count == sem.acquire.await_count
+    for call in sem.release.await_args_list:
+        assert call.kwargs["overloaded"] is (failure == "timeout")
     client._router.acompletion.assert_not_awaited()
 
 
@@ -437,3 +439,68 @@ async def test_ray_startup_error_keeps_cause_and_restores_environment(monkeypatc
     assert ("RAY_TMPDIR" in str(getattr(error, "__notes__", []))) == too_long
     assert os.environ["RAY_ENABLE_UV_RUN_RUNTIME_ENV"] == "1"
     assert ray_constants.RAY_ENABLE_UV_RUN_RUNTIME_ENV is True
+
+
+@pytest.mark.asyncio
+async def test_cancellation_cannot_drop_queued_quota_release(monkeypatch, tmp_path):
+    """共享额度归还还在线程池排队时取消，请求也必须等到归还完成。"""
+    from unittest.mock import AsyncMock
+
+    from agentsociety2.config import llm_dispatcher as d
+
+    _patch_env(monkeypatch, tmp_path, limit=1)
+    client = d.LLMClient("test", "http://localhost:1", "test")
+    client._ensure_runtime = lambda: None
+    client._sem = d.AdaptiveSemaphore(initial=1)
+    client._router = AsyncMock()
+    client._router.acompletion.side_effect = asyncio.CancelledError
+    loop = asyncio.get_running_loop()
+    queued = loop.create_future()
+    release = loop.create_future()
+
+    def enqueue(executor, fn, *args):
+        queued.set_result((fn, args))
+        return release
+
+    monkeypatch.setattr(loop, "run_in_executor", enqueue)
+    request = asyncio.create_task(client.call())
+    fn, args = await asyncio.wait_for(queued, 2)
+    request.cancel()
+    await asyncio.sleep(0)
+    assert not release.cancelled()
+    assert not request.done()
+    release.set_result(fn(*args))
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    assert Path(d._SHARED_QUOTA_FILE).read_text() == "0"
+    assert client._sem.in_flight == 0
+
+
+@pytest.mark.asyncio
+async def test_quota_timeout_reduces_next_batch_even_after_success(monkeypatch):
+    """三路请求先等配额超时再重试成功，下一批应降低并发。"""
+    from unittest.mock import AsyncMock
+
+    from agentsociety2.config import llm_dispatcher as d
+
+    monkeypatch.setattr(d, "_SHARED_QUOTA_LIMIT", 0)
+    barrier = asyncio.Barrier(3)
+    attempts = 0
+
+    async def admit():
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 3:
+            await asyncio.wait_for(barrier.wait(), 2)
+            raise TimeoutError
+
+    monkeypatch.setattr(d, "_acquire_shared_quota", admit)
+    client = d.LLMClient("test", "http://localhost:1", "test")
+    client._ensure_runtime = lambda: None
+    client._sem = d.AdaptiveSemaphore(initial=3)
+    client._router = AsyncMock()
+    client._router.acompletion.return_value = object()
+    await asyncio.gather(*(client.call(max_retries=1) for _ in range(3)))
+    assert attempts == 6
+    assert client._router.acompletion.await_count == 3
+    assert client._sem._next_batch_limit(8) == 2

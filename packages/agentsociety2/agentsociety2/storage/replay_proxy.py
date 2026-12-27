@@ -55,6 +55,11 @@ class ReplayProxy:
         self._sink = None
 
     async def write(self, table: str, data: dict[str, Any]) -> None:
+        """通过当前进程的回放写入器追加单行，未启用回放时跳过。
+
+        :param table: 回放表名。
+        :param data: 要追加的字段及其值。
+        """
         if not self.enabled:
             return
         sink = self._get_sink()
@@ -63,6 +68,11 @@ class ReplayProxy:
         await sink.write(table, data)
 
     async def write_batch(self, table: str, rows: list[dict[str, Any]]) -> None:
+        """批量追加到同一张回放表，未启用回放时跳过。
+
+        :param table: 回放表名。
+        :param rows: 要写入的行列表。
+        """
         if not self.enabled:
             return
         sink = self._get_sink()
@@ -71,6 +81,10 @@ class ReplayProxy:
         await sink.write_batch(table, rows)
 
     async def register_table(self, schema: Any) -> None:
+        """将回放表结构登记到本地目录的 ``_schema.json``。
+
+        :param schema: 包含表名及字段定义的表结构。
+        """
         if not self.enabled:
             return
         sink = self._get_sink()
@@ -79,6 +93,11 @@ class ReplayProxy:
         await sink.register_table(schema)
 
     async def register_dataset(self, spec: Any, columns: Any) -> None:
+        """登记回放数据集及其列定义。
+
+        :param spec: 数据集标识及元数据。
+        :param columns: 数据集的列定义列表。
+        """
         if not self.enabled:
             return
         sink = self._get_sink()
@@ -87,6 +106,7 @@ class ReplayProxy:
         await sink.register_dataset(spec, columns)
 
     async def close(self) -> None:
+        """关闭并释放当前进程的回放写入器，下次写入时按需重建。"""
         sink = self._sink
         if sink is not None:
             await sink.close()

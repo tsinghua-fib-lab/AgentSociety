@@ -44,6 +44,11 @@ SYNTHESIS_DIMENSION_KEYS = (
 
 
 def report_content_fingerprint(presentation_dir: Path) -> str:
+    """按固定顺序拼接已有的中英文 Markdown 和 HTML 报告并计算指纹。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 内容 SHA-256 摘要的前 24 个十六进制字符。
+    """
     parts: list[bytes] = []
     for name in (
         "report_zh.md",
@@ -59,6 +64,11 @@ def report_content_fingerprint(presentation_dir: Path) -> str:
 
 
 def synthesis_content_fingerprint(synthesis_dir: Path) -> str:
+    """计算已有中英文综合报告的联合内容指纹。
+
+    :param synthesis_dir: 跨假设综合报告的发布目录。
+    :returns: 内容 SHA-256 摘要的前 24 个十六进制字符。
+    """
     parts: list[bytes] = []
     for name in (
         "synthesis_report_zh.md",
@@ -75,12 +85,25 @@ def synthesis_content_fingerprint(synthesis_dir: Path) -> str:
 def save_report_review(
     workspace: Path, hypothesis_id: str, review: ReportQualityReview
 ) -> Path:
+    """将单个假设的报告质量评审保存为 JSON。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param review: 待保存的假设报告评审。
+    :returns: 评审文件路径。
+    """
     path = hypothesis_report_review_path(workspace, hypothesis_id)
     save_model_to_file(path, review)
     return path
 
 
 def save_synthesis_review(workspace: Path, review: SynthesisQualityReview) -> Path:
+    """保存跨假设报告的质量评审。
+
+    :param workspace: 工作区根目录。
+    :param review: 待保存的综合评审。
+    :returns: 综合报告评审文件路径。
+    """
     path = synthesis_report_review_path(workspace)
     save_model_to_file(path, review)
     return path
@@ -89,6 +112,12 @@ def save_synthesis_review(workspace: Path, review: SynthesisQualityReview) -> Pa
 def load_report_review(
     workspace: Path, hypothesis_id: str
 ) -> ReportQualityReview | None:
+    """读取单个假设的报告评审。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 评审记录，文件不存在时为 None。
+    """
     path = hypothesis_report_review_path(workspace, hypothesis_id)
     if not path.exists():
         return None
@@ -96,6 +125,11 @@ def load_report_review(
 
 
 def load_synthesis_review(workspace: Path) -> SynthesisQualityReview | None:
+    """读取工作区的综合报告评审。
+
+    :param workspace: 工作区根目录。
+    :returns: 评审记录，文件不存在时为 None。
+    """
     path = synthesis_report_review_path(workspace)
     if not path.exists():
         return None
@@ -107,6 +141,13 @@ def validate_report_review(
     hypothesis_id: str,
     presentation_dir: Path,
 ) -> ValidationResult:
+    """核验报告版本、评审结论、各项得分和遗留阻塞问题。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 单份报告的评审校验结果及修改建议。
+    """
     issues: list[ValidationIssue] = []
     path = hypothesis_report_review_path(workspace, hypothesis_id)
     if not path.exists():
@@ -196,6 +237,12 @@ def validate_report_review(
 
 
 def validate_synthesis_review(workspace: Path, synthesis_dir: Path) -> ValidationResult:
+    """检查综合评审是否对应当前版本并满足发布评分条件。
+
+    :param workspace: 工作区根目录。
+    :param synthesis_dir: 跨假设综合报告的发布目录。
+    :returns: 综合报告的评审校验结果和未达标项目。
+    """
     issues: list[ValidationIssue] = []
     path = synthesis_report_review_path(workspace)
     if not path.exists():

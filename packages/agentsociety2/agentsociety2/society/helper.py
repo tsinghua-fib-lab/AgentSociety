@@ -88,7 +88,7 @@ class AgentSocietyHelper:
             重建回调）。必填。
         :param max_steps: 每次 ask/intervene 的最大计划步数。
         :param max_replans: 失败时的最大重规划次数。
-        :param max_llm_call_retry: 每次规划/总结调用的最大 LLM 重试次数。
+        :param max_llm_call_retry: 每次规划或总结时调用模型的次数上限，含首次调用，至少为 1。
         """
         self._dispatcher = build_client_for_role("coder")
         self._model_name = get_model_name("coder")
@@ -152,9 +152,19 @@ class AgentSocietyHelper:
 
     # ---- public API ----
     async def ask(self, question: str) -> str:
+        """使用只读工具查询仿真状态。
+
+        :param question: 关于环境或智能体的自然语言问题。
+        :returns: 直接答案、根据查询结果生成的总结或失败说明。
+        """
         return await self._run(question, readonly=True)
 
     async def intervene(self, instruction: str) -> str:
+        """按自然语言指令执行干预，允许调用写入工具。
+
+        :param instruction: 干预对象和期望的变化。
+        :returns: 执行结果或失败说明。已完成的写入不会因后续步骤失败而自动回滚。
+        """
         return await self._run(instruction, readonly=False)
 
     # ---- internal: Plan-and-Execute loop ----

@@ -83,6 +83,7 @@ def test_ray_registry_skips_training_and_external_memory_imports(tmp_path):
     """Worker discovery must leave optional runtimes unloaded."""
     env = os.environ.copy()
     env.pop("AGENTSOCIETY_LLM_RAY_MAX_WORKERS", None)
+    env["WORKSPACE_PATH"] = str(tmp_path)
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     result = subprocess.run(
         [

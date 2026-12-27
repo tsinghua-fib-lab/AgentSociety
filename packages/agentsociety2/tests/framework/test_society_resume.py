@@ -343,8 +343,32 @@ async def test_resume_checks_worker_paths_before_any_tick(tmp_path, monkeypatch)
     agent.mkdir(parents=True)
     state = agent / "AGENT.json"
     state.write_text('{"step_count": 7}')
+    with pytest.raises(FileNotFoundError, match="config.json"):
+        await society.init()
+    config = agent / "config.json"
+    for broken in ("{", "[]"):
+        config.write_text(broken)
+        with pytest.raises(ValueError, match="config.json"):
+            await society.init()
+    config.write_text("{}")
+    router.init.assert_not_awaited()
+    assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
     await society.init()
     router.init.assert_awaited_once()
     check.assert_awaited_with([1], str(tmp_path / "agents"), "PersonAgent")
     assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
     assert state.read_text() == '{"step_count": 7}'
+
+
+@pytest.mark.asyncio
+async def test_preflight_respects_an_agent_with_its_own_workspace_loader(tmp_path):
+    from agentsociety2.agent.runner import _check_agent_workspaces
+    from agentsociety2.contrib.agent.public_goods_agent import PublicGoodsAgent
+
+    directory = tmp_path / "agent_0001"
+    directory.mkdir()
+    (directory / "AGENT.json").write_text('{"id": 1, "step_count": 6}')
+    _check_agent_workspaces([1], str(tmp_path), "PublicGoodsAgent")
+    proxy = SimpleNamespace(env=None, llm=SimpleNamespace(default=None))
+    restored = await PublicGoodsAgent.from_workspace(directory, proxy)
+    assert restored._step_count == 6

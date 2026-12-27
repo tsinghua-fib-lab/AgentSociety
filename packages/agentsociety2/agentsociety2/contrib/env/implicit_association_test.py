@@ -58,7 +58,10 @@ class ImplicitAssociationTestEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明内隐联想测验的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护作答记录与试次进度。
+        """
         return True
 
     _agent_state_columns: ClassVar[list[ColumnDef]] = [
@@ -1271,11 +1274,10 @@ class ImplicitAssociationTestEnv(EnvBase):
     ]
 
     def __init__(self, agent_ids: list[int], trials: list[dict] | None = None):
-        """
-        Initialize the Implicit Association Test environment.
+        """为参与者指定同一组测验试次。
 
-        :param agent_ids: List of agent IDs participating in the experiment
-        :param trials: Optional custom trial sequence. If None, uses STANDARD_TRIALS
+        :param agent_ids: 参与实验的智能体编号列表。
+        :param trials: 有序试次列表，省略时使用 ``STANDARD_TRIALS``。
         """
         super().__init__()
 
@@ -1335,9 +1337,9 @@ class ImplicitAssociationTestEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置内隐联想测验。
+
+        :returns: 参与者配置与试次序列说明。
         """
         description = f"""{cls.__name__}: Implicit Association Test (IAT) experiment environment module.
 
@@ -1358,7 +1360,10 @@ class ImplicitAssociationTestEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述内隐联想测验。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return (
             "Implicit Association Test environment for measuring implicit associations."
         )
@@ -1578,8 +1583,9 @@ class ImplicitAssociationTestEnv(EnvBase):
             return result
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module.
+        """清空作答记录，将每位参与者的进度重置到首个试次。
+
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         async with self._lock:
@@ -1588,11 +1594,10 @@ class ImplicitAssociationTestEnv(EnvBase):
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """汇总每人的试次进度、正确率和平均反应时并写入状态。
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.current_datetime = t
@@ -1636,10 +1641,9 @@ class ImplicitAssociationTestEnv(EnvBase):
         self._step_counter += 1
 
     def get_results(self) -> dict[int, list[dict]]:
-        """
-        Get all trial responses (synchronous method for result extraction).
+        """获取作答记录与试次进度的副本。
 
-        :returns: Dictionary mapping agent_id to list of response dictionaries
+        :returns: 按参与者编号分组、按作答顺序排列的反应记录。
         """
         return {
             agent_id: [response.copy() for response in responses]

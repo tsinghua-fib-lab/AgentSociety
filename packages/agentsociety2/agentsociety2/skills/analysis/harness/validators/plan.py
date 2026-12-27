@@ -13,7 +13,12 @@ from agentsociety2.skills.analysis.harness.validators._helpers import (
 def validate_plan(
     plan: AnalysisPlan, *, plan_path: Path | None = None
 ) -> ValidationResult:
+    """核对分析计划中的研究问题、指标、目标表和验证性结论。
 
+    :param plan: 待检查的分析计划。
+    :param plan_path: 提供时额外核对计划文件是否存在。
+    :returns: 缺失的计划要素及修改建议。
+    """
     issues = []
     if not plan.research_question.strip():
         issues.append(

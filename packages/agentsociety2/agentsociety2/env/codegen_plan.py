@@ -75,7 +75,12 @@ _FUNCTIONS = {
 
 
 def compile_plan(tree, allowed_builtins):
-    """Return immutable instructions, or None for the isolated Python backend."""
+    """把受支持的语法树编译为不可变的工具调用计划。
+
+    :param tree: 已解析的 Python 语法树。
+    :param allowed_builtins: 允许使用的内置名称。
+    :returns: 指令序列。节点过多或含不支持的语法时返回 ``None``，由隔离后端执行。
+    """
     if sum(1 for _ in ast.walk(tree)) > 512:
         return None
     enabled = set(allowed_builtins) | _EXCEPTIONS | {"print", "getattr", "hasattr"}
@@ -273,6 +278,12 @@ def compile_plan(tree, allowed_builtins):
 
 
 def data_index(value, key):
+    """读取数据容器的元素，限制数组索引的类型和规模。
+
+    :param value: 字典、列表、元组、字符串或 NumPy 数组。
+    :param key: 索引或映射键。
+    :raises TypeError: 不支持对该对象执行索引。
+    """
     if type(value) in {dict, list, tuple, str}:
         return value[key]
     if not isinstance(value, np.ndarray):
@@ -311,6 +322,17 @@ def data_index(value, key):
 
 
 async def execute_plan(router, plan, ctx, readonly, timeout, state):
+    """解释执行工具调用计划，结束时将上下文同步回调用方。
+
+    :param router: 提供工具和内置函数白名单的路由器。
+    :param plan: 编译后的指令序列。
+    :param ctx: 调用上下文，执行失败时也会同步。
+    :param readonly: 是否仅允许只读工具。
+    :param timeout: 执行时限（秒）。
+    :param state: 记录是否尝试调用写入工具。
+    :returns: 执行结果及输出，失败时包含错误信息和可序列化的部分结果。
+    :raises CodeExecutionTimeout: 计划执行超时。
+    """
     bindings, _manifest = tool_bindings(router._modules)
     scope = {
         **{

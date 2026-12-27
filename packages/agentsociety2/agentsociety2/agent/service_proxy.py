@@ -34,15 +34,34 @@ class EnvLike(Protocol):
         trace_id: str | None = None,
         parent_span_id: str | None = None,
     ) -> tuple[dict, str]:
+        """执行环境指令，返回更新后的上下文和回答。
+
+        :param ctx: 本次调用的上下文。
+        :param instruction: 要执行的自然语言指令。
+        :param readonly: 是否限制为只读工具。
+        :param template_mode: 是否启用模板模式。
+        :param trace_id: 所属追踪的标识。
+        :param parent_span_id: 父跨度的标识。
+        """
         raise NotImplementedError
 
     def set_current_time(self, t: Any) -> None:
+        """在智能体行动前同步环境时钟。
+
+        :param t: 当前仿真时间。
+        """
         raise NotImplementedError
 
     async def step(self, tick: int, t: Any) -> None:
+        """推进环境中各模块的状态。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        """
         raise NotImplementedError
 
     async def get_world_description(self) -> str:
+        """返回供智能体理解环境的世界描述。"""
         raise NotImplementedError
 
 
@@ -58,6 +77,15 @@ class LLMClientLike(Protocol):
         thinking: str = "inherit",
         **kwargs: Any,
     ) -> Any:
+        """提交一次模型补全请求。
+
+        :param model: 目标模型名。
+        :param messages: 按对话顺序排列的消息。
+        :param stream: 是否流式返回。
+        :param thinking: 本次推理策略，``inherit`` 沿用角色配置。
+        :param kwargs: 额外的模型请求参数。
+        :returns: 模型响应或响应流。
+        """
         raise NotImplementedError
 
 
@@ -66,9 +94,14 @@ class TraceLike(Protocol):
     """Trace writer 协议。"""
 
     def append_record(self, record: dict[str, Any]) -> None:
+        """追加一条追踪记录。
+
+        :param record: 包含追踪标识及跨度信息的记录。
+        """
         raise NotImplementedError
 
     def flush(self) -> None:
+        """将尚未写出的追踪记录交给存储层。"""
         raise NotImplementedError
 
 
@@ -77,6 +110,11 @@ class ReplayLike(Protocol):
     """Replay writer 协议。"""
 
     async def write_batch(self, table: str, rows: list[dict[str, Any]]) -> None:
+        """向同一回放表批量写入记录。
+
+        :param table: 目标表名。
+        :param rows: 按写入顺序排列的行数据。
+        """
         raise NotImplementedError
 
 

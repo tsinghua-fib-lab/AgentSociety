@@ -49,17 +49,33 @@ FIGURE_MM: dict[str, float] = {
 
 
 def mm_to_inches(mm: float) -> float:
+    """将印刷尺寸换算为英寸。
+
+    :param mm: 毫米数。
+    :returns: 对应的英寸数。
+    """
     return mm / 25.4
 
 
 def report_figsize(
     width_mm: float = 120.0, aspect: float = 0.62
 ) -> tuple[float, float]:
+    """按指定宽度和高宽比计算 Matplotlib 画布尺寸。
+
+    :param width_mm: 画布宽度，单位为毫米。
+    :param aspect: 画布高度与宽度之比。
+    :returns: 以英寸表示的宽、高二元组。
+    """
     w = mm_to_inches(width_mm)
     return (w, w * aspect)
 
 
 def apply_report_style(*, font_size: float = 7.0, display_scale: float = 1.45) -> None:
+    """将报告的字体、线宽和颜色写入全局 Matplotlib 配置。
+
+    :param font_size: 基准字号，单位为磅。
+    :param display_scale: 屏幕显示时的字号缩放倍数。
+    """
     import matplotlib.pyplot as plt
 
     size = font_size * display_scale
@@ -99,6 +115,11 @@ def apply_report_style(*, font_size: float = 7.0, display_scale: float = 1.45) -
 def apply_seaborn_report_style(
     *, palette: str = "colorblind", context: str = "paper"
 ) -> None:
+    """设置 Seaborn 主题，并应用报告的 Matplotlib 样式。
+
+    :param palette: Seaborn 调色板名称。
+    :param context: 控制图形元素比例的绘图场景。
+    """
     import seaborn as sns
 
     sns.set_theme(style="ticks", context=context, palette=palette, font_scale=1.0)
@@ -156,6 +177,11 @@ def _brand_icon_candidates() -> tuple[Path, ...]:
 
 
 def brand_icon_source_path() -> Path:
+    """按候选路径顺序查找官方品牌图标。
+
+    :returns: 首个可用的 SVG 文件路径。
+    :raises FileNotFoundError: 所有候选路径均无图标。
+    """
     candidates = _brand_icon_candidates()
     for candidate in candidates:
         if candidate.is_file():
@@ -194,6 +220,11 @@ def _apply_page_tint_to_svg(svg_text: str) -> str:
 
 
 def write_page_tinted_brand_icon(dest: Path) -> Path:
+    """为品牌图标应用页面配色并写入 SVG，必要时创建父目录。
+
+    :param dest: 目标 SVG 路径。
+    :returns: 写入文件的绝对路径。
+    """
     src = brand_icon_source_path()
     tinted = _apply_page_tint_to_svg(src.read_text(encoding="utf-8"))
     dest = dest.resolve()
@@ -203,6 +234,11 @@ def write_page_tinted_brand_icon(dest: Path) -> Path:
 
 
 def ensure_brand_icon(assets_dir: Path) -> Path:
+    """在图标缺失、源文件较新或缺少页面配色标记时更新副本。
+
+    :param assets_dir: 报告静态资源目录。
+    :returns: 报告可引用的图标文件路径。
+    """
     assets_dir = assets_dir.resolve()
     assets_dir.mkdir(parents=True, exist_ok=True)
     dest = assets_dir / BRAND_ICON_NAME
@@ -218,11 +254,10 @@ def ensure_brand_icon(assets_dir: Path) -> Path:
 
 
 def logo_href(*, surface: SurfaceKind = "report") -> str:
-    """Relative logo URL from the HTML file location.
+    """按 HTML 所在层级生成图标的相对地址。
 
-      - presentation/hypothesis_*/report_*.html → assets/agentsociety_icon.svg
-      - presentation/.../data/*.html → ../assets/agentsociety_icon.svg
-    - skill assets/report-shell.reference.html (same dir as icon) → agentsociety_icon.svg
+    :param surface: 页面类型，数据页需先返回上一级目录。
+    :returns: 从当前页面指向品牌图标的相对 URL。
     """
     if surface == "data":
         return f"../assets/{BRAND_ICON_NAME}"
@@ -230,10 +265,18 @@ def logo_href(*, surface: SurfaceKind = "report") -> str:
 
 
 def logo_href_for_skill_shell() -> str:
+    """生成与图标位于同一目录的技能页面所用的地址。
+
+    :returns: 不含目录前缀的图标文件名。
+    """
     return BRAND_ICON_NAME
 
 
 def html_font_links() -> str:
+    """生成报告字体的预连接和样式表链接。
+
+    :returns: 可插入 HTML 页头的 link 标签。
+    """
     return (
         '<link rel="preconnect" href="https://fonts.googleapis.com" />\n'
         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n'
@@ -242,6 +285,13 @@ def html_font_links() -> str:
 
 
 def brand_logo_img(*, href: str, size: int = 44, alt: str = BRAND_NAME) -> str:
+    """生成带有固定宽高的品牌图标。
+
+    :param href: 图标资源地址。
+    :param size: 图标边长，单位为像素。
+    :param alt: 图像无法加载时的替代文字。
+    :returns: 图标的 HTML 图像标签。
+    """
     return (
         f'<img class="brand-logo" style="--logo-size: {size}px" src="{href}" '
         f'width="{size}" height="{size}" alt="{alt}" decoding="async" loading="eager" />'
@@ -255,6 +305,14 @@ def brand_lockup_html(
     size: int = 52,
     surface: SurfaceKind = "report",
 ) -> str:
+    """组合品牌图标与本地化的品牌文字。
+
+    :param lang: 品牌文案的语言代码。
+    :param logo_href_path: 自定义图标地址，省略时按页面类型推导。
+    :param size: 图标边长，单位为像素。
+    :param surface: 决定默认图标相对路径的页面类型。
+    :returns: 可嵌入页面的品牌标识片段。
+    """
     tag = BRAND_TAGLINE_ZH if lang.startswith("zh") else BRAND_TAGLINE_EN
     if logo_href_path is None:
         logo_href_path = logo_href(surface=surface)
@@ -367,6 +425,15 @@ def brand_header_html(
     lang: str = "zh",
     logo_href_path: str | None = None,
 ) -> str:
+    """为报告或数据探索页生成带品牌标识的页眉。
+
+    :param title: 页面标题。
+    :param subtitle: 补充标题的说明文字。
+    :param variant: 页眉样式，决定图标大小和相对路径。
+    :param lang: 品牌文案的语言代码。
+    :param logo_href_path: 覆盖默认路径的图标地址。
+    :returns: 包含标题和副标题的 HTML 片段。
+    """
     surface: SurfaceKind = "data" if variant in ("hub", "standalone") else "report"
     logo_size = 48 if variant in ("hub", "standalone") else 52
     lockup = brand_lockup_html(
@@ -386,6 +453,10 @@ def brand_header_html(
 
 
 def html_tab_switcher_script() -> str:
+    """生成交互式数据探索标签页的切换脚本。
+
+    :returns: 用于切换活动标签和面板的 JavaScript 片段。
+    """
     return """
 <script>
 (function () {
@@ -412,6 +483,10 @@ def html_tab_switcher_script() -> str:
 
 
 def report_design_tokens_css() -> str:
+    """集中定义报告页面共用的 CSS 变量。
+
+    :returns: 字体、颜色等样式变量的声明。
+    """
     u = REPORT_UI
     return f"""
     :root {{
@@ -628,6 +703,10 @@ def _chrome_base_css() -> str:
 
 
 def report_responsive_css() -> str:
+    """生成报告在不同视口下的排版规则。
+
+    :returns: 自适应布局的 CSS 文本。
+    """
     return """
     img, iframe, video { max-width: 100%; height: auto; }
     .page { width: min(100%, 1000px); }
@@ -697,6 +776,10 @@ def report_responsive_css() -> str:
 
 
 def eda_hub_page_css() -> str:
+    """为独立的数据探索入口页组合样式。
+
+    :returns: 入口页所需的 CSS 文本。
+    """
     return (
         _chrome_base_css()
         + """
@@ -714,6 +797,10 @@ def eda_hub_page_css() -> str:
 
 
 def report_eda_section_css() -> str:
+    """为报告内嵌的数据探索区块生成样式。
+
+    :returns: 控制标签导航与嵌入内容的 CSS 文本。
+    """
     return (
         _chrome_base_css()
         + """
@@ -760,10 +847,18 @@ def report_eda_section_css() -> str:
 
 
 def eda_hub_css() -> str:
+    """获取与独立探索入口页相同的样式。
+
+    :returns: 由 eda_hub_page_css 生成的 CSS 文本。
+    """
     return eda_hub_page_css()
 
 
 def eda_datatable_css() -> str:
+    """生成交互式数据表的页面样式。
+
+    :returns: 数据表展示用的 CSS 文本。
+    """
     u = REPORT_UI
     base = _chrome_base_css()
     return (
@@ -785,6 +880,10 @@ def eda_datatable_css() -> str:
 
 
 def eda_index_page_css() -> str:
+    """生成数据探索索引的页面样式。
+
+    :returns: 探索索引使用的 CSS 文本。
+    """
     u = REPORT_UI
     return (
         _chrome_base_css()
@@ -801,6 +900,11 @@ def eda_index_page_css() -> str:
 
 
 def plotly_report_layout(**overrides: Any) -> dict[str, Any]:
+    """在报告默认布局上覆盖指定的 Plotly 选项。
+
+    :param overrides: 按顶层键替换默认值的布局选项。
+    :returns: 可传给图形布局更新接口的参数字典。
+    """
     layout: dict[str, Any] = {
         "template": "plotly_white",
         "font": {
@@ -823,6 +927,13 @@ def export_plotly_html(
     *,
     include_plotlyjs: bool = True,
 ) -> Path:
+    """原地更新 Plotly 图形布局并导出 HTML。
+
+    :param fig: 待导出的 Plotly 图形。
+    :param path: 输出文件路径。
+    :param include_plotlyjs: 是否在页面中包含 Plotly 脚本。
+    :returns: 生成的 HTML 文件路径。
+    """
     fig.update_layout(**plotly_report_layout())
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -836,6 +947,13 @@ def export_altair_html(
     *,
     inline: bool = True,
 ) -> Path:
+    """将 Altair 图表保存为 HTML，必要时创建父目录。
+
+    :param chart: 支持 save 方法的 Altair 图表。
+    :param path: 输出文件路径。
+    :param inline: 是否将图表依赖的脚本内联到页面。
+    :returns: 生成的 HTML 文件路径。
+    """
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     chart.save(str(out), inline=inline)
@@ -848,6 +966,13 @@ def export_pygwalker_html(
     *,
     embed_lib: bool = True,
 ) -> Path:
+    """将数据框导出为可交互探索的 Pygwalker 页面。
+
+    :param df: 供探索的数据框。
+    :param path: 输出文件路径。
+    :param embed_lib: 是否在页面中嵌入前端库。
+    :returns: 以 UTF-8 写出的 HTML 文件路径。
+    """
     import pygwalker as pyg
 
     out = Path(path)

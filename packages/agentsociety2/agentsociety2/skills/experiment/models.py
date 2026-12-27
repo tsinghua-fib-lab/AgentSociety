@@ -24,7 +24,13 @@ AGENT_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 def split_agent_kwargs(agent_id: int, kwargs: dict) -> tuple[dict, dict]:
-    """Build workspace records from flat or explicitly nested agent settings."""
+    """将智能体设置分为档案和配置，显式嵌套字段优先于同名平铺字段。
+
+    :param agent_id: 应与输入记录一致的智能体标识。
+    :param kwargs: 包含平铺属性或嵌套 profile、config 的参数。
+    :returns: 按档案、运行配置排列的字典二元组。
+    :raises ValueError: 嵌套字段不是字典或智能体标识不一致。
+    """
     fields = dict(kwargs)
     profile = fields.pop("profile", {})
     config = fields.pop("config", {})

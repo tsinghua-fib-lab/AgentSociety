@@ -44,7 +44,10 @@ class PublicGoodsEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明公共物品博弈的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护贡献记录和提交名单。
+        """
         return True
 
     _env_state_columns: ClassVar[list[ColumnDef]] = [
@@ -63,11 +66,11 @@ class PublicGoodsEnv(EnvBase):
         initial_endowment: int = 20,
         public_pool_multiplier: float = 1.6,
     ):
-        """Initialize environment
+        """设置每人可投入的资金和公共池的收益规则。
 
-        :param num_agents: Number of agents (default: 4)
-        :param initial_endowment: Initial coins per agent per round (default: 20)
-        :param public_pool_multiplier: Multiplier for public pool contributions (default: 1.6)
+        :param num_agents: 每轮应提交贡献的参与人数。
+        :param initial_endowment: 每人每轮开始时的资金。
+        :param public_pool_multiplier: 公共池总投入在分配前乘以的系数。
         """
         super().__init__()
 
@@ -125,7 +128,10 @@ class PublicGoodsEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """Return AI-readable initialization guidance for this environment module"""
+        """说明如何配置公共物品博弈。
+
+        :returns: 参与人数、禀赋和公共池收益倍数的配置示例。
+        """
         description = f"""{cls.__name__}: Public Goods Game environment module.
 
 **Description:** Manages a Public Goods Game where agents contribute to a public fund. Contributions are multiplied and divided equally among all players.
@@ -148,7 +154,10 @@ class PublicGoodsEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述公共物品博弈。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Public Goods game environment for contribution and collective payoff decisions."
 
     @tool(readonly=False)
@@ -210,7 +219,10 @@ class PublicGoodsEnv(EnvBase):
             return self.round_history.copy()
 
     async def init(self, start_datetime: datetime):
-        """Initialize the environment"""
+        """清空公共池的待结算贡献和轮次历史。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         # Reset environment state for a new game
         self.round_number = 0
@@ -220,15 +232,10 @@ class PublicGoodsEnv(EnvBase):
         self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """收齐贡献后平分公共池收益，并加上每人未投入的余额。
 
-        This method is called by the environment router after agents have submitted their decisions.
-        All submissions for the current round are processed and the round is executed here,
-        ensuring atomicity and consistent state for the next round.
-
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

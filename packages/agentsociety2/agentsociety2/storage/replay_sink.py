@@ -106,6 +106,11 @@ class ReplaySink:
     """
 
     def __init__(self, replay_dir: str | Path, *, enabled: bool = True) -> None:
+        """创建按表分片写入 JSONL 的回放存储。
+
+        :param replay_dir: 保存分片文件和结构目录的路径。
+        :param enabled: 是否启用写入。禁用时不创建目录。
+        """
         self._dir = Path(replay_dir)
         self._enabled = bool(enabled)
         self._fds: dict[tuple[str, int], int] = {}
@@ -295,6 +300,11 @@ class ReplayWriter(ReplaySink):
     """
 
     def __init__(self, db_path: str | Path, *, enabled: bool = True) -> None:
+        """从原回放路径确定 JSONL 分片目录。
+
+        :param db_path: 回放路径。末尾的 ``.db`` 会被移除。
+        :param enabled: 是否启用写入。禁用时不创建目录。
+        """
         path = str(db_path)
         path = path.removesuffix(".db")
         super().__init__(path, enabled=enabled)

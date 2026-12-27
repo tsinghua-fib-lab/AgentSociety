@@ -44,6 +44,14 @@ def validate_synthesis(
     scope_hypothesis_ids: list[str],
     max_synthesis_charts: int = 0,
 ) -> ValidationResult:
+    """核对综合报告及其来源文件，检查纳入范围的各假设是否有完整产物。
+
+    :param workspace: 工作区根目录。
+    :param synthesis_dir: 跨假设综合报告的发布目录。
+    :param scope_hypothesis_ids: 本轮综合分析包含的假设标识。
+    :param max_synthesis_charts: 综合报告允许的图表数，非正值表示不限制。
+    :returns: 综合分析缺失的证据、报告和超限的图表等问题。
+    """
     issues: list = []
     report_zh = synthesis_dir / "synthesis_report_zh.md"
     report_en = synthesis_dir / "synthesis_report_en.md"

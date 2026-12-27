@@ -47,6 +47,26 @@ def create(tmp_path):
     return ws
 
 
+async def test_person_restore_reads_one_consistent_metadata_snapshot(tmp_path, monkeypatch):
+    ws = create(tmp_path)
+    path = ws / "AGENT.json"
+    metadata = json.loads(path.read_text(encoding="utf-8"))
+    metadata["world_description"] = "A riverside town."
+    path.write_text(json.dumps(metadata), encoding="utf-8")
+    reads = []
+    original = Path.read_text
+
+    def track_read(file, *args, **kwargs):
+        if file == path:
+            reads.append(file)
+        return original(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", track_read)
+    agent = await PersonAgent.from_workspace(ws, services(tmp_path))
+    assert agent._world_description == "A riverside town."
+    assert reads == [path]
+
+
 @pytest.mark.parametrize("cold_worker", [False, True])
 async def test_activated_env_skill_survives_repeated_real_workspace_restore(
     tmp_path, monkeypatch, cold_worker

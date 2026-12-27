@@ -48,15 +48,14 @@ class FunctionParser:
     """
 
     def __init__(self):
-        """Initialize the parser."""
+        """创建无状态的函数源码解析器。"""
 
     def parse_function(self, func: Any) -> FunctionParts | None:
-        """
-        Parse a function and extract its parts.
+        """读取并格式化 Python 函数源码，提取签名、装饰器、文档和函数体。
 
-        :param func: The function to parse (can be original or wrapped function)
-
-        :returns: FunctionParts object containing parsed parts, or None if parsing fails
+        :param func: 可读取源码的函数或绑定方法。
+        :returns: 解析结果，源码中没有对应定义时返回 ``None``。
+        :raises OSError: 无法取得函数源码。
         """
         # Get function source code
         # For bound methods, we need to get the unbound function
@@ -76,13 +75,11 @@ class FunctionParser:
     def parse_source(
         self, source_code: str, function_name: str | None = None
     ) -> FunctionParts | None:
-        """
-        Parse function source code string and extract parts.
+        """从源码中拆分普通函数或异步函数的定义。
 
-        :param source_code: The source code string of the function
-        :param function_name: Optional function name (for validation)
-
-        :returns: FunctionParts object containing parsed parts, or None if parsing fails
+        :param source_code: 包含函数定义的 Python 源码。
+        :param function_name: 限定函数名，省略时选择遍历到的首个定义。
+        :returns: 函数各部分，找不到定义或解析失败时返回 ``None``。
         """
         try:
             # Parse the source code into AST

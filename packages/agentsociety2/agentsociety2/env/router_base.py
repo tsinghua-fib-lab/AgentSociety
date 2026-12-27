@@ -190,7 +190,7 @@ class RouterBase(ABC):
 
         :param env_modules: 环境模块列表。
         :param max_steps: 最大执行步数（由具体 router 实现解释）。
-        :param max_llm_call_retry: LLM 调用最大重试次数下限（至少为 1）。
+        :param max_llm_call_retry: 首次 LLM 调用之外的最大重试次数，设为 0 时不重试。
         :param replay_writer: 可选回放写入器；若提供会自动注入到各 env module。
         :param llm_clients_spec: 可选。注入的 :class:`LLMClient` 句柄映射，
             例如 ``{"coder": "LLMClient", "default": "LLMClient"}`` 。提供时
@@ -216,7 +216,7 @@ class RouterBase(ABC):
 
         self.env_modules = env_modules
         self.max_steps = max_steps
-        self.max_llm_call_retry = max(max_llm_call_retry, 1)
+        self.max_llm_call_retry = max(max_llm_call_retry, 0)
         self._replay_writer = replay_writer
         self.run_dir: Path | None = None  # 由 cli.py 设置
         # 各 env 模块 workspace 的根（``<run_dir>/env`` ）。
@@ -385,7 +385,7 @@ class RouterBase(ABC):
         单个模块挂死不会拖住整个 tick 和 actor 串行队列。
 
         :param tick: 本步时间跨度（秒）。
-        :param t: 本步结束后的仿真时间。
+        :param t: 本步开始时的仿真时间。
         """
         self.t = t
 
@@ -613,16 +613,16 @@ class RouterBase(ABC):
         :param model: ``coder`` 或 ``summary`` 。
         :param messages: 消息列表（不自动追加 system prompt；若需要请用 :meth:`acompletion_with_system_prompt` ）。
         :param stream: 是否流式返回。
-        :param max_retries: 可选。最大重试次数；为空则使用 ``self.max_llm_call_retry`` 。
+        :param max_retries: 本次调用的最大重试次数，设为 0 时不重试，省略时使用 ``self.max_llm_call_retry``。
         :param base_delay: 429 类错误的指数退避基准延迟。
         :param max_delay: 指数退避最大延迟。
         :returns: LLM 响应对象（stream=False 时为 :class:`litellm.types.utils.ModelResponse` ）。
-        :raises ValueError: 超过重试次数仍失败时抛出。
+        :raises LLMDispatchError: 请求无法重试，或耗尽重试次数。
         """
         if max_retries is None:
             max_retries = self.max_llm_call_retry
         else:
-            max_retries = max(max_retries, 1)
+            max_retries = max(max_retries, 0)
 
         dispatcher = (
             self._coder_dispatcher if model == "coder" else self._summary_dispatcher

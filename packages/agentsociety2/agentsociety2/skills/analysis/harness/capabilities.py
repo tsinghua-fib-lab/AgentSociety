@@ -56,6 +56,10 @@ def _probe_modules(modules: Iterable[str]) -> tuple[list[str], list[str]]:
 
 
 def analysis_capability_statuses() -> list[AnalysisCapabilityStatus]:
+    """检查探索分析各配置的依赖项及其他分析能力的可用性。
+
+    :returns: 包含能力标识、状态和依赖说明的列表。
+    """
     statuses: list[AnalysisCapabilityStatus] = []
     for profile, modules in EDA_PROFILE_MODULES.items():
         missing, unhealthy = _probe_modules(modules)
@@ -110,6 +114,12 @@ def analysis_capability_statuses() -> list[AnalysisCapabilityStatus]:
 
 
 def get_eda_capability_status(profile: str) -> AnalysisCapabilityStatus:
+    """按配置名查找探索分析能力。
+
+    :param profile: 不含 eda 前缀的配置名。
+    :returns: 对应的能力状态及不可用原因。
+    :raises KeyError: 配置名未注册。
+    """
     capability_id = f"eda.{profile}"
     for status in analysis_capability_statuses():
         if status.id == capability_id:
@@ -118,4 +128,8 @@ def get_eda_capability_status(profile: str) -> AnalysisCapabilityStatus:
 
 
 def capability_payload() -> list[dict]:
+    """将当前分析能力转换为可序列化的记录。
+
+    :returns: 按能力逐项导出的字典列表。
+    """
     return [status.model_dump(mode="json") for status in analysis_capability_statuses()]

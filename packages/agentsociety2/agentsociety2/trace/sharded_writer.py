@@ -38,7 +38,7 @@ from agentsociety2.trace.span import TraceSpan
 
 
 def new_trace_id() -> str:
-    """Generate a 32-character lowercase hex UUID for use as ``trace_id``."""
+    """生成由 32 个小写十六进制字符组成的追踪标识。"""
     return uuid.uuid4().hex
 
 
@@ -99,6 +99,11 @@ class ShardedAppendSink:
     def __init__(
         self, trace_dir: str | Path, *, value_cap: int = _TRACE_VALUE_CAP
     ) -> None:
+        """创建追踪目录，首次写入各分片时打开对应文件。
+
+        :param trace_dir: JSONL 追踪分片的存放目录。
+        :param value_cap: 单个字符串的截断阈值，设为 0 时不截断。
+        """
         self._base = Path(trace_dir)
         self._base.mkdir(parents=True, exist_ok=True)
         self._cap = value_cap
@@ -131,11 +136,9 @@ class ShardedAppendSink:
             return fd
 
     def append_record(self, record: dict[str, Any]) -> None:
-        """Append one JSONL record to the shard keyed by ``trace_id[:2]``.
+        """按追踪标识的前两个字符选择分片，直接向内核页缓存追加一行 JSON。
 
-        Writes go straight to the kernel page cache via ``os.write`` (no
-        userspace buffer), so there is nothing to flush. String values are
-        capped before encoding; partial writes are retried below.
+        :param record: 追踪记录。追踪标识缺失或为空时写入 ``00`` 分片。
         """
         rec = _cap_large(record, self._cap) if self._cap else record
         key = str(rec.get("trace_id", ""))[:2].lower() or "00"
@@ -170,11 +173,11 @@ class ShardedAppendSink:
                 )
 
     def flush(self) -> None:
-        """No-op: writes are unbuffered (raw ``os.write`` to the page cache)."""
+        """写入不经过用户态缓冲区，此调用不执行磁盘同步。"""
         return
 
     def close(self) -> None:
-        """Close all open shard file descriptors."""
+        """停止接收新记录，关闭全部已打开的分片文件。"""
         with self._write_lock:
             with self._lock:
                 self._closed = True
@@ -235,6 +238,14 @@ class JsonlTraceWriter:
         scope_version: str = "1",
         sharded_writer: ShardedAppendSink | None = None,
     ) -> None:
+        """为单个智能体建立追踪上下文，按异步任务隔离活动跨度栈。
+
+        :param agent_id: 记录中的智能体编号。
+        :param service_name: OpenTelemetry 资源的服务名称。
+        :param scope_name: 产生追踪记录的组件名称。
+        :param scope_version: 组件版本号。
+        :param sharded_writer: 分片写入器。未提供时只维护追踪状态。
+        """
         self.agent_id = agent_id
         self.service_name = service_name
         self.scope_name = scope_name
@@ -254,10 +265,13 @@ class JsonlTraceWriter:
         parent_span_id: str | None = None,
         attributes: dict[str, Any] | None = None,
     ) -> TraceSpan:
-        """Create a new :class:`TraceSpan`.
+        """创建跨度，不自动入栈。调用方负责显式结束跨度。
 
-        If ``trace_id`` is not provided it is inherited from the current parent
-        span, or auto-generated as a UUID hex string.
+        :param name: 操作名称。
+        :param trace_id: 追踪标识，省略时继承当前跨度或生成新标识。
+        :param parent_span_id: 父跨度标识，省略时使用当前跨度。
+        :param attributes: 操作开始时的属性。
+        :returns: 尚未写出的跨度。
         """
         parent = self.current_span
         self._sequence += 1
@@ -284,7 +298,15 @@ class JsonlTraceWriter:
         attributes: dict[str, Any] | None = None,
         end_attributes: dict[str, Any] | None = None,
     ) -> Iterator[TraceSpan]:
-        """Context manager: create a span, yield it, then end & write it."""
+        """在上下文中激活跨度，退出时记录结果并恢复父跨度。
+
+        :param name: 操作名称。
+        :param trace_id: 追踪标识，省略时继承当前跨度或生成新标识。
+        :param parent_span_id: 父跨度标识，省略时使用当前跨度。
+        :param attributes: 操作开始时的属性。
+        :param end_attributes: 结束时合并的属性，同名值覆盖初始属性。
+        :yields: 当前活动跨度。捕获到的异常会记录为错误并继续抛出。
+        """
         span = self.start_span(
             name,
             trace_id=trace_id,
@@ -316,7 +338,13 @@ class JsonlTraceWriter:
         trace_id: str | None = None,
         parent_span_id: str | None = None,
     ) -> None:
-        """Write a single-point event (zero-duration span)."""
+        """创建并立即结束一个跨度，用于记录单次事件。
+
+        :param name: 事件名称。
+        :param attributes: 事件附带的属性。
+        :param trace_id: 所属追踪的标识。
+        :param parent_span_id: 关联的父跨度标识。
+        """
         span = self.start_span(
             name,
             trace_id=trace_id,
@@ -333,7 +361,13 @@ class JsonlTraceWriter:
         message: str = "",
         attributes: dict[str, Any] | None = None,
     ) -> None:
-        """End *span* and write the OTel JSONL record."""
+        """合并结束属性并写出 OpenTelemetry 格式的跨度记录。
+
+        :param span: 要结束的跨度。
+        :param status: 操作状态。
+        :param message: 状态说明或错误信息。
+        :param attributes: 合并到初始属性的字段，同名值以此处为准。
+        """
         merged = dict(span.attributes)
         if attributes:
             merged.update(attributes)
@@ -361,7 +395,10 @@ class JsonlTraceWriter:
         )
 
     def append_record(self, record: dict[str, Any]) -> None:
-        """Append a raw JSONL record to the sharded writer."""
+        """补齐事件序号并将记录交给分片写入器。
+
+        :param record: 待追加的记录，缺失的属性和序号会原地补齐。
+        """
         if "attributes" not in record or not isinstance(record["attributes"], dict):
             record["attributes"] = {}
         self._sequence += 1
@@ -370,12 +407,12 @@ class JsonlTraceWriter:
             self._sharded.append_record(record)
 
     def flush(self) -> None:
-        """Flush buffered records to disk (no-op for the append sink)."""
+        """调用底层写入器的刷新接口，直接追加的分片无需额外刷新。"""
         if self._sharded is not None:
             self._sharded.flush()
 
     def close(self) -> None:
-        """Close the sharded writer (closes shard fds)."""
+        """关闭绑定的分片写入器及其打开的文件。"""
         if self._sharded is not None:
             self._sharded.close()
 
@@ -385,11 +422,11 @@ class JsonlTraceWriter:
 
     @property
     def sequence(self) -> int:
-        """Return the current sequence counter."""
+        """当前序号。创建跨度与追加记录都会递增该值。"""
         return self._sequence
 
     @property
     def current_span(self) -> TraceSpan | None:
-        """Return the innermost active span, or ``None``."""
+        """当前执行上下文中最内层的活动跨度，栈为空时返回 ``None``。"""
         stack = self._span_stack.get()
         return stack[-1] if stack else None

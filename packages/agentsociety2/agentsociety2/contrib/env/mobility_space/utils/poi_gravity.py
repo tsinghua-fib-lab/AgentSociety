@@ -49,6 +49,12 @@ def gravity_model_candidates(
     *,
     sample_size: int = LEGACY_GRAVITY_SAMPLE_SIZE,
 ) -> list[tuple[dict, float]]:
+    """按距离有放回抽样，再按分区密度和距离平方的倒数计算权重。
+
+    :param pois: 含距离（米）的候选兴趣点列表。
+    :param sample_size: 正整数，抽样次数不超过候选数量。
+    :returns: 兴趣点和归一化权重的配对列表，允许重复。
+    """
     if not pois:
         return []
     if len(pois) == 1:
@@ -77,6 +83,11 @@ def gravity_model_candidates(
 
 
 def gravity_model(pois: list[dict]) -> dict | None:
+    """按重力模型的候选权重随机选择目的地。
+
+    :param pois: 含距离（米）的候选兴趣点列表。
+    :returns: 选中的兴趣点，候选为空时返回 ``None``。
+    """
     candidates = gravity_model_candidates(pois)
     if not candidates:
         return None
@@ -88,6 +99,11 @@ def gravity_model(pois: list[dict]) -> dict | None:
 
 
 def poi_travel_mode(distance: float) -> str:
+    """根据目的地距离选择出行方式。
+
+    :param distance: 到目的地的距离（米）。
+    :returns: 不足一千米返回 ``walking``，否则返回 ``driving``。
+    """
     return "walking" if distance < 1000 else "driving"
 
 
@@ -103,6 +119,11 @@ def _poi_aoi_id(p: dict) -> int | None:
 
 
 def normalize_poi_candidates(raw_pois: list[Any]) -> list[dict]:
+    """统一兴趣点查询的不同结果格式。
+
+    :param raw_pois: 兴趣点对象、字典或兴趣点与距离的配对列表。
+    :returns: 含编号、名称、类别、距离和可选区域编号的字典列表。
+    """
     normalized: list[dict] = []
     for p in raw_pois:
         if isinstance(p, (list, tuple)) and len(p) >= 2:
@@ -161,6 +182,13 @@ def filter_out_of_anchor_aoi_pois(
     home_aoi: int | None,
     work_aoi: int | None,
 ) -> list[dict]:
+    """排除居住地或工作地所在区域的兴趣点。
+
+    :param candidates: 已规范化的兴趣点列表。
+    :param home_aoi: 居住区域编号，未知时传 ``None``。
+    :param work_aoi: 工作区域编号，未知时传 ``None``。
+    :returns: 保留区域未知的候选。居住地与工作地相同时返回原列表。
+    """
     if home_aoi is not None and work_aoi is not None and home_aoi == work_aoi:
         return candidates
     blocked = {int(x) for x in (home_aoi, work_aoi) if x is not None}
@@ -219,6 +247,11 @@ def _extract_poi_list(payload: Any) -> list[Any]:
 
 
 def parse_nearby_pois_from_ctx(ctx: dict) -> list[dict]:
+    """从工具调用结果中提取附近的兴趣点。
+
+    :param ctx: 附近兴趣点的工具响应或包含观察结果的上下文。
+    :returns: 规范化的候选列表，未找到时为空。
+    """
     raw = _extract_poi_list(ctx)
     if not raw:
         observations = ctx.get("observations")
@@ -237,6 +270,14 @@ def select_poi_by_gravity(
     work_aoi: int | None = None,
     exclude_anchor_aois: bool = False,
 ) -> dict | None:
+    """从周边查询结果中按重力模型抽取目的地。
+
+    :param ctx: 附近兴趣点的工具响应或包含观察结果的上下文。
+    :param home_aoi: 居住区域编号，未知时传 ``None``。
+    :param work_aoi: 工作区域编号，未知时传 ``None``。
+    :param exclude_anchor_aois: 是否排除居住和工作区域。
+    :returns: 选中的兴趣点，筛选后没有候选时返回 ``None``。
+    """
     candidates = parse_nearby_pois_from_ctx(ctx)
     if exclude_anchor_aois:
         candidates = filter_out_of_anchor_aoi_pois(

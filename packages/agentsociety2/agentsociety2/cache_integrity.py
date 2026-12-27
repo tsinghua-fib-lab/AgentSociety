@@ -16,10 +16,10 @@ def _fallback_secret(path: str) -> bytes:
 
 
 def cache_secret(path: str) -> bytes:
-    """Read a 32-byte key or atomically publish one with mode 0600.
+    """读取缓存签名密钥。首次创建时先完整写入临时文件，再用硬链接原子发布。
 
-    Hard-link publication is exclusive and atomic: concurrent readers see the
-    complete key, including when the winning process dies during creation.
+    :param path: 密钥文件路径。
+    :returns: 32 字节的密钥。文件不可访问或长度异常时使用进程内密钥，禁用跨进程复用。
     """
     target = Path(path)
     temporary: str | None = None

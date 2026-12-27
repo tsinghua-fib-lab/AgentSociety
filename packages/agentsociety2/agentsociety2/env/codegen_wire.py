@@ -37,6 +37,10 @@ class Record:
     """Attribute view of typed response data; contains no parent model methods."""
 
     def __init__(self, fields):
+        """为传输过来的记录提供属性访问。
+
+        :param fields: 已解码的字段映射。
+        """
         self._fields = fields
 
     def __getattr__(self, name):
@@ -46,6 +50,7 @@ class Record:
             raise AttributeError(name) from None
 
     def model_dump(self):
+        """通过协议编解码复制字段，嵌套记录也转换为字典。"""
         return decode(encode(self._fields))
 
     def __iter__(self):
@@ -66,6 +71,12 @@ def _charge(value, remaining, depth):
 
 
 def encode(value):
+    """将工具数据编码为可跨进程传递的值，限制嵌套深度、节点数和大小。
+
+    :param value: 待编码的数据。
+    :returns: 可放入 JSON 消息的值。
+    :raises TypeError: 数据类型不受支持。
+    """
     return _encode(value, [65536, MAX_MESSAGE_BYTES], 0)
 
 
@@ -164,6 +175,12 @@ def _encode(value, remaining, depth):
 
 
 def decode(value, *, records=False):
+    """校验并还原工作进程传输的数据。
+
+    :param value: 编码后的协议值。
+    :param records: 是否把记录还原为支持属性访问的对象，默认还原为字典。
+    :returns: 解码后的工具数据。
+    """
     return _decode(value, [65536, MAX_MESSAGE_BYTES], 0, records)
 
 
@@ -239,6 +256,11 @@ def _decode(value, remaining, depth, records):
 
 
 def pack(message):
+    """将消息封装为以换行结尾的单帧 JSON 字节串。
+
+    :param message: 已编码的协议消息。
+    :raises ValueError: 消息超过 8 MiB 或含非有限浮点数。
+    """
     payload = (
         json.dumps(
             message, ensure_ascii=True, allow_nan=False, separators=(",", ":")

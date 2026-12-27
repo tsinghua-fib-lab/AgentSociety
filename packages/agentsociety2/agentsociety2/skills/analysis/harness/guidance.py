@@ -302,10 +302,20 @@ PAYLOAD_TEMPLATES: dict[str, dict[str, Any]] = {
 
 
 def list_payload_templates() -> list[str]:
+    """列出命令可接受的输入模板。
+
+    :returns: 按名称排序的模板列表。
+    """
     return sorted(PAYLOAD_TEMPLATES)
 
 
 def get_payload_template(name: str) -> dict[str, Any]:
+    """获取可独立编辑的输入模板副本。
+
+    :param name: 模板名，连字符会转换为下划线。
+    :returns: 模板数据的深拷贝。
+    :raises ValueError: 模板名未注册。
+    """
     key = name.strip().replace("-", "_")
     if key not in PAYLOAD_TEMPLATES:
         raise ValueError(
@@ -315,6 +325,12 @@ def get_payload_template(name: str) -> dict[str, Any]:
 
 
 def get_harness_guidance(topic: str = "workflow") -> dict[str, Any]:
+    """按主题查询分析流程和操作说明。
+
+    :param topic: 要查看的指南主题。
+    :returns: 与主题对应的结构化指南。
+    :raises ValueError: 找不到对应的主题。
+    """
     topic = (topic or "workflow").strip().lower()
     if topic not in GUIDANCE_TOPICS:
         raise ValueError(
@@ -469,4 +485,8 @@ def get_harness_guidance(topic: str = "workflow") -> dict[str, Any]:
 
 
 def get_chart_scaffold() -> str:
+    """获取绘图脚本的起始模板。
+
+    :returns: 可直接编辑的 Python 源码。
+    """
     return CHART_SCAFFOLD

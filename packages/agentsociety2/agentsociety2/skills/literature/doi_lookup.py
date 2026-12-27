@@ -188,10 +188,22 @@ def _gateway_record(kind: str, identifier: str, timeout: float) -> Bibliographic
 
 
 def lookup_arxiv(arxiv_id: str, *, timeout: float = 20.0) -> BibliographicRecord:
+    """规范化 arXiv 标识并通过文献网关精确查询。
+
+    :param arxiv_id: 待查询的 arXiv 标识。
+    :param timeout: 查询超时时间，单位为秒。
+    :returns: 网关返回的文献著录记录。
+    """
     return _gateway_record("arxiv", normalize_arxiv_id(arxiv_id), timeout)
 
 
 def lookup_doi(doi: str, *, timeout: float = 20.0) -> BibliographicRecord:
+    """按 DOI 查询文献著录信息，arXiv DOI 转交对应的预印本查询。
+
+    :param doi: 需要规范化并查询的 DOI。
+    :param timeout: 查询超时时间，单位为秒。
+    :returns: 与标识匹配的文献著录记录。
+    """
     bare = normalize_doi(doi)
     if bare.lower().startswith("10.48550/arxiv."):
         return lookup_arxiv(bare.split(".", 2)[-1], timeout=timeout)

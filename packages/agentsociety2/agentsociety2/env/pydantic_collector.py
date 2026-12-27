@@ -24,15 +24,14 @@ class PydanticModelCollector:
     """
 
     def __init__(self):
-        """Initialize the collector."""
+        """为本轮收集建立模型源码表和访问记录。"""
         self.models_dict: dict[type[BaseModel], str] = {}
         self.visited_models: set[type[BaseModel]] = set()
 
     def collect_from_annotation(self, annotation: Any) -> None:
-        """
-        Recursively collect all BaseModel classes from a type annotation.
+        """递归收集类型注解及嵌套字段中引用的 Pydantic 模型。
 
-        :param annotation: The type annotation to process
+        :param annotation: 参数、返回值或模型字段的类型注解。
         """
         if annotation is None or annotation == inspect.Signature.empty:
             return
@@ -87,10 +86,9 @@ class PydanticModelCollector:
                     self.collect_from_annotation(field_annotation)
 
     def collect_from_function(self, func: Any) -> None:
-        """
-        Collect all BaseModel classes from a function's signature.
+        """检查函数签名中的参数和返回值注解，跳过实例参数。
 
-        :param func: The function to analyze
+        :param func: 要提取模型依赖的函数。
         """
         try:
             sig = inspect.signature(func)
@@ -110,23 +108,18 @@ class PydanticModelCollector:
             )
 
     def collect_from_functions(self, functions: list[Any]) -> None:
-        """
-        Collect BaseModel classes from a list of functions.
+        """在同一次收集中合并多个函数的模型依赖。
 
-        :param functions: List of functions to analyze
+        :param functions: 依次检查的函数列表。
         """
         for func in functions:
             self.collect_from_function(func)
 
     def get_collected_models(self) -> dict[type[BaseModel], str]:
-        """
-        Get all collected BaseModel classes with their source code.
-
-        :returns: Dictionary mapping BaseModel classes to their source code strings
-        """
+        """返回模型类到源码的映射副本，保留收集器中的记录。"""
         return self.models_dict.copy()
 
     def reset(self) -> None:
-        """Reset the collector state."""
+        """清空源码和访问记录，使下一轮能够重新检查相同模型。"""
         self.models_dict.clear()
         self.visited_models.clear()

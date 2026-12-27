@@ -99,6 +99,12 @@ def _add_source(
 
 
 def build_evidence_index(workspace: Path, hypothesis_id: str) -> EvidenceIndex:
+    """汇集当前假设的分析证据并按报告章节建立索引。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 包含来源和章节映射的证据索引。
+    """
     workspace = workspace.resolve()
     pres = hypothesis_presentation_dir(workspace, hypothesis_id)
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
@@ -185,6 +191,11 @@ def build_evidence_index(workspace: Path, hypothesis_id: str) -> EvidenceIndex:
 
 
 def render_report_context_md(index: EvidenceIndex) -> str:
+    """按证据索引整理报告撰写上下文。
+
+    :param index: 包含证据来源和章节关系的索引。
+    :returns: 供撰写报告参考的 Markdown 文本。
+    """
     lines = [
         "# Report context (auto-generated)",
         "",
@@ -229,6 +240,12 @@ def render_report_context_md(index: EvidenceIndex) -> str:
 
 
 def write_report_bundle(workspace: Path, hypothesis_id: str) -> dict:
+    """写入证据索引和撰写上下文，并在已有摘要中更新索引位置。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 输出路径、来源数和各章节的证据数量。
+    """
     workspace = workspace.resolve()
     pres = hypothesis_presentation_dir(workspace, hypothesis_id)
     pres.mkdir(parents=True, exist_ok=True)
@@ -267,6 +284,12 @@ def write_report_bundle(workspace: Path, hypothesis_id: str) -> dict:
 
 
 def cmd_embed_interactive_eda(workspace: Path, hypothesis_id: str) -> dict:
+    """在假设发布目录中更新报告的交互探索区块。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 更新的报告、片段路径和标签信息，或跳过原因。
+    """
     from agentsociety2.skills.analysis.harness.report_eda_embed import (
         embed_interactive_eda_in_reports,
     )

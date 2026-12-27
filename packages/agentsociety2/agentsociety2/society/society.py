@@ -160,6 +160,9 @@ class AgentSociety:
             ``None`` 时回落到 ``Config.BATCH_SIZE`` （环境变量
             ``AGENTSOCIETY_BATCH_SIZE`` ，缺省 256）。
         :param enable_replay: 是否启用回放记录。
+        :param env_module_types: 写入检查点的环境模块类型列表，供恢复仿真时重建环境。
+        :param env_kwargs: 按模块保存的环境构造参数。
+        :raises ValueError: 多个智能体使用同一 ID，导致工作区路径冲突。
         """
         self._agent_specs: list[dict] = list(agent_specs)
         self._agent_class_name: str = agent_class_name
@@ -691,7 +694,10 @@ class AgentSociety:
     # 状态持久化 / resume（无状态 checkpoint）
     # ------------------------------------------------------------------
     async def to_workspace(self) -> None:
-        """Save the current environment and progress outside a tick or intervention."""
+        """保存环境和仿真进度。未设置运行目录时跳过写入。
+
+        :raises RuntimeError: 当前仿真步或干预尚未提交。
+        """
         self._require_idle_workspace()
         if self._run_dir is not None:
             await self._env_router.to_workspaces()
@@ -769,13 +775,21 @@ class AgentSociety:
         self._pending_update = None
 
     def begin_intervention(self, step_idx: int) -> None:
-        """Begin a CLI intervention before its first side effect."""
+        """在首次修改状态前标记 CLI 干预开始。
+
+        :param step_idx: 从零开始的 CLI 步骤序号，须等于已完成的步骤数。
+        :raises ValueError: 干预序号与当前进度不符。
+        :raises RuntimeError: 当前仿真步或干预尚未提交。
+        """
         if step_idx != self._completed_step_count:
             raise ValueError("Intervention must follow the completed step prefix")
         self._begin_workspace_update("intervention")
 
     async def commit_intervention(self) -> None:
-        """Save an active CLI intervention before advancing its cursor."""
+        """保存本次干预的环境状态，写入成功后推进 CLI 进度。
+
+        :raises RuntimeError: 当前没有待提交的干预。
+        """
         if self._pending_update != "intervention":
             raise RuntimeError("No intervention is pending")
         completed_step_count = self._completed_step_count + 1
@@ -858,7 +872,11 @@ class AgentSociety:
         return payload
 
     def mark_step_completed(self, step_idx: int) -> None:
-        """Advance the CLI cursor only for the next step in its completed prefix."""
+        """记录下一个连续完成的 CLI 步骤。
+
+        :param step_idx: 从零开始的步骤序号。重复、跳号或未设置运行目录时忽略。
+        :raises RuntimeError: 保存进度时仍有未提交的仿真步或干预。
+        """
         if self._run_dir is not None and step_idx == self._completed_step_count:
             self._require_idle_workspace()
             completed_step_count = step_idx + 1
@@ -942,6 +960,10 @@ class AgentSociety:
 
         返回的 society 的 :meth:`init` 会跳过 agent workspace 创建与 profile 重写（原 run 已存在），也不会覆盖已有的 ``SOCIETY.json`` 。
 
+        :param run_dir: 包含检查点和智能体工作区的运行目录。
+        :param env_router: 调用方为本次恢复创建的环境路由器。
+        :param service_proxy: 恢复后使用的共享服务句柄。
+        :returns: 已恢复进度的编排器。继续仿真前需调用 :meth:`init`。
         :raises FileNotFoundError: ``run_dir/SOCIETY.json`` 不存在。
         :raises ValueError: schema 不兼容或 checkpoint 损坏。
         """
@@ -986,7 +1008,7 @@ class AgentSociety:
     # Step / Run — the hot path (no agent objects held)
     # ------------------------------------------------------------------
     async def step(self, tick: int):
-        """推进一次仿真步：sync clock → 切批 ``step_agent_batch`` → env.step → 前进时钟。
+        """推进一个仿真步。智能体批次和环境模块使用相同的起始时刻，本步提交成功后才推进时钟。
 
         :param tick: 本步时间跨度（秒）。
         """

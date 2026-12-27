@@ -153,6 +153,13 @@ def safe_output_name(output_name: str | None, entry: dict[str, Any]) -> str:
 
 
 def relative_workspace_path(workspace: Path, target: Path) -> str:
+    """解析路径并转换为相对工作区的 POSIX 路径。
+
+    :param workspace: 工作区根目录。
+    :param target: 工作区内的文件或目录。
+    :returns: 使用正斜线分隔的相对路径字符串。
+    :raises ValueError: 解析后的目标位于工作区外。
+    """
     return target.resolve().relative_to(workspace.resolve()).as_posix()
 
 
@@ -329,6 +336,11 @@ def is_enrichable(entry: dict[str, Any]) -> bool:
 
 
 def command_candidates(args: argparse.Namespace) -> int:
+    """列出指定条目或全部文献的馆藏标识及本地 PDF 状态。
+
+    :param args: 工作区路径及可选的条目序号，序号从 1 开始。
+    :returns: 打印完成时返回退出码 0。
+    """
     _, data = load_literature_index_dict(args.workspace)
     entries = index_entries(data)
     selected = [args.entry] if args.entry else list(range(1, len(entries) + 1))
@@ -345,6 +357,11 @@ def command_candidates(args: argparse.Namespace) -> int:
 
 
 def command_download(args: argparse.Namespace) -> int:
+    """尝试下载选中文献的 PDF 并保存索引状态。
+
+    :param args: 工作区、条目序号及可选输出文件名。
+    :returns: 成功或跳过为 0，下载失败为 1，无候选为 2。
+    """
     index_path, data = load_literature_index_dict(args.workspace)
     entry = pick_index_entry(data, args.entry)
     outcome = download_entry_pdf(
@@ -382,6 +399,16 @@ def register_pdf(
     output_name: str | None = None,
     source_url: str | None = None,
 ) -> str:
+    """将本地 PDF 登记到文献条目中，由调用方保存索引。
+
+    :param workspace: 工作区根目录。
+    :param entry: 要原地更新全文状态的文献条目。
+    :param source: 待登记的本地 PDF 文件。
+    :param output_name: 目标文件名，未指定时可复用全文目录中的原文件。
+    :param source_url: 记录到条目中的来源地址。
+    :returns: 登记文件相对工作区的路径。
+    :raises ValueError: 文件格式或 PDF 签名不符合要求。
+    """
     source = source.expanduser().resolve()
     if source.suffix.lower() != ".pdf":
         raise ValueError("Expected a local PDF file")
@@ -399,6 +426,12 @@ def register_pdf(
 
 
 def command_register(args: argparse.Namespace) -> int:
+    """登记本地 PDF 并将更新后的条目写回索引。
+
+    :param args: 工作区、条目序号、源文件及可选的名称和来源地址。
+    :returns: 登记成功时返回退出码 0。
+    :raises SystemExit: 无法读取或登记指定文件。
+    """
     index_path, data = load_literature_index_dict(args.workspace)
     entry = pick_index_entry(data, args.entry)
     try:
@@ -418,6 +451,11 @@ def command_register(args: argparse.Namespace) -> int:
 
 
 def command_mark(args: argparse.Namespace) -> int:
+    """更新并保存单条文献的全文状态。
+
+    :param args: 工作区、条目序号、状态、来源地址及原因。
+    :returns: 更新成功时返回退出码 0。
+    """
     index_path, data = load_literature_index_dict(args.workspace)
     entry = pick_index_entry(data, args.entry)
     record_full_text(
@@ -433,6 +471,11 @@ def command_mark(args: argparse.Namespace) -> int:
 
 
 def command_enrich(args: argparse.Namespace) -> int:
+    """预览可补充的文献，或记录指定条目已完成补充的时间。
+
+    :param args: 工作区、预览开关及要标记的条目序号。
+    :returns: 预览或标记成功为 0，缺少操作参数为 1。
+    """
     index_path, data = load_literature_index_dict(args.workspace)
     entries = index_entries(data)
 
@@ -473,6 +516,10 @@ def command_enrich(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """注册全文候选查询、下载、登记和状态维护等子命令。
+
+    :returns: 绑定了各子命令处理函数的参数解析器。
+    """
     parser = argparse.ArgumentParser(description="Manage literature full-text PDFs")
     parser.add_argument(
         "--workspace", type=Path, default=Path("."), help="Workspace path"
@@ -536,6 +583,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """解析工作区路径并分发文献全文命令。
+
+    :param argv: 不含程序名的命令行参数，省略时读取进程参数。
+    :returns: 所选子命令的退出码。
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
     args.workspace = args.workspace.expanduser().resolve()

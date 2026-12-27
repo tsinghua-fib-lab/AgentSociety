@@ -30,6 +30,13 @@ class LightGCNModel(nn.Module):
         embedding_dim: int = 64,
         n_layers: int = 2,
     ):
+        """初始化用户与物品的图嵌入。
+
+        :param n_users: 用户数。
+        :param n_items: 物品数。
+        :param embedding_dim: 节点嵌入维数。
+        :param n_layers: 在用户与物品交互图上传播的层数。
+        """
         super().__init__()
         self.n_users = n_users
         self.n_items = n_items

@@ -99,7 +99,10 @@ class SetPersonIncomeResponse(BaseModel):
 class EconomySpace(EnvBase):
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明个人收支与银行计息的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护账户的读取与更新。
+        """
         return True
 
     # 声明式状态持久化
@@ -113,10 +116,10 @@ class EconomySpace(EnvBase):
     ]
 
     def __init__(self, persons: list[EconomyPerson] | list[dict], **kwargs):
-        """
-        Initialize the Economy Space environment.
+        """按人员编号建立账户。
 
-        :param persons: List of persons to initialize the environment with. Can be EconomyPerson objects or dicts.
+        :param persons: 账户对象或符合 ``EconomyPerson`` 结构的字典列表。
+        :param kwargs: 额外参数仅记录警告，随后忽略。
         """
         if kwargs:
             unknown_keys = list(kwargs.keys())
@@ -217,9 +220,9 @@ class EconomySpace(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置个人收支与银行计息。
+
+        :returns: 个人财务数据的字段定义和初始化示例。
         """
 
         # Get JSON schema for EconomyPerson
@@ -256,7 +259,10 @@ class EconomySpace(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述个人收支与银行计息。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Economy environment for managing agents' currency, income, consumption, and skills."
 
     @tool(readonly=True, kind="observe")
@@ -408,42 +414,47 @@ class EconomySpace(EnvBase):
             )
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module.
+        """以仿真起点作为首次计息的时间基准。
+
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         self._last_run_datetime = start_datetime
 
-    async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+    def _daily_tax(self, income: float) -> float:
+        """按从低到高的分档税率计税，每一段收入只扣一次。"""
+        tax = 0.0
+        previous_rate = 0.0
+        for bracket in self._gov_tax_brackets:
+            if income <= bracket.cutoff:
+                break
+            tax += (income - bracket.cutoff) * (bracket.rate - previous_rate)
+            previous_rate = bracket.rate
+        return tax
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+    async def step(self, tick: int, t: datetime):
+        """自上次结算起每满一天计息、发放收入并扣除税费与消费，保留不足一天的进度。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
-        new_run_datetime = self._last_run_datetime
-        for _ in range(tick):
-            new_run_datetime += timedelta(seconds=1)
-            # implement bank interest calculation
-            if new_run_datetime - self._last_run_datetime >= timedelta(days=1):
-                # give rate each day
-                self._last_run_datetime = new_run_datetime
-                for person in self._persons.values():
-                    old_currency = person.currency
-                    person.currency += person.currency * self._bank_interest_rate / 365
-                    # calculate income and consumption
-                    person.currency += person.income
-                    # calculate tax
-                    tax = 0
-                    for bracket in self._gov_tax_brackets:
-                        if person.income > bracket.cutoff:
-                            tax += (person.income - bracket.cutoff) * bracket.rate
-                    person.currency -= tax
-                    # calculate consumption
-                    person.currency -= person.consumption
-                    get_logger().debug(
-                        f"Person {person.id}'s currency: {old_currency} -> {person.currency} after one day."
-                    )
+        step_end = t + timedelta(seconds=tick)
+        logger = get_logger()
+        # 以最近的结算点为基准，跨步与恢复后均延续原来的日界。
+        for _ in range((step_end - self._last_run_datetime).days):
+            self._last_run_datetime += timedelta(days=1)
+            for person in self._persons.values():
+                old_currency = person.currency
+                person.currency += person.currency * self._bank_interest_rate / 365
+                person.currency += person.income
+                person.currency -= self._daily_tax(person.income)
+                person.currency -= person.consumption
+                logger.debug(
+                    "Person %s's currency: %s -> %s after one day.",
+                    person.id,
+                    old_currency,
+                    person.currency,
+                )
         self.t = t
 
         # 持久化 agent 状态

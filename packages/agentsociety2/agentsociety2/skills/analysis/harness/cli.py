@@ -339,6 +339,12 @@ def cmd_memory_context(
     workspace: Path,
     hypothesis_id: str | None = None,
 ) -> dict[str, Any]:
+    """汇集可供本轮分析参考的历史经验。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :returns: 当前范围内的经验记忆上下文。
+    """
     return {"memory_context": _experience_memory_context(workspace, hypothesis_id)}
 
 
@@ -347,6 +353,13 @@ def cmd_record_feedback(
     hypothesis_id: str | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    """校验并保存用户反馈，必要时补入假设标识。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param payload: 符合 UserFeedback 结构的反馈记录。
+    :returns: 反馈文件路径、反馈内容和复盘建议。
+    """
     feedback = UserFeedback.model_validate(payload)
     if hypothesis_id:
         feedback.hypothesis_id = feedback.hypothesis_id or hypothesis_id
@@ -363,6 +376,13 @@ def cmd_intake(
     hypothesis_id: str,
     experiment_id: str,
 ) -> dict[str, Any]:
+    """接入实验数据，将分析阶段重置为 frame 并将发布状态设为未开始。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 分析状态、数据库路径、就绪情况及报告目录。
+    """
     paths = experiment_paths(workspace, hypothesis_id, experiment_id)
     pres = presentation_paths(
         workspace / DIR_PRESENTATION, hypothesis_id, experiment_id
@@ -410,6 +430,13 @@ def cmd_intake(
 def cmd_write_plan(
     workspace: Path, hypothesis_id: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
+    """校验并保存当前假设的分析计划。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param payload: 分析计划的字段和值。
+    :returns: 计划文件路径与校验后的计划。
+    """
     if isinstance(payload, str):
         payload = harness_state.parse_payload_dict(payload)
     plan = harness_state.load_plan(workspace, hypothesis_id)
@@ -426,6 +453,13 @@ def cmd_record_attestation(
     hypothesis_id: str | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    """记录阶段评审声明，综合分析前检查各假设是否已通过发布校验。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param payload: 包含阶段名称和评审结果的声明。
+    :returns: 已记录的声明与适用范围，或阻塞原因。
+    """
     if isinstance(payload, str):
         payload = harness_state.parse_payload_dict(payload)
     att = PhaseAttestation.model_validate(payload)
@@ -493,6 +527,15 @@ def cmd_record_phase_artifacts(
     *,
     merge: bool = False,
 ) -> dict[str, Any]:
+    """更新指定阶段关联的产物清单。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param phase: 产物所属阶段。
+    :param artifacts: 待登记的文件路径。
+    :param merge: 是否保留已有路径并在合并后按首次出现的顺序去重。
+    :returns: 阶段名和更新后的产物路径。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     if merge:
         existing = st.phase_artifacts.get(phase, [])
@@ -505,6 +548,12 @@ def cmd_record_phase_artifacts(
 
 
 def cmd_validate_plan(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
+    """检查分析计划与阶段评审声明并保存检查点。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 计划阶段的校验报告和下一步建议。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     plan = harness_state.load_plan(workspace, hypothesis_id)
     structural = validate_plan(
@@ -531,6 +580,13 @@ def cmd_validate_plan(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
 def cmd_validate_explore(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """核对探索分析产物与阶段评审声明。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 探索阶段的校验报告和阻塞原因。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     plan = harness_state.load_plan(workspace, hypothesis_id)
     db = (
@@ -572,6 +628,13 @@ def cmd_validate_explore(
 def cmd_record_claim(
     workspace: Path, hypothesis_id: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
+    """按结论标识替换已有记录，或向当前假设的结论集追加新记录。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param payload: 结论内容及其证据等字段。
+    :returns: 更新后的结论记录。
+    """
     doc = harness_state.load_claims(workspace, hypothesis_id)
     claim = Claim.model_validate(payload)
     existing = {c.claim_id: i for i, c in enumerate(doc.claims)}
@@ -584,6 +647,12 @@ def cmd_record_claim(
 
 
 def cmd_validate_claims(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
+    """检查结论集和阶段评审是否满足后续分析要求。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 结论阶段的校验报告。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     doc = harness_state.load_claims(workspace, hypothesis_id)
     structural = validate_claims(doc)
@@ -608,6 +677,13 @@ def cmd_validate_claims(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
 def cmd_record_contract(
     workspace: Path, hypothesis_id: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
+    """按标识新增或替换图表约定，已有图表超限时仍保存并返回警告。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param payload: 图表设计约定的字段和值。
+    :returns: 更新后的分析状态及可能的数量警告。
+    """
     if isinstance(payload, str):
         payload = harness_state.parse_payload_dict(payload)
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
@@ -626,6 +702,12 @@ def cmd_record_contract(
 
 
 def cmd_validate_refine(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
+    """检查图表约定、精修产物与阶段评审声明。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 精修阶段的校验报告。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     prior = prior_phase_gate_issues(st, AnalysisPhase.refine)
     if prior:
@@ -665,6 +747,14 @@ def cmd_validate_chart(
     chart_path: str | None = None,
     code: str | None = None,
 ) -> dict[str, Any]:
+    """校验绘图代码或文件，仅登记通过校验的文件而不改变阶段检查点。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param chart_path: 待登记的图表路径。
+    :param code: 直接校验的绘图代码，优先于文件路径。
+    :returns: 校验结果和图表计数，缺少输入时返回错误。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     if code:
         structural = validate_chart_script(code)
@@ -693,6 +783,13 @@ def cmd_validate_chart(
 def cmd_validate_report_quality(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """独立检查报告内容质量。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 检查状态、发现的问题与修正建议。
+    """
     pres = presentation_paths(
         workspace / DIR_PRESENTATION, hypothesis_id, experiment_id
     )
@@ -711,6 +808,14 @@ def cmd_validate_report_quality(
 def cmd_record_report_review(
     workspace: Path, hypothesis_id: str, experiment_id: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
+    """保存与当前报告版本关联的评审结果。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :param payload: 单份报告的评审记录。
+    :returns: 评审路径、结论、总分及报告指纹。
+    """
     pres = presentation_paths(
         workspace / DIR_PRESENTATION, hypothesis_id, experiment_id
     )
@@ -730,6 +835,12 @@ def cmd_record_report_review(
 def cmd_record_synthesis_review(
     workspace: Path, payload: dict[str, Any]
 ) -> dict[str, Any]:
+    """保存工作区的综合报告评审。
+
+    :param workspace: 工作区根目录。
+    :param payload: 跨假设报告的评审记录。
+    :returns: 评审路径、结论与总分。
+    """
     syn = synthesis_paths(workspace)
     data = dict(payload)
     data["report_fingerprint"] = synthesis_content_fingerprint(syn.output_dir)
@@ -745,6 +856,13 @@ def cmd_record_synthesis_review(
 def cmd_sync_report_assets(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """将报告引用的静态资源同步到发布目录。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 已复制和缺失的资源清单及目标目录。
+    """
     pres = presentation_paths(
         workspace / DIR_PRESENTATION, hypothesis_id, experiment_id
     )
@@ -756,6 +874,12 @@ def cmd_sync_report_assets(
 
 
 def cmd_embed_interactive_eda(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
+    """把交互式探索页面嵌入当前假设的报告。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 更新的报告及探索标签页信息。
+    """
     from agentsociety2.skills.analysis.harness.report_bundle import (
         cmd_embed_interactive_eda as embed_interactive_eda,
     )
@@ -769,6 +893,14 @@ def cmd_prepare_produce(
     experiment_id: str,
     dry_run: bool = False,
 ) -> dict[str, Any]:
+    """按输入变化准备发布产物，复用无需更新的步骤。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :param dry_run: 是否仅预览准备计划。
+    :returns: 准备状态、步骤信息及可能的阻塞原因。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     prior = prior_phase_gate_issues(st, AnalysisPhase.produce)
     if prior:
@@ -874,6 +1006,13 @@ def cmd_prepare_produce(
 def cmd_validate_release(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """检查实验报告是否满足发布条件。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 发布阶段的检查结果与后续建议。
+    """
     pres = presentation_paths(
         workspace / DIR_PRESENTATION, hypothesis_id, experiment_id
     )
@@ -917,6 +1056,11 @@ def cmd_validate_release(
 
 
 def cmd_validate_synthesis(workspace: Path) -> dict[str, Any]:
+    """校验工作区内跨假设的综合分析。
+
+    :param workspace: 工作区根目录。
+    :returns: 综合阶段的检查结果与后续建议。
+    """
     syn_paths = synthesis_paths(workspace)
     st = harness_state.load_synthesis_state(workspace)
     if not st.synthesis_scope_hypothesis_ids:
@@ -969,6 +1113,14 @@ def cmd_advance(
     experiment_id: str,
     target: str,
 ) -> dict[str, Any]:
+    """在前一阶段通过校验后向前推进分析状态。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识，阶段进度按假设保存。
+    :param target: 要进入的分析阶段名称。
+    :returns: 新阶段、评审要点和状态，或无法推进的原因。
+    """
     try:
         target_phase = AnalysisPhase(target)
     except ValueError:
@@ -1004,6 +1156,13 @@ def cmd_gate_status(
     hypothesis_id: str | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
+    """汇总阶段进度、可用能力和最近运行记录。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param run_id: 要额外查询的运行标识。
+    :returns: 工作区状态、近期运行、待重试操作及指定运行详情。
+    """
     out: dict[str, Any] = {"workspace": str(workspace.resolve())}
     if hypothesis_id:
         st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
@@ -1037,12 +1196,26 @@ def cmd_status(
     hypothesis_id: str | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
+    """通过 status 命令查询与 gate-status 相同的分析进度。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param run_id: 需要附加详情的运行标识。
+    :returns: 阶段状态、可用能力与运行记录。
+    """
     return cmd_gate_status(workspace, hypothesis_id, run_id)
 
 
 def cmd_run_loop(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """按当前阶段检查分析进度并确定后续操作。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 当前阶段、实际待处理阶段和发布进度等信息。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     memory_context = _experience_memory_context(workspace, hypothesis_id)
     phase = st.current_phase.value
@@ -1353,6 +1526,13 @@ def _default_method_recipe(
 def cmd_draft_reflection(
     workspace: Path, hypothesis_id: str, experiment_id: str
 ) -> dict[str, Any]:
+    """根据实验分析记录生成复盘草稿。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 草稿路径、复盘内容与下一步建议。
+    """
     st = harness_state.load_hypothesis_state(workspace, hypothesis_id)
     plan = harness_state.load_plan(workspace, hypothesis_id)
     claims_doc = harness_state.load_claims(workspace, hypothesis_id)
@@ -1413,6 +1593,13 @@ def cmd_record_reflection(
     hypothesis_id: str | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    """校验并保存本次分析的复盘记录。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param payload: 待保存的复盘字段。
+    :returns: 复盘文件路径和规范化内容。
+    """
     reflection = ReflectionReport.model_validate(payload)
     if hypothesis_id:
         reflection.hypothesis_id = reflection.hypothesis_id or hypothesis_id
@@ -1510,6 +1697,13 @@ def cmd_review_reflection(
     hypothesis_id: str | None = None,
     include_preferences: bool = False,
 ) -> dict[str, Any]:
+    """评审复盘记录并生成反馈提示。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param include_preferences: 评审时是否纳入用户偏好。
+    :returns: 评审文件路径、评审结果及反馈提示。
+    """
     reflection = harness_state.load_reflection(workspace, hypothesis_id)
     feedback = harness_state.load_feedback(workspace, hypothesis_id)
     review = _review_reflection_payload(
@@ -1621,6 +1815,15 @@ def cmd_promote_reflection(
     include_recipes: bool = True,
     include_lessons: bool = True,
 ) -> dict[str, Any]:
+    """将通过评审的复盘内容写入长期经验，避免重复录入。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 假设标识，传入 None 时使用工作区范围。
+    :param include_preferences: 是否写入用户偏好。
+    :param include_recipes: 是否写入可复用的分析方案。
+    :param include_lessons: 是否写入经验教训。
+    :returns: 写入状态、已录入的经验或阻塞原因。
+    """
     reflection = harness_state.load_reflection(workspace, hypothesis_id)
     feedback = harness_state.load_feedback(workspace, hypothesis_id)
     review = _review_reflection_payload(
@@ -1725,24 +1928,44 @@ def cmd_promote_reflection(
 
 
 def cmd_build_report_context(workspace: Path, hypothesis_id: str) -> dict[str, Any]:
+    """生成报告撰写所需的证据索引和上下文文件。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 索引路径、上下文路径及证据来源数量。
+    """
     from agentsociety2.skills.analysis.harness.report_bundle import write_report_bundle
 
     return write_report_bundle(workspace, hypothesis_id)
 
 
 def cmd_guidance(topic: str = "workflow") -> dict[str, Any]:
+    """查询指定主题的分析操作指南。
+
+    :param topic: 指南主题，默认查询完整工作流。
+    :returns: 可供命令行输出的指南内容。
+    """
     from agentsociety2.skills.analysis.harness.guidance import get_harness_guidance
 
     return {"guidance": get_harness_guidance(topic)}
 
 
 def cmd_payload_template(name: str) -> dict[str, Any]:
+    """获取指定操作的示例输入。
+
+    :param name: 输入模板名称。
+    :returns: 模板名称和示例数据。
+    """
     from agentsociety2.skills.analysis.harness.guidance import get_payload_template
 
     return {"name": name, "payload": get_payload_template(name)}
 
 
 def cmd_chart_scaffold() -> dict[str, Any]:
+    """提供可供修改的绘图起始代码。
+
+    :returns: 包含绘图脚本模板的命令结果。
+    """
     from agentsociety2.skills.analysis.harness.guidance import get_chart_scaffold
 
     return {"scaffold": get_chart_scaffold()}

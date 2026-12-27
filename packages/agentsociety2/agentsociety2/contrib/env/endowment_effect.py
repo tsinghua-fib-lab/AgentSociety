@@ -45,7 +45,10 @@ class EndowmentEffectEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明禀赋效应实验的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护物品估价记录。
+        """
         return True
 
     # Valid items for the experiment
@@ -56,10 +59,9 @@ class EndowmentEffectEnv(EnvBase):
     ]
 
     def __init__(self, agent_ids: list[int]):
-        """
-        Initialize the Endowment Effect environment.
+        """为每位参与者建立物品估价表。
 
-        :param agent_ids: List of agent IDs participating in the experiment
+        :param agent_ids: 参与实验的智能体编号列表。
         """
         super().__init__()
 
@@ -108,9 +110,9 @@ class EndowmentEffectEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置禀赋效应实验。
+
+        :returns: 参与者配置和物品估价规则。
         """
         description = f"""{cls.__name__}: Endowment Effect experiment environment module.
 
@@ -130,7 +132,10 @@ class EndowmentEffectEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述禀赋效应实验。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Endowment Effect experiment environment for collecting WTA and WTP evaluations."
 
     @tool(readonly=False)
@@ -233,8 +238,9 @@ class EndowmentEffectEnv(EnvBase):
             }
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module.
+        """清空各参与者的估价记录。
+
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         async with self._lock:
@@ -242,11 +248,10 @@ class EndowmentEffectEnv(EnvBase):
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """批量记录各人的物品估价和已完成物品数。
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.current_datetime = t
@@ -270,10 +275,9 @@ class EndowmentEffectEnv(EnvBase):
         self._step_counter += 1
 
     def get_results(self) -> dict[int, dict[str, dict[str, float]]]:
-        """
-        Get all evaluation results (synchronous method for result extraction).
+        """获取物品估价记录的副本。
 
-        :returns: Dictionary of all evaluations: {agent_id: {item: {"wta": float, "wtp": float}}}
+        :returns: 按参与者编号和物品索引的估价数据。
         """
         return {
             agent_id: {item: eval_data.copy() for item, eval_data in items.items()}

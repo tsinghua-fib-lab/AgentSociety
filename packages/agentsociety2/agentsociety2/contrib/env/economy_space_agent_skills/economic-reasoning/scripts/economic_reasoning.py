@@ -23,6 +23,10 @@ ECONOMIC_KEYWORDS = (
 
 
 def main() -> int:
+    """读取 ``--args-json`` 中的观察和财务信息，将经济情境判断写入 JSON 和文本文件。
+
+    :returns: 成功输出结果时返回退出码 0。
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--args-json", default="{}")
     ns = parser.parse_args()

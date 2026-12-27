@@ -91,7 +91,10 @@ class SendGroupMessageResponse(BaseModel):
 class SimpleSocialSpace(EnvBase):
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明私信和群聊的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护邮箱和群组成员关系。
+        """
         return True
 
     # 声明式状态持久化
@@ -105,10 +108,10 @@ class SimpleSocialSpace(EnvBase):
         self,
         agent_id_name_pairs: list[tuple[int, str]] | list[list[int | str]],
     ):
-        """
-        Initialize the Social Space environment.
+        """登记通信参与者，为私信和群组消息准备邮箱。
 
-        :param agent_id_name_pairs: List of (agent_id, name) tuples or list of [agent_id, name] lists. Can be tuples or lists of length 2.
+        :param agent_id_name_pairs: 由编号与姓名构成的二元组或双元素列表的集合。
+        :raises ValueError: 条目不是二元组或双元素列表，或编号无法解析为整数。
         """
         super().__init__()
 
@@ -201,9 +204,9 @@ class SimpleSocialSpace(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置私信和群聊。
+
+        :returns: 参与者编号与姓名的配对示例。
         """
 
         description = f"""{cls.__name__}: Social communication environment module.
@@ -228,7 +231,10 @@ class SimpleSocialSpace(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述私信和群聊。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Social communication environment for direct messages and group interactions."
 
     # Mailbox functions
@@ -270,6 +276,16 @@ class SimpleSocialSpace(EnvBase):
             )
 
     @tool(readonly=True, kind="observe")
+    async def peek_messages(self, agent_id: int) -> ReceiveMessagesResponse:
+        """Preview personal and group messages without clearing the mailbox.
+
+        :param agent_id: The recipient's ID.
+        :returns: Pending messages. Use receive_messages to consume them.
+        """
+        async with self._lock:
+            return self._mailbox_snapshot(agent_id)
+
+    @tool(readonly=False)
     async def receive_messages(self, agent_id: int) -> ReceiveMessagesResponse:
         """
         Receive all messages from an agent's mailbox including personal messages and group messages.
@@ -280,41 +296,32 @@ class SimpleSocialSpace(EnvBase):
         :returns: Context containing all messages
         """
         async with self._lock:
-            # Collect all messages (personal and group)
-            messages = []
+            inbox = self._mailbox_snapshot(agent_id)
+            self._mailboxes.pop(agent_id, None)
+            return inbox
 
-            # Get personal messages
-            if agent_id in self._mailboxes:
-                for message in self._mailboxes[agent_id]:
-                    # Get sender name if available
-                    sender_name = self._agent_names.get(
-                        message.sender_id, f"Agent {message.sender_id}"
-                    )
-                    message_data = {
-                        "type": "personal",
-                        "sender_id": message.sender_id,
-                        "sender_name": sender_name,
-                        "content": message.content,
-                        "timestamp": message.timestamp.isoformat(),
-                    }
-                    # Add group info if it's a group message
-                    if message.group_id is not None:
-                        message_data["type"] = "group"
-                        message_data["group_id"] = message.group_id
-                        group_name = (
-                            self._groups[message.group_id].name
-                            if message.group_id in self._groups
-                            else f"Group {message.group_id}"
-                        )
-                        message_data["group_name"] = group_name
-                    messages.append(message_data)
-                # Clear personal mailbox
-                self._mailboxes[agent_id] = []
-
-            return ReceiveMessagesResponse(
-                agent_id=agent_id,
-                messages=messages,
-            )
+    def _mailbox_snapshot(self, agent_id: int) -> ReceiveMessagesResponse:
+        """在持锁期间生成收件箱快照，空邮箱不创建新键。"""
+        messages = []
+        for message in self._mailboxes.get(agent_id, ()):
+            data = {
+                "type": "personal",
+                "sender_id": message.sender_id,
+                "sender_name": self._agent_names.get(
+                    message.sender_id, f"Agent {message.sender_id}"
+                ),
+                "content": message.content,
+                "timestamp": message.timestamp.isoformat(),
+            }
+            if message.group_id is not None:
+                group = self._groups.get(message.group_id)
+                data.update(
+                    type="group",
+                    group_id=message.group_id,
+                    group_name=group.name if group else f"Group {message.group_id}",
+                )
+            messages.append(data)
+        return ReceiveMessagesResponse(agent_id=agent_id, messages=messages)
 
     # Group functions
     @tool(readonly=False)
@@ -461,11 +468,10 @@ class SimpleSocialSpace(EnvBase):
             )
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """删除空群组，记录消息总量、活跃群组和参与人数。
 
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

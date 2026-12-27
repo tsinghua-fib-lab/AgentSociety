@@ -34,6 +34,14 @@ class EnhancedMFModel(nn.Module):
         global_mean: float = 3.5,
         use_biases: bool = True,
     ):
+        """在矩阵分解中按需加入全局均值及用户和物品偏置。
+
+        :param n_users: 用户数。
+        :param n_items: 物品数。
+        :param n_factors: 每个隐向量的因子数。
+        :param global_mean: 启用偏置时使用的固定平均评分。
+        :param use_biases: 是否将均值与偏置计入预测。
+        """
         super().__init__()
 
         self.n_users = n_users

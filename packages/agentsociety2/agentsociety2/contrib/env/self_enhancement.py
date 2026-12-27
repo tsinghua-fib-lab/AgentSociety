@@ -61,7 +61,10 @@ class SelfEnhancementEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明自我提升效应实验的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护自评排名。
+        """
         return True
 
     _agent_state_columns: ClassVar[list[ColumnDef]] = [
@@ -73,10 +76,9 @@ class SelfEnhancementEnv(EnvBase):
         self,
         agent_ids: list[int],
     ):
-        """
-        Initialize the Self-Enhancement environment.
+        """为每位参与者建立分维度的自评表。
 
-        :param agent_ids: List of agent IDs participating in the experiment
+        :param agent_ids: 参与实验的智能体编号列表。
         """
         super().__init__()
 
@@ -125,9 +127,9 @@ class SelfEnhancementEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置自我提升效应实验。
+
+        :returns: 参与者设置和自评任务说明。
         """
         description = f"""{cls.__name__}: Self-Enhancement experiment environment module.
 
@@ -147,7 +149,10 @@ class SelfEnhancementEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述自我提升效应实验。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return (
             "Self-Enhancement experiment environment for self-evaluation assessments."
         )
@@ -256,8 +261,9 @@ class SelfEnhancementEnv(EnvBase):
             }
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module.
+        """清空各维度的自评排名。
+
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         async with self._lock:
@@ -265,11 +271,10 @@ class SelfEnhancementEnv(EnvBase):
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """批量保存各人的排名和已完成的维度数。
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.current_datetime = t
@@ -290,10 +295,9 @@ class SelfEnhancementEnv(EnvBase):
         self._step_counter += 1
 
     def get_results(self) -> dict[int, dict[str, int]]:
-        """
-        Get all rankings results (synchronous method for result extraction).
+        """获取自评排名的副本。
 
-        :returns: Dictionary mapping agent_id to their rankings dictionary.
+        :returns: 按参与者编号和维度索引的排名。
         """
         return {
             agent_id: rankings.copy() for agent_id, rankings in self._rankings.items()

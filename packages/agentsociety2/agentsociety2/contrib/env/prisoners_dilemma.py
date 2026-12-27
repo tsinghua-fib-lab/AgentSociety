@@ -45,7 +45,10 @@ class PrisonersDilemmaEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明双人囚徒困境的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护行动提交和轮次历史。
+        """
         return True
 
     _env_state_columns: ClassVar[list[ColumnDef]] = [
@@ -65,12 +68,12 @@ class PrisonersDilemmaEnv(EnvBase):
         payoff_dc: int = 5,
         payoff_dd: int = 1,
     ):
-        """Initialize environment
+        """设置以己方为视角的收益矩阵。
 
-        :param payoff_cc: Payoff when both cooperate (default: 3)
-        :param payoff_cd: Payoff when cooperate but opponent defects (default: 0)
-        :param payoff_dc: Payoff when defect but opponent cooperates (default: 5)
-        :param payoff_dd: Payoff when both defect (default: 1)
+        :param payoff_cc: 双方合作时各自的收益。
+        :param payoff_cd: 己方合作、对方背叛时的收益。
+        :param payoff_dc: 己方背叛、对方合作时的收益。
+        :param payoff_dd: 双方背叛时各自的收益。
         """
         super().__init__()
 
@@ -128,7 +131,10 @@ class PrisonersDilemmaEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """Return AI-readable initialization guidance for this environment module"""
+        """说明如何配置双人囚徒困境。
+
+        :returns: 四种行动组合的收益配置示例。
+        """
         description = f"""{cls.__name__}: Prisoner's Dilemma game environment module.
 
 **Description:** Manages a Prisoner's Dilemma game where two agents simultaneously choose to cooperate (Yes) or defect (No), with payoffs determined by the payoff matrix.
@@ -153,7 +159,10 @@ class PrisonersDilemmaEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述双人囚徒困境。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Prisoner's Dilemma game environment for simultaneous cooperation/defection decisions."
 
     def _calculate_payoff(self, action1: str, action2: str) -> tuple[int, int]:
@@ -230,7 +239,10 @@ class PrisonersDilemmaEnv(EnvBase):
             return self.round_history.copy()
 
     async def init(self, start_datetime: datetime):
-        """Initialize the environment"""
+        """清除历史轮次和待结算行动。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         self.round_number = 0
         self.round_history.clear()
@@ -238,14 +250,10 @@ class PrisonersDilemmaEnv(EnvBase):
         self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """至少一人提交时结算本轮，未提交的一方按背叛处理。
 
-        Executes a round if at least one agent has submitted their action.
-        If only one agent submitted, the other agent defaults to 'No' (defect).
-
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

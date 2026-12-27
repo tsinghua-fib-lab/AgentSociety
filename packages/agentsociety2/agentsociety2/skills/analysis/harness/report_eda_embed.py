@@ -87,6 +87,11 @@ def _tool_cards_html(data_dir: Path, *, lang: str) -> str:
 
 
 def discover_eda_tabs(data_dir: Path) -> list[tuple[str, str, str]]:
+    """查找可嵌入报告的探索页面，优先使用统一入口页。
+
+    :param data_dir: 存放探索产物的目录。
+    :returns: 由标签标识、展示方式和文件名组成的三元组列表。
+    """
     data_dir = data_dir.resolve()
     has_any = False
     for _tid, _zh, _en, filename, _feat in (
@@ -129,6 +134,12 @@ def build_interactive_eda_section(
     *,
     lang: str = "zh",
 ) -> str:
+    """生成报告内的交互探索标签和内容面板。
+
+    :param data_dir: 存放探索页面和统计摘要的目录。
+    :param lang: 以 zh 开头时使用中文，其余使用英文。
+    :returns: 可嵌入的 HTML 片段，无可用标签时为空字符串。
+    """
     data_dir = data_dir.resolve()
     tabs = discover_eda_tabs(data_dir)
     zh = lang.startswith("zh")
@@ -239,7 +250,12 @@ def _data_section_close(report_html: str) -> int | None:
 
 
 def embed_interactive_eda_in_html(report_html: str, section_html: str) -> str:
-    """Update the marked EDA block, or insert one without rewriting authored HTML."""
+    """替换已标记的探索区块，首次插入时定位数据章节末尾。
+
+    :param report_html: 原报告全文。
+    :param section_html: 待嵌入的探索区块。
+    :returns: 更新后的 HTML，标记残缺或无法定位时保留原文。
+    """
     marker_block = f"{EDA_INTERACTIVE_BEGIN}\n{section_html}\n{EDA_INTERACTIVE_END}"
     marker = _EDA_MARKER_RE.search(report_html)
     if marker:
@@ -256,6 +272,11 @@ def embed_interactive_eda_in_html(report_html: str, section_html: str) -> str:
 
 
 def embed_interactive_eda_in_reports(presentation_dir: Path) -> dict[str, object]:
+    """生成探索片段并分别更新已有的中英文 HTML 报告。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 改动文件名、片段路径及标签列表，缺少数据目录时返回跳过原因。
+    """
     presentation_dir = presentation_dir.resolve()
     data_dir = presentation_dir / "data"
     if not data_dir.is_dir():

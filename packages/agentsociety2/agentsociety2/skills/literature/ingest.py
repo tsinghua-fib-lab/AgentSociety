@@ -126,6 +126,13 @@ def append_entry(
     index: LiteratureIndex,
     entry: LiteratureEntry,
 ) -> IngestResult:
+    """按标题和 DOI 查重，仅当条目为新增时更新并保存索引。
+
+    :param index_path: 文献索引文件路径。
+    :param index: 参与查重并接收新条目的索引对象。
+    :param entry: 拟加入文献库的记录。
+    :returns: 新增或重复状态及对应的文献元数据。
+    """
     dup = find_duplicate_index(index, title=entry.title, doi=entry.doi)
     if dup is not None:
         existing = index.entries[dup]
@@ -438,6 +445,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """按标识或本地文件导入文献，并按选项打印结果。
+
+    :param argv: 不含程序名的命令行参数，省略时读取进程参数。
+    :returns: 新增或已存在为 0，导入失败为 1。
+    """
     parser = _build_parser()
     args = parser.parse_args(argv)
     workspace = args.workspace.expanduser().resolve()

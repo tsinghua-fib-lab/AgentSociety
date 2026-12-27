@@ -109,12 +109,24 @@ class QuestionItem(BaseModel):
     @field_validator("choices")
     @classmethod
     def validate_choices(cls, value: list[str]) -> list[str]:
+        """去除选项首尾空白并丢弃空选项。
+
+        :param value: 待清理的问卷选项。
+        :returns: 保持原有顺序的非空选项列表。
+        """
         cleaned = [str(item).strip() for item in value if str(item).strip()]
         return cleaned
 
     @field_validator("choices")
     @classmethod
     def validate_choice_question(cls, value: list[str], info) -> list[str]:
+        """检查选择题是否提供了可用选项。
+
+        :param value: 清理后的选项列表。
+        :param info: 含已校验作答类型的字段上下文。
+        :returns: 通过检查的选项。
+        :raises ValueError: 选择题没有可用选项。
+        """
         if info.data.get("response_type") == "choice" and not value:
             raise ValueError("choices are required when response_type='choice'")
         return value

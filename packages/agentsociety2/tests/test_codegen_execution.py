@@ -376,11 +376,15 @@ async def test_template_fill_cancellation_releases_waiters_and_unrelated_request
     template_router,
 ):
     started = asyncio.Event()
+    calls = 0
 
     async def completion(**kwargs):
+        nonlocal calls
+        calls += 1
         if not started.is_set():
             started.set()
             await asyncio.Event().wait()
+        await asyncio.sleep(0)
         return template_response()
 
     template_router.acompletion_with_system_prompt = completion
@@ -392,17 +396,36 @@ async def test_template_fill_cancellation_releases_waiters_and_unrelated_request
 
     first = asyncio.create_task(ask(1))
     await asyncio.wait_for(started.wait(), 3)
-    second = asyncio.create_task(ask(2))
+    waiting = [asyncio.create_task(ask(i)) for i in range(2, 6)]
     await asyncio.sleep(0)
     try:
         other, _ = await asyncio.wait_for(ask(3, "Another template"), 5)
         assert other["amount"] == 3
-        assert not second.done()
+        assert all(not task.done() for task in waiting)
     finally:
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
-    result, _ = await asyncio.wait_for(second, 5)
-    assert result["amount"] == 2
-    assert template_router._modules["Counter"].value == 5
+    results = await asyncio.wait_for(asyncio.gather(*waiting), 5)
+    assert [result["amount"] for result, _ in results] == [2, 3, 4, 5]
+    assert template_router._modules["Counter"].value == 17
+    # Cancelled generation, unrelated template and a single replacement.
+    assert calls == 3
     assert not template_router._template_fills
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("configured", "override"), [(0, None), (3, 0)])
+async def test_router_respects_zero_retries(configured, override):
+    """构造时和单次调用显式指定的零重试均须传递到调度器。"""
+    from unittest.mock import AsyncMock
+
+    dispatcher = AsyncMock()
+    router = CodeGenRouter(
+        env_modules=[],
+        max_llm_call_retry=configured,
+        llm_clients_spec={"coder": dispatcher, "default": dispatcher},
+        template_cache_enabled=False,
+    )
+    await router.acompletion("coder", [], max_retries=override)
+    assert dispatcher.call.await_args.kwargs["max_retries"] == 0

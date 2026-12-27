@@ -132,7 +132,11 @@ class SkillRegistry:
     def register_installed_custom(
         self, descriptor: SkillDescriptor, destination: Path
     ) -> None:
-        """Publish a validated custom skill at its final path, replacing stale entries."""
+        """按安装后的路径登记技能，移除同一路径的旧自定义条目。
+
+        :param descriptor: 在暂存目录中验证过的技能描述。
+        :param destination: 最终安装目录。
+        """
         installed = replace(
             descriptor, root=destination, source_label=str(destination.parent)
         )
@@ -301,7 +305,12 @@ class SkillRegistry:
 
 
 def describe_custom_skill(root: Path) -> SkillDescriptor:
-    """Validate a staged custom skill without modifying the registry."""
+    """验证暂存目录中的自定义技能，不修改注册表。
+
+    :param root: 含 ``SKILL.md`` 的技能目录。
+    :returns: 从清单解析的技能描述。
+    :raises ValueError: 清单、脚本或钩子无效，或技能名与目录名不一致。
+    """
     root = root.resolve()
     descriptor = _read_skill_descriptor(
         root, namespace="custom", source="custom", source_label=str(root.parent)

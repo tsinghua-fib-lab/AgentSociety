@@ -76,6 +76,13 @@ def load_prepare_produce_manifest(
     hypothesis_id: str,
     experiment_id: str,
 ) -> PreparationManifest:
+    """读取发布准备清单，首次运行时按假设和实验初始化。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 已保存或新建的步骤清单。
+    """
     path = hypothesis_prepare_manifest_path(workspace, hypothesis_id)
     if not path.is_file():
         return PreparationManifest(
@@ -90,6 +97,13 @@ def save_prepare_produce_manifest(
     hypothesis_id: str,
     manifest: PreparationManifest,
 ) -> Path:
+    """刷新清单的更新时间并原子写入磁盘。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param manifest: 待更新的发布准备清单。
+    :returns: 写入的清单文件路径。
+    """
     path = hypothesis_prepare_manifest_path(workspace, hypothesis_id)
     manifest.updated_at = datetime.now(UTC)
     atomic_write_json(path, manifest.model_dump(mode="json"))
@@ -228,6 +242,15 @@ def prepare_step_input_fingerprint(
     hypothesis_id: str,
     experiment_id: str,
 ) -> str:
+    """根据步骤定义、实验信息及源文件内容计算输入指纹。
+
+    :param step_id: 准备报告上下文、资源或交互探索的步骤标识。
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 用于判断步骤能否复用的指纹。
+    :raises KeyError: 未知的准备步骤。
+    """
     workspace = workspace.resolve()
     if step_id == "report_context":
         payload, paths = _context_sources(workspace, hypothesis_id)
@@ -255,6 +278,14 @@ def preparation_step_output_paths(
     workspace: Path,
     hypothesis_id: str,
 ) -> list[Path]:
+    """列出发布准备步骤需要跟踪的输出路径。
+
+    :param step_id: 要检查的准备步骤标识。
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :returns: 用于检查产物变化的文件路径列表。
+    :raises KeyError: 未知的准备步骤。
+    """
     pres = hypothesis_presentation_dir(workspace, hypothesis_id)
     if step_id == "report_context":
         outputs = [
@@ -282,6 +313,13 @@ def collect_output_fingerprints(
     workspace: Path,
     paths: list[Path],
 ) -> dict[str, str]:
+    """逐个读取产物并计算内容指纹。
+
+    :param workspace: 工作区根目录。
+    :param paths: 需要核验的产物文件列表。
+    :returns: 路径标签到 SHA-256 摘要的映射。
+    :raises FileNotFoundError: 某个预期产物不存在或不是文件。
+    """
     fingerprints: dict[str, str] = {}
     for path in paths:
         if not path.is_file():
@@ -315,6 +353,13 @@ def build_prepare_produce_plan(
     hypothesis_id: str,
     experiment_id: str,
 ) -> tuple[PreparationManifest, list[PreparationStepPlan]]:
+    """对照上次清单和当前文件判断哪些发布步骤需要重做。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 准备清单与逐步执行计划组成的二元组。
+    """
     manifest = load_prepare_produce_manifest(
         workspace,
         hypothesis_id,

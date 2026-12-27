@@ -103,11 +103,12 @@ def _tpb(proof: str, choice: str = "commit") -> dict[str, Any]:
 
 
 def default_story_for_date(date: str, agent_id: int = 0) -> dict[str, Any]:
-    """Create a valid fallback daily story.
+    """创建满足日程校验规则的默认全天计划。
 
-    :param date: Story date in YYYY-MM-DD form.
-    :param agent_id: Numeric agent id used in the story id.
-    :returns: Schema-valid story dictionary."""
+    :param date: 格式为 ``YYYY-MM-DD`` 的仿真日期。
+    :param agent_id: 用于生成计划标识的智能体编号。
+    :returns: 包含活动时段、自检和执行状态的日程字典。
+    """
     segments = [
         {
             "id": "sleep_night",
@@ -257,11 +258,7 @@ _EMIT_BUFFER: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
 
 
 def agent_work_dir() -> Path:
-    """Resolve this agent's workspace root.
-
-    Prefers the in-process context var; falls back to the ``AGENT_WORK_DIR``
-    env var (subprocess path) and finally the current directory.
-    """
+    """优先使用进程内上下文的工作区，其次取 ``AGENT_WORK_DIR``，最后使用当前目录。"""
     override = _WORKSPACE_ROOT.get()
     if override is not None:
         return override
@@ -270,6 +267,11 @@ def agent_work_dir() -> Path:
 
 
 def parse_hook_time(value: str) -> datetime:
+    """解析钩子中的 ISO 时间戳，末尾的 ``Z`` 表示 UTC。
+
+    :param value: 仿真时间字符串。
+    :raises ValueError: 时间戳格式无效。
+    """
     text = value.strip()
     if text.endswith("Z"):
         text = f"{text[:-1]}+00:00"
@@ -277,11 +279,22 @@ def parse_hook_time(value: str) -> datetime:
 
 
 def story_path_for_date(date: str, root: Path | None = None) -> Path:
+    """定位某天的 ``story.yaml``，不创建目录。
+
+    :param date: 日程所属的日期。
+    :param root: 工作区根目录，省略时使用当前智能体的工作区。
+    """
     base = root or agent_work_dir()
     return base / "state" / "daily_guidance" / date / "story.yaml"
 
 
 def write_todo_file(path: Path, *, force: bool = False) -> bool:
+    """创建待填写的日程文件。
+
+    :param path: 目标文件路径。
+    :param force: 是否覆盖已有日程。
+    :returns: 本次是否实际写入文件。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and not force:
         return False
@@ -290,11 +303,21 @@ def write_todo_file(path: Path, *, force: bool = False) -> bool:
 
 
 def load_yaml(path: Path) -> Any:
+    """按 UTF-8 安全加载日程 YAML。
+
+    :param path: 日程文件路径。
+    :returns: 解析结果，空文档返回 ``None``。
+    """
     with path.open("r", encoding="utf-8") as file:
         return yaml.safe_load(file)
 
 
 def write_yaml(path: Path, data: Any) -> None:
+    """创建父目录并按原键序写入日程 YAML。
+
+    :param path: 目标文件路径。
+    :param data: 要保存的日程数据。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
@@ -303,10 +326,9 @@ def write_yaml(path: Path, data: Any) -> None:
 
 
 def emit(payload: dict[str, Any]) -> None:
-    """Emit a deterministic YAML result block for the agent to read.
+    """以 YAML 输出结果，进程内调用时写入当前调用独立的缓冲区。
 
-    In-process (entrypoint) mode appends to the per-call emit buffer instead of
-    printing, so concurrent agents do not race on the process-global stdout.
+    :param payload: 返回给智能体的结构化结果。
     """
     text = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
     buffer = _EMIT_BUFFER.get()
@@ -317,11 +339,10 @@ def emit(payload: dict[str, Any]) -> None:
 
 
 def read_sim_time(root: Path | None = None) -> datetime | None:
-    """Read the current simulation time written by the agent each step.
+    """从 ``AGENT.json`` 读取当前仿真时间，不使用系统时钟。
 
-    PersonAgent persists ``AGENT.json`` with a ``current_time`` field at the
-    start of every step. This is the deterministic clock the CLI uses; no LLM
-    and no wall-clock involved.
+    :param root: 智能体工作区，省略时使用当前工作区。
+    :returns: 仿真时间，文件不可读或时间无效时返回 ``None``。
     """
     base = root or agent_work_dir()
     agent_path = base / "AGENT.json"
@@ -341,11 +362,12 @@ def read_sim_time(root: Path | None = None) -> datetime | None:
 
 
 def require_sim_time(root: Path, mode: str) -> datetime | None:
-    """Return the deterministic simulation clock or emit an error.
+    """读取仿真时钟，缺失时输出命令错误。
 
-    :param root: Agent workspace root.
-    :param mode: CLI mode name used in the emitted error payload.
-    :returns: Parsed simulation time, or None when unavailable."""
+    :param root: 智能体工作区。
+    :param mode: 错误中标明的命令名。
+    :returns: 仿真时间，读取失败时返回 ``None``。
+    """
     sim_time = read_sim_time(root)
     if sim_time is None:
         emit(
@@ -361,12 +383,13 @@ def require_sim_time(root: Path, mode: str) -> datetime | None:
 def validate_command_date(
     args: argparse.Namespace, root: Path, mode: str
 ) -> datetime | None:
-    """Normalize ``--date`` to the deterministic simulation clock date.
+    """按仿真时钟原地校正命令日期，并在 ``corrected_date`` 中记录差异。
 
-    :param args: Parsed command namespace with a ``date`` attribute.
-    :param root: Agent workspace root.
-    :param mode: CLI mode name used in the emitted error payload.
-    :returns: Parsed simulation time when available, otherwise None."""
+    :param args: 待更新的命令参数。
+    :param root: 智能体工作区。
+    :param mode: 读取时钟失败时报告的命令名。
+    :returns: 仿真时间，缺失时返回 ``None``。
+    """
     sim_time = require_sim_time(root, mode)
     if sim_time is None:
         return None
@@ -381,11 +404,12 @@ def validate_command_date(
 
 
 def normalize_plan_to_sim_date(plan: dict[str, Any], sim_date: str) -> dict[str, Any]:
-    """Return a plan copy whose date-owned fields follow the simulation date.
+    """将计划日期和标识中的原日期替换为仿真日期。
 
-    :param plan: Validated plan payload.
-    :param sim_date: Date derived from the deterministic simulation clock.
-    :returns: Plan copy with ``date`` set to sim_date and simple story_id dates updated."""
+    :param plan: 已通过校验的计划。
+    :param sim_date: 仿真时钟对应的日期。
+    :returns: 日期已校正的浅拷贝。
+    """
     normalized = dict(plan)
     original_date = str(normalized.get("date", ""))
     normalized["date"] = sim_date
@@ -396,6 +420,11 @@ def normalize_plan_to_sim_date(plan: dict[str, Any], sim_date: str) -> dict[str,
 
 
 def hhmm_to_minutes(value: str) -> int | None:
+    """将时刻换算为从午夜起算的分钟数。
+
+    :param value: ``HH:MM`` 格式的时刻，允许以 ``24:00`` 表示当日结束。
+    :returns: 分钟数，格式无效时返回 ``None``。
+    """
     if value == "24:00":
         return 24 * 60
     match = TIME_RE.match(value or "")
@@ -407,7 +436,12 @@ def hhmm_to_minutes(value: str) -> int | None:
 def find_active_segment(
     story: dict[str, Any], now_minutes: int
 ) -> dict[str, Any] | None:
-    """Return the segment whose [start, end) window contains now_minutes."""
+    """按左闭右开的时间区间查找当前活动。
+
+    :param story: 包含活动时段的日程。
+    :param now_minutes: 自午夜起经过的分钟数。
+    :returns: 首个覆盖该时刻的时段，未找到时返回 ``None``。
+    """
     segments = story.get("segments")
     if not isinstance(segments, list):
         return None
@@ -427,11 +461,12 @@ def infer_from_segment_id(
     existing_segments: list[Any],
     replacement_tail: list[Any],
 ) -> str | None:
-    """Infer a revision start segment from the replacement tail start time.
+    """用替换部分的起始时间定位原计划中需要修订的首个时段。
 
-    :param existing_segments: Current story segments.
-    :param replacement_tail: Proposed replacement segment list.
-    :returns: Existing segment id that covers the first replacement start time, or None."""
+    :param existing_segments: 原计划的时段列表。
+    :param replacement_tail: 从修订处开始的新时段列表。
+    :returns: 原时段标识，无法推断时返回 ``None``。
+    """
     if not replacement_tail or not isinstance(replacement_tail[0], dict):
         return None
     start = hhmm_to_minutes(str(replacement_tail[0].get("start", "")))
@@ -454,6 +489,12 @@ def infer_from_segment_id(
 
 
 def as_object(data: Any, label: str, errors: list[str]) -> dict[str, Any]:
+    """检查 YAML 节点是否为映射，类型错误时返回空字典以便继续校验。
+
+    :param data: 待检查的节点。
+    :param label: 节点在文档中的位置。
+    :param errors: 追加校验错误的列表。
+    """
     if not isinstance(data, dict):
         errors.append(f"{label} must be a YAML mapping.")
         return {}
@@ -463,12 +504,26 @@ def as_object(data: Any, label: str, errors: list[str]) -> dict[str, Any]:
 def require_keys(
     data: dict[str, Any], keys: list[str], label: str, errors: list[str]
 ) -> None:
+    """将缺失的必填字段逐项记入错误列表。
+
+    :param data: 要检查的映射。
+    :param keys: 必填字段名。
+    :param label: 映射在文档中的位置。
+    :param errors: 追加校验错误的列表。
+    """
     for key in keys:
         if key not in data:
             errors.append(f"{label} missing required key: {key}")
 
 
 def parse_time_minutes(value: Any, label: str, errors: list[str]) -> int | None:
+    """校验时刻并换算为从午夜起算的分钟数。
+
+    :param value: 待校验的 ``HH:MM`` 字段，允许 ``24:00``。
+    :param label: 时间字段的路径。
+    :param errors: 接收类型或格式错误的列表。
+    :returns: 分钟数，校验失败时返回 ``None``。
+    """
     if not isinstance(value, str):
         errors.append(f"{label} must be HH:MM string.")
         return None
@@ -482,10 +537,20 @@ def parse_time_minutes(value: Any, label: str, errors: list[str]) -> int | None:
 
 
 def minutes_to_hhmm(minutes: int) -> str:
+    """将分钟数格式化为 ``HH:MM``，保留 ``24:00`` 这一日界。
+
+    :param minutes: 自午夜起经过的分钟数。
+    """
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def validate_tpb(segment: dict[str, Any], label: str, errors: list[str]) -> None:
+    """校验计划行为理论中的意愿、规范、控制感及其依据和选择。
+
+    :param segment: 含 ``tpb_reason`` 的活动时段。
+    :param label: 该时段在日程中的路径。
+    :param errors: 追加校验错误的列表。
+    """
     tpb = as_object(segment.get("tpb_reason"), f"{label}.tpb_reason", errors)
     require_keys(
         tpb, ["want", "norm", "can", "proof", "choice"], f"{label}.tpb_reason", errors
@@ -520,6 +585,13 @@ def validate_tpb(segment: dict[str, Any], label: str, errors: list[str]) -> None
 
 
 def validate_segment(segment: Any, label: str, errors: list[str]) -> str:
+    """检查单个时段的起止时间、活动内容和行为依据。
+
+    :param segment: 原始时段数据。
+    :param label: 该时段在日程中的路径。
+    :param errors: 追加校验错误的列表。
+    :returns: 时段标识，标识无效时返回空字符串。
+    """
     data = as_object(segment, label, errors)
     require_keys(
         data,
@@ -555,6 +627,12 @@ def validate_segment(segment: Any, label: str, errors: list[str]) -> str:
 
 
 def validate_segments(data: Any, label: str, errors: list[str]) -> None:
+    """检查时段列表是否非空、标识唯一且相邻时段首尾相接。
+
+    :param data: 按计划顺序排列的时段。
+    :param label: 时段列表的路径。
+    :param errors: 追加校验错误的列表。
+    """
     if not isinstance(data, list) or not data:
         errors.append(f"{label} must be a non-empty list.")
         return
@@ -589,6 +667,11 @@ def validate_segments(data: Any, label: str, errors: list[str]) -> None:
 
 
 def validate_execution(data: Any, errors: list[str]) -> None:
+    """检查执行状态是否包含当前时段、已完成时段列表和实际时间线。
+
+    :param data: 日程的 ``execution`` 字段。
+    :param errors: 追加校验错误的列表。
+    """
     execution = as_object(data, "story.yaml.execution", errors)
     require_keys(
         execution,
@@ -603,6 +686,11 @@ def validate_execution(data: Any, errors: list[str]) -> None:
 
 
 def validate_change_log(data: Any, errors: list[str]) -> None:
+    """逐条检查变更记录的事件标识、类型和时间。
+
+    :param data: 日程的 ``change_log`` 字段。
+    :param errors: 追加校验错误的列表。
+    """
     if not isinstance(data, list):
         errors.append("story.yaml.change_log must be a list.")
         return
@@ -614,6 +702,11 @@ def validate_change_log(data: Any, errors: list[str]) -> None:
 
 
 def validate_ready(data: dict[str, Any], errors: list[str]) -> None:
+    """检查日程是否已就绪，包括时段、执行记录、变更和自检结果。
+
+    :param data: 解析后的整份日程。
+    :param errors: 追加校验错误的列表。
+    """
     if data.get("status") != "ready":
         errors.append("story.yaml.status must be ready.")
     validate_segments(data.get("segments"), "story.yaml.segments", errors)
@@ -636,6 +729,11 @@ def validate_ready(data: dict[str, Any], errors: list[str]) -> None:
 
 
 def check_story(path: Path) -> list[str]:
+    """读取并检查日程文件。
+
+    :param path: 日程文件或含 ``story.yaml`` 的目录。
+    :returns: 文件读取、格式和内容错误，校验通过时为空列表。
+    """
     errors: list[str] = []
     if path.is_dir():
         path = path / "story.yaml"
@@ -669,6 +767,11 @@ def check_story(path: Path) -> list[str]:
 
 
 def recommendations(errors: list[str]) -> list[dict[str, str]]:
+    """根据校验错误生成供智能体修订日程的建议。
+
+    :param errors: 日程校验错误。
+    :returns: 含字段、修复动作和字段含义的建议列表。
+    """
     items: list[dict[str, str]] = []
     for error in errors:
         if "story.yaml is empty" in error:
@@ -724,12 +827,21 @@ def recommendations(errors: list[str]) -> list[dict[str, str]]:
 
 
 def resolve_check_path(args: argparse.Namespace) -> Path:
+    """确定待检查的日程文件。
+
+    :param args: 检查命令参数。指定日期时优先使用工作区中对应的日程。
+    """
     if args.date:
         return story_path_for_date(args.date)
     return Path(args.story_file)
 
 
 def command_init(args: argparse.Namespace) -> int:
+    """在工作区内创建待填写的日程。
+
+    :param args: 初始化参数，包含日期、目标文件和覆盖选项。
+    :returns: 命令退出码，目标在工作区外时为 2。
+    """
     root = agent_work_dir()
     story_file = args.story_file or f"state/daily_guidance/{args.date}/story.yaml"
     output_path = (root / story_file).resolve()
@@ -755,6 +867,11 @@ def command_init(args: argparse.Namespace) -> int:
 
 
 def command_check(args: argparse.Namespace) -> int:
+    """输出校验结果和逐字段修订建议。
+
+    :param args: 指定日期或日程文件的检查参数。
+    :returns: 校验成功返回 0，失败返回 1。
+    """
     path = resolve_check_path(args)
     errors = check_story(path)
     emit(
@@ -782,12 +899,11 @@ def _load_ready_story(date: str, root: Path) -> tuple[dict[str, Any] | None, lis
 
 
 def derive_execution(story: dict[str, Any], now_minutes: int | None) -> dict[str, Any]:
-    """Compute execution state purely from segments + the clock.
+    """按仿真时钟推导执行进度，并保留已记录的实际时间线和待处理偏差。
 
-    completed_segments / current_segment_id are NEVER hand-edited by the LLM.
-    They are a function of (segments, now). A segment is "completed" once the
-    clock has passed its end; the active segment is the one covering now.
-    actual_timeline and change_log carry over from stored real-world records.
+    :param story: 当前日程。
+    :param now_minutes: 自午夜起经过的分钟数。缺失时不推断已完成和当前时段。
+    :returns: 用于展示的执行状态，不修改原日程。
     """
     segments = story.get("segments", [])
     if not isinstance(segments, list):
@@ -820,10 +936,10 @@ def derive_execution(story: dict[str, Any], now_minutes: int | None) -> dict[str
 
 
 def validate_plan_input(payload: Any) -> tuple[dict[str, Any] | None, list[str]]:
-    """Validate the LLM's plan JSON. Only segments + story_id + date are required.
+    """校验模型提交的计划内容，执行状态和变更记录由命令生成。
 
-    execution/change_log/status are synthesized by the CLI — the LLM never
-    supplies them. self_check is optional (defaults to pass/pass/[]).
+    :param payload: 解码后的 JSON，至少包含 ``story_id``、``date`` 和 ``segments``。
+    :returns: 计划与错误列表，校验失败时计划为 ``None``。
     """
     errors: list[str] = []
     data = as_object(payload, "plan", errors)
@@ -844,10 +960,10 @@ def validate_plan_input(payload: Any) -> tuple[dict[str, Any] | None, list[str]]
 
 
 def build_story_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
-    """Assemble the complete, valid story.yaml from validated plan input.
+    """为有效计划补齐初始执行状态、变更记录和自检字段。
 
-    The CLI owns serialization and all derived/bookkeeping fields. This is the
-    single place YAML is constructed, so the on-disk file is always schema-valid.
+    :param plan: 已通过输入校验的计划。
+    :returns: 可写入 ``story.yaml`` 的完整日程。
     """
     default_self_check = {"maslow_result": "pass", "tpb_result": "pass", "issues": []}
     self_check = plan.get("self_check")
@@ -885,10 +1001,10 @@ def build_story_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def command_plan(args: argparse.Namespace) -> int:
-    """Accept story content as JSON, validate, and write story.yaml atomically.
+    """校验 JSON 计划并按仿真日期保存日程。校验失败时保留原文件。
 
-    The LLM produces JSON (reliable) — never YAML. On any validation error the
-    file is left untouched and per-field fix hints are returned.
+    :param args: 包含计划 JSON 的命令参数。
+    :returns: 命令退出码。计划是否有效以输出中的 ``ok`` 为准。
     """
     root = agent_work_dir()
     if validate_command_date(args, root, "plan") is None:
@@ -972,7 +1088,11 @@ def command_plan(args: argparse.Namespace) -> int:
 
 
 def command_current(args: argparse.Namespace) -> int:
-    """Report the segment that covers the current simulation time. Deterministic."""
+    """报告当前仿真时间所在的活动时段。
+
+    :param args: 查询参数，日期按仿真时钟校正。
+    :returns: 查询命令的退出码。
+    """
     root = agent_work_dir()
     sim_time = validate_command_date(args, root, "current")
     if sim_time is None:
@@ -1033,11 +1153,10 @@ def command_current(args: argparse.Namespace) -> int:
 
 
 def command_record(args: argparse.Namespace) -> int:
-    """Append what actually happened this step to actual_timeline. Deterministic.
+    """把本步的实际活动追加到时间线，已完成时段仍由时钟推导。
 
-    There is no 'complete' command: completed_segments is derived from the clock
-    (see derive_execution). The agent only records the real activity/location it
-    performed, which is appended verbatim with the current sim timestamp.
+    :param args: 包含实际活动描述的记录参数。
+    :returns: 记录命令的退出码。
     """
     root = agent_work_dir()
     sim_time = validate_command_date(args, root, "record")
@@ -1105,7 +1224,11 @@ def command_record(args: argparse.Namespace) -> int:
 
 
 def command_deviate(args: argparse.Namespace) -> int:
-    """Append a change_log entry recording a deviation. Deterministic bookkeeping."""
+    """将计划偏差及处理方式记入变更日志。
+
+    :param args: 包含偏差类型和说明的命令参数。
+    :returns: 偏差登记命令的退出码。
+    """
     root = agent_work_dir()
     sim_time = validate_command_date(args, root, "deviate")
     if sim_time is None:
@@ -1177,11 +1300,10 @@ def command_deviate(args: argparse.Namespace) -> int:
 
 
 def command_revise(args: argparse.Namespace) -> int:
-    """Replace segments from --from onward with new JSON segments. Validates continuity.
+    """保留已规划的前半部分，替换指定时段及其后的活动，并检查时间连续性。
 
-    The LLM passes the replacement tail as a JSON list; the CLI keeps the head
-    (segments up to and including --from's predecessor), appends the new tail,
-    revalidates the whole timeline, and writes only if valid.
+    :param args: 包含修订起点和新时段 JSON 的命令参数。
+    :returns: 命令退出码。修订是否生效以输出中的 ``ok`` 为准。
     """
     root = agent_work_dir()
     sim_time = validate_command_date(args, root, "revise")
@@ -1354,7 +1476,11 @@ def command_revise(args: argparse.Namespace) -> int:
 
 
 def command_show(args: argparse.Namespace) -> int:
-    """Compact snapshot of story state with execution DERIVED from the clock."""
+    """按仿真时钟计算当前进度，输出日程摘要。
+
+    :param args: 要查看的日程参数。
+    :returns: 查看命令的退出码。
+    """
     root = agent_work_dir()
     sim_time = validate_command_date(args, root, "show")
     if sim_time is None:
@@ -1473,6 +1599,11 @@ def _build_hook_result(root: Path, payload: dict[str, Any]) -> dict[str, Any] | 
 
 
 def command_hook_init(args: argparse.Namespace) -> int:
+    """从生命周期钩子参数生成当前时段的提示。
+
+    :param args: 含 ``args_json`` 的钩子参数。
+    :returns: 输出成功返回 0，缺少仿真时间时返回 1。
+    """
     payload: dict[str, Any] = {}
     if args.args_json:
         loaded = json.loads(args.args_json)
@@ -1486,14 +1617,10 @@ def command_hook_init(args: argparse.Namespace) -> int:
 
 
 async def pre_step() -> str:
-    """Native pre_step lifecycle hook (no-arg, async) — fast path.
+    """在仿真步开始前，通过进程内钩子读取工作区和当前时间。
 
-    Called directly by the skill runtime (detected by name) instead of running
-    the script, so it does not block the agent event loop. Reads its context via
-    :func:`get_hook_context` and returns the same YAML the CLI ``hook_init``
-    would print.
-
-    :returns: The YAML result string."""
+    :returns: YAML 格式的日程提示，缺少仿真时间时包含错误说明。
+    """
     from agentsociety2.agent.base.skill_hook_context import get_hook_context
 
     ctx = get_hook_context()
@@ -1508,12 +1635,10 @@ async def pre_step() -> str:
 
 
 def build_parser(*, include_hook_args: bool = False) -> argparse.ArgumentParser:
-    """Build the daily-guidance command parser.
+    """构建日程命令解析器。
 
-    ``--args-json`` is intentionally excluded from the normal command parser:
-    it is a lifecycle-hook transport, not a user/model command option.  Legacy
-    model calls that use ``--args-json`` as a JSON alias are normalized to
-    ``--json`` before parsing.
+    :param include_hook_args: 是否接受生命周期钩子专用的 ``--args-json``。
+    :returns: 注册了日程子命令的参数解析器。
     """
     parser = argparse.ArgumentParser(
         description="Daily guidance story CLI. The agent passes content as JSON; "
@@ -1622,6 +1747,11 @@ def build_parser(*, include_hook_args: bool = False) -> argparse.ArgumentParser:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """区分生命周期钩子调用和普通日程命令，解析相应参数。
+
+    :param argv: 不含脚本名的参数，省略时读取进程命令行。
+    :returns: 解析后的命令参数。
+    """
     raw_argv = list(argv if argv is not None else sys.argv[1:])
     if not raw_argv or is_lifecycle_hook_argv(raw_argv):
         return build_parser(include_hook_args=True).parse_args(raw_argv)
@@ -1629,15 +1759,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def is_lifecycle_hook_argv(argv: list[str]) -> bool:
-    """Return whether argv is exactly the runtime lifecycle-hook protocol."""
+    """判断参数是否恰好符合钩子协议。
+
+    :param argv: 不含脚本名的参数。钩子只传 ``--args-json`` 和一个值。
+    """
     return len(argv) == 2 and argv[0] == "--args-json"
 
 
 def normalize_argv(argv: list[str]) -> list[str]:
-    """Normalize common abbreviated CLI arguments emitted by agents.
+    """展开智能体常用的命令简写，保留钩子的原始参数。
 
-    :param argv: Raw command-line arguments after the script path.
-    :returns: Arguments suitable for argparse."""
+    :param argv: 不含脚本名的原始参数。
+    :returns: 供日程命令解析器使用的参数列表。
+    """
     if not argv:
         return argv
     if is_lifecycle_hook_argv(argv):
@@ -1679,11 +1813,12 @@ def normalize_argv(argv: list[str]) -> list[str]:
 
 
 def coalesce_option_value_argv(argv: list[str], option: str) -> list[str]:
-    """Merge split free-text values after one option.
+    """把一个选项后被拆开的自由文本合并到下一个选项之前。
 
-    :param argv: Command-line arguments after alias normalization.
-    :param option: Option name whose value may contain spaces.
-    :returns: Arguments with that option's value coalesced until the next option."""
+    :param argv: 已规范化别名的参数列表。
+    :param option: 接受自由文本的选项名。
+    :returns: 合并文本后的参数列表。
+    """
     if option not in argv:
         return argv
     index = argv.index(option)
@@ -1703,10 +1838,11 @@ def coalesce_option_value_argv(argv: list[str], option: str) -> list[str]:
 
 
 def coalesce_json_argv(argv: list[str]) -> list[str]:
-    """Merge a JSON value split across multiple argv tokens.
+    """合并 ``--json`` 后被拆开的片段，直到能解析出完整 JSON。
 
-    :param argv: Command-line arguments after alias normalization.
-    :returns: Arguments with the value after ``--json`` merged when needed."""
+    :param argv: 已规范化别名的参数列表。
+    :returns: 合并后的参数，找不到完整 JSON 时合并选项后的所有片段。
+    """
     if "--json" not in argv:
         return argv
     json_index = argv.index("--json")
@@ -1725,10 +1861,11 @@ def coalesce_json_argv(argv: list[str]) -> list[str]:
 
 
 def drop_redundant_positional_date(argv: list[str]) -> list[str]:
-    """Drop a trailing date when ``--date`` is already present.
+    """仅当末尾位置参数与 ``--date`` 的值相同时去掉重复日期。
 
-    :param argv: Command-line arguments after alias normalization.
-    :returns: Arguments without a redundant trailing date."""
+    :param argv: 已规范化别名的参数列表。
+    :returns: 去重后的参数列表。
+    """
     date_index = argv.index("--date") if "--date" in argv else -1
     if (
         date_index >= 0
@@ -1741,10 +1878,11 @@ def drop_redundant_positional_date(argv: list[str]) -> list[str]:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    """Run the command selected by argparse.
+    """执行所选的日程子命令，未指定子命令时进入钩子处理流程。
 
-    :param args: Parsed CLI namespace.
-    :returns: Process exit code."""
+    :param args: 解析后的命令参数。
+    :returns: 所执行命令的退出码。
+    """
     if args.cmd == "init":
         return command_init(args)
     if args.cmd == "plan":
@@ -1765,17 +1903,12 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def entrypoint(argv: list[str], ctx: Any) -> str:
-    """In-process entry for the skill runtime (replaces the subprocess).
+    """在当前进程内执行技能，按调用隔离工作区和输出缓冲区。
 
-    The runtime calls this directly instead of spawning ``python
-    daily_guidance.py``. ``ctx`` carries this agent's workspace root (replacing
-    the ``AGENT_WORK_DIR`` env var) and is stored in a contextvar so every
-    ``agent_work_dir()`` / ``emit()`` call inside dispatch resolves correctly
-    and concurrently-safely.
-
-    :param argv: Command-line arguments after the script path.
-    :param ctx: Skill runtime context exposing ``workspace_root``.
-    :returns: The YAML text the subprocess would have printed to stdout."""
+    :param argv: 不含脚本名的命令参数。
+    :param ctx: 提供 ``workspace_root`` 的技能运行上下文。
+    :returns: 命令输出的 YAML 文本。
+    """
     workspace_root = Path(str(ctx.workspace_root)).resolve()
     ws_token = _WORKSPACE_ROOT.set(workspace_root)
     buf_token = _EMIT_BUFFER.set([])
@@ -1795,6 +1928,7 @@ def entrypoint(argv: list[str], ctx: Any) -> str:
 
 
 def main() -> int:
+    """解析进程命令行，返回日程命令的退出码。"""
     return dispatch(parse_args())
 
 

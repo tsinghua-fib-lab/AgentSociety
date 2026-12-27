@@ -81,6 +81,11 @@ class ColoredFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         # 保存原始消息
+        """按日志级别缩短消息，仅在标准输出为终端时着色。
+
+        :param record: 待格式化的日志记录。
+        :returns: 格式化后的日志文本。
+        """
         orig_msg, orig_args = record.msg, record.args
         # 缩短消息
         msg = _shorten(record.getMessage(), record.levelno)
@@ -170,6 +175,7 @@ class LiteLLMLogger:
     """
 
     def __init__(self):
+        """绑定项目日志器，为并发模型调用分别记录起始时间。"""
         self.logger = get_logger()
         self._call_start_times: dict[str, float] = {}
 

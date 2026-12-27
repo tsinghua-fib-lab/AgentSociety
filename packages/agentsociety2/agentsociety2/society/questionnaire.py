@@ -243,7 +243,7 @@ def _parse_question_answer(
 
 
 class QuestionnaireRunner:
-    """Execute a questionnaire against selected agents."""
+    """向选定的智能体逐题发放问卷。"""
 
     async def run(
         self,
@@ -254,6 +254,18 @@ class QuestionnaireRunner:
         step_count: int,
         target_agent_ids: list[int] | None = None,
     ) -> QuestionnaireResponse:
+        """按题目顺序提问，同一题由各智能体并发作答。
+
+        问卷标识含 ``intention`` 时，选择题答案解析失败的智能体会收到一次补答请求。
+
+        :param questionnaire: 问卷定义，含题目和作答格式。
+        :param agents: 可参与问卷的智能体。
+        :param t: 提问时的仿真时间。
+        :param step_count: 记录在结果中的仿真步数。
+        :param target_agent_ids: 按结果顺序指定受访者。省略时按输入顺序询问全部智能体。
+        :returns: 各受访者的逐题答案及解析状态。
+        :raises ValueError: 指定的受访者不在智能体列表中。
+        """
         by_id = {agent.id: agent for agent in agents}
         if target_agent_ids is None:
             selected_agents = list(agents)
