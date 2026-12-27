@@ -257,6 +257,9 @@ export class EnvManager {
       }
     }
 
+    if (config.literatureSearchApiKey?.trim() === 'sk-your-litellm-virtual-key') {
+      config.literatureSearchApiKey = '';
+    }
     return config;
   }
 
@@ -450,7 +453,7 @@ PYTHON_PATH=
 # LiteLLM reader gateway / 新版八项文献读者工具
 LITERATURE_SEARCH_MCP_URL=https://llmapi.fiblab.net/mcp/
 # Literature search MCP bearer token / 文献搜索 MCP 密钥（LiteLLM sk- 虚拟密钥）
-LITERATURE_SEARCH_API_KEY=sk-your-litellm-virtual-key
+LITERATURE_SEARCH_API_KEY=
 `;
   }
 

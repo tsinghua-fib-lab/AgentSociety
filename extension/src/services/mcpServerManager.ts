@@ -118,7 +118,7 @@ function upsertCodexMcpBlocks(text: string, servers: McpServerRecord[]): string 
 function literatureServerFromEnv(): McpServerRecord | null {
   const env = new EnvManager().readEnv();
   const url = env.literatureSearchMcpUrl?.trim();
-  if (!url) {
+  if (!url || !env.literatureSearchApiKey?.trim()) {
     return null;
   }
   const headers = literatureGatewayHeaders(url, env.literatureSearchApiKey ?? '');
@@ -146,6 +146,13 @@ export class McpServerManager {
     }
     const withoutLiterature = stored.filter((s) => s.builtin !== 'literature');
     return [literature, ...withoutLiterature];
+  }
+
+  /** Keep the workspace reader's credentials in the extension host. */
+  listForView(): McpServerRecord[] {
+    return this.listServers().map(server => server.builtin === 'literature'
+      ? { ...server, httpHeaders: undefined }
+      : server);
   }
 
   async saveServer(input: McpServerInput): Promise<McpServerRecord[]> {

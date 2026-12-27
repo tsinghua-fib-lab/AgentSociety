@@ -5,7 +5,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
-import { EnvManager } from '../envManager';
+import { DEFAULT_ENV_CONFIG, EnvManager, type EnvConfig } from '../envManager';
 import { isExtensionZh } from '../i18n';
 import {
   resolveAgentsocietyPython,
@@ -69,6 +69,31 @@ export type LiteratureBibExportPayload = LiteratureJsonPayload & {
   path?: string | null;
 };
 
+function literatureEnvironment(config: EnvConfig) {
+  const url = config.literatureSearchMcpUrl?.trim() || process.env.LITERATURE_SEARCH_MCP_URL?.trim();
+  // Never send a process credential to a different workspace endpoint.
+  const inherited = process.env.LITERATURE_SEARCH_MCP_URL?.trim() || DEFAULT_ENV_CONFIG.literatureSearchMcpUrl;
+  const key = config.literatureSearchApiKey ?? (url === inherited ? process.env.LITERATURE_SEARCH_API_KEY : '');
+  return { LITERATURE_SEARCH_MCP_URL: url, LITERATURE_SEARCH_API_KEY: key?.trim() };
+}
+
+/** Only catalogue operations require a connection. Local import and export work offline. */
+export async function requireLiteratureService(root: string): Promise<boolean> {
+  const env = literatureEnvironment(new EnvManager().readEnv(root));
+  if (env.LITERATURE_SEARCH_API_KEY && env.LITERATURE_SEARCH_MCP_URL) { return true; }
+  const zh = isExtensionZh();
+  const setup = zh ? '配置文献服务' : 'Set up literature search';
+  const action = await vscode.window.showInformationMessage(
+    zh ? '访问馆藏需要先保存文献服务地址和密钥。本地阅读和导入不受影响。'
+      : 'Save a literature endpoint and key to access the catalogue. Local reading and imports still work.',
+    setup
+  );
+  if (action === setup) {
+    await vscode.commands.executeCommand('aiSocialScientist.openConfigPage', 'literature');
+  }
+  return false;
+}
+
 function resolvePython(workspacePath: string): string {
   const env = new EnvManager().readEnv(workspacePath);
   const options: ResolveAgentsocietyPythonOptions = {
@@ -125,8 +150,7 @@ async function runPythonModule(
         env: {
           ...process.env,
           PYTHONIOENCODING: 'utf-8',
-          LITERATURE_SEARCH_MCP_URL: config.literatureSearchMcpUrl || process.env.LITERATURE_SEARCH_MCP_URL,
-          LITERATURE_SEARCH_API_KEY: config.literatureSearchApiKey || process.env.LITERATURE_SEARCH_API_KEY,
+          ...literatureEnvironment(config),
         },
       }
     );

@@ -28,7 +28,8 @@ export function FeatureWalkthrough({ t, target, verified, onExit, onReturn }: Pr
   const steps = actions[target];
   const action = steps[index];
   const last = index === steps.length - 1;
-  const hint = action === 'validate' ? (verified ? 'verified' : 'validate.' + target) : action;
+  const hint = action === 'save' && target === 'literature' ? 'saveLiterature'
+    : action === 'validate' ? (verified ? 'verified' : 'validate.' + target) : action;
   const guide = (key: string) => t('configPage.setupGuide.' + key);
   const panel = React.useRef<HTMLElement>(null);
 

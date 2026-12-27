@@ -466,14 +466,15 @@ test('MCP import previews conflicts, isolates invalid rows and retains tool rest
   assert.notEqual(managedMcpId('文献'), managedMcpId('检索')); assert.notEqual(managedMcpId('a_b'), managedMcpId('a-b'));
 });
 
-function mcpManagerHarness(t) {
+function mcpManagerHarness(t, env = {}) {
   const os = require('node:os');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-mcp-import-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const codex = path.join(directory, 'config.toml'), claude = path.join(directory, '.claude.json');
   const state = new Map();
   const { McpServerManager } = load('services/mcpServerManager.ts', {
-    os: { homedir: () => directory }, '../envManager': { EnvManager: class { readEnv() { return {}; } } },
+    os: { homedir: () => directory }, '../envManager': { EnvManager: class { readEnv() { return env; } } },
+    './mcpClient': require('../out/services/mcpClient'),
     './mcpImport': mcpImportHarness(), './codexSettings': {
       readCodexConfigText: () => fs.existsSync(codex) ? fs.readFileSync(codex, 'utf8') : '',
       writeCodexConfigText: (text) => fs.writeFileSync(codex, text),
@@ -482,6 +483,52 @@ function mcpManagerHarness(t) {
   const manager = new McpServerManager({ globalState: { get: (key) => state.get(key), update: async (key, value) => state.set(key, value) } });
   return { manager, codex, claude, state };
 }
+
+test('saving just the reader replaces a template credential and keeps model settings intact', t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-reader-env-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { EnvManager } = load('envManager.ts', {
+    vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: root } }] } },
+    './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
+  });
+  const file = path.join(root, '.env');
+  const env = new EnvManager();
+  fs.writeFileSync(file, 'AGENTSOCIETY_LLM_MODEL=existing\nLITERATURE_SEARCH_API_KEY=sk-your-litellm-virtual-key\n');
+  assert.equal(env.readEnv().literatureSearchApiKey, '');
+  env.writeEnv({ literatureSearchMcpUrl: 'https://example.org/mcp/', literatureSearchApiKey: 'sample' });
+  const config = env.readEnv();
+  assert.equal(config.llmModel, 'existing');
+  assert.equal(config.literatureSearchApiKey, 'sample');
+  assert.equal(config.literatureSearchMcpUrl, 'https://example.org/mcp/');
+});
+
+test('the marketplace hides unconfigured readers and never receives the literature credential', t => {
+  const env = { literatureSearchMcpUrl: 'https://llmapi.fiblab.net/mcp/' };
+  const { manager } = mcpManagerHarness(t, env);
+  assert.equal(manager.listForView().length, 0);
+  env.literatureSearchApiKey = 'example-secret';
+  assert.equal(manager.listServers()[0].httpHeaders.Authorization, 'Bearer example-secret');
+  const cards = manager.listForView();
+  assert.equal(cards[0].builtin, 'literature');
+  assert.ok(!JSON.stringify(cards).includes('example-secret'));
+});
+
+test('missing catalogue credentials offer settings before running a remote operation', async () => {
+  const calls = [];
+  const config = { literatureSearchMcpUrl: 'https://example.invalid/mcp/', literatureSearchApiKey: '' };
+  const { requireLiteratureService } = load('services/literatureIngest.ts', {
+    vscode: {
+      window: { showInformationMessage: (_, setup) => setup },
+      commands: { executeCommand: (...args) => calls.push(args) },
+    },
+    '../envManager': { EnvManager: class { readEnv() { return config; } }, DEFAULT_ENV_CONFIG: {} },
+    '../i18n': { isExtensionZh: () => false },
+  });
+  assert.equal(await requireLiteratureService('/example'), false);
+  config.literatureSearchApiKey = 'workspace-key';
+  assert.equal(await requireLiteratureService('/example'), true);
+  assert.deepEqual(calls, [['aiSocialScientist.openConfigPage', 'literature']]);
+});
 
 test('MCP import sync preserves unrelated settings and removes adopted IDs from both clients', async (t) => {
   const { manager, codex, claude } = mcpManagerHarness(t);

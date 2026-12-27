@@ -123,6 +123,15 @@ export class SkillMarketplacePanel {
     this._apiClient = apiClient;
     this._projectStructureProvider = projectStructureProvider;
     this._mcpManager = new McpServerManager(context);
+    const root = vscode.workspace.workspaceFolders?.[0];
+    if (root) {
+      const env = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '.env'));
+      const refresh = () => { void this._loadMcpServers(); };
+      env.onDidCreate(refresh);
+      env.onDidChange(refresh);
+      env.onDidDelete(refresh);
+      panel.onDidDispose(() => env.dispose());
+    }
 
     this._webview.options = {
       enableScripts: true,
@@ -387,8 +396,11 @@ export class SkillMarketplacePanel {
             }
             break;
           }
+          case 'openLiteratureLibrary':
+            await vscode.commands.executeCommand('aiSocialScientist.viewLiteratureIndex');
+            break;
           case 'openLiteratureMcpConfig':
-            await this._openLiteratureMcpConfig();
+            await vscode.commands.executeCommand('aiSocialScientist.openConfigPage', 'literature');
             break;
           case 'addMcpPreset': {
             const pl = data.payload as { presetId?: string } | undefined;
@@ -1724,7 +1736,7 @@ export class SkillMarketplacePanel {
   }
 
   private async _loadMcpServers(): Promise<void> {
-    const servers = this._mcpManager.listServers();
+    const servers = this._mcpManager.listForView();
     await this._postMessage({
       type: 'mcpServersLoaded',
       payload: {
@@ -1741,8 +1753,8 @@ export class SkillMarketplacePanel {
 
   private async _saveMcpServer(input: McpServerInput, requestId?: string): Promise<void> {
     try {
-      const servers = await this._mcpManager.saveServer(input);
-      await this._postMessage({ type: 'mcpServersLoaded', payload: servers });
+      await this._mcpManager.saveServer(input);
+      await this._loadMcpServers();
       await this._postMessage({ type: 'mcpServerSaved', payload: { requestId } });
       vscode.window.showInformationMessage(`MCP server「${input.name}」已保存`);
     } catch (error) {
@@ -1753,8 +1765,8 @@ export class SkillMarketplacePanel {
 
   private async _removeMcpServer(id: string): Promise<void> {
     try {
-      const servers = await this._mcpManager.removeServer(id);
-      await this._postMessage({ type: 'mcpServersLoaded', payload: servers });
+      await this._mcpManager.removeServer(id);
+      await this._loadMcpServers();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this._postMessage({ type: 'mcpError', payload: { error: message } });
@@ -1763,8 +1775,8 @@ export class SkillMarketplacePanel {
 
   private async _toggleMcpServerApp(id: string, app: 'claude' | 'codex', enabled: boolean): Promise<void> {
     try {
-      const servers = await this._mcpManager.toggleServerApp(id, app, enabled);
-      await this._postMessage({ type: 'mcpServersLoaded', payload: servers });
+      await this._mcpManager.toggleServerApp(id, app, enabled);
+      await this._loadMcpServers();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this._postMessage({ type: 'mcpError', payload: { error: message } });
@@ -1825,8 +1837,7 @@ export class SkillMarketplacePanel {
   private async _syncMcpServers(): Promise<void> {
     try {
       await this._mcpManager.syncLiveConfigs();
-      const servers = this._mcpManager.listServers();
-      await this._postMessage({ type: 'mcpServersLoaded', payload: servers });
+      await this._loadMcpServers();
       vscode.window.showInformationMessage('MCP 配置已同步到 Claude / Codex');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1836,7 +1847,7 @@ export class SkillMarketplacePanel {
 
   private async _probeMcpServer(id: string): Promise<void> {
     const server = this._mcpManager.listServers().find((s) => s.id === id);
-    if (!server || server.transport !== 'http' || !server.url) {
+    if (!server || server.builtin === 'literature' || server.transport !== 'http' || !server.url) {
       return;
     }
     const headers = { ...server.httpHeaders };
@@ -1854,11 +1865,6 @@ export class SkillMarketplacePanel {
     const response = current && mcpConnectionKey(current) === connection ? result
       : { ok: false, status: 0, tools: [], error: 'mcp_configuration_changed' };
     await this._postMessage({ type: 'mcpProbeResult', payload: { id, result: response } });
-  }
-
-  private async _openLiteratureMcpConfig(): Promise<void> {
-    await vscode.commands.executeCommand('aiSocialScientist.openConfigPage');
-    ConfigPageViewProvider.currentPanel?.navigateToAdvancedTab('literature');
   }
 
   private async _addMcpPreset(presetId: string): Promise<void> {

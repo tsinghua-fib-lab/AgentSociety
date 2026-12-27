@@ -709,8 +709,11 @@ function activateExtension(context: vscode.ExtensionContext) {
   registerColorTheme(context);
   const openConfigPageCommand = vscode.commands.registerCommand(
     'aiSocialScientist.openConfigPage',
-    () => {
+    (section?: unknown) => {
       ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+      if (section === 'literature') {
+        ConfigPageViewProvider.currentPanel?.navigateToAdvancedTab('literature');
+      }
     }
   );
 

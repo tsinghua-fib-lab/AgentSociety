@@ -390,6 +390,139 @@ test('marketplace target and MCP controls keep their own actions and filters', a
   });
 });
 
+test('the built-in MCP card links to one configuration and the local library without generic probes', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  await page.getByRole('tab', { name: /MCP/ }).click();
+  const update = servers => page.evaluate(payload => window.postMessage({ type: 'mcpServersLoaded', payload }, '*'), servers);
+  await update([]);
+  await page.getByText('Literature settings', { exact: true }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'openLiteratureMcpConfig');
+  await update([{ id: 'lit', name: 'Literature Search', builtin: 'literature', transport: 'http',
+    enabledClaude: true, enabledCodex: false, url: 'https://example.org/mcp/' }]);
+  const card = page.locator('.skill-server', { hasText: 'Literature Search' });
+  await card.waitFor();
+  assert.equal(await card.getByRole('switch').count(), 0);
+  assert.equal(await card.getByRole('button').count(), 2);
+  await card.getByRole('button', { name: /library/i }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'openLiteratureLibrary');
+});
+
+test('library preview, row menu and checked exports target independent papers', async t => {
+  const vm = require('node:vm');
+  const ts = require('typescript');
+  const source = fs.readFileSync(path.resolve(__dirname, '../src/literatureIndexViewer.ts'), 'utf8');
+  const deps = {
+    vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: '/example' } }] } },
+    './i18n': { isExtensionZh: () => false },
+    './viewerUi': require('../out/viewerUi'),
+    './atReference': { filePathToAtReference: (_, file) => '@' + file },
+  };
+  const viewer = {};
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.compileFunction(js, ['exports', 'require'])(viewer, name => deps[name] || {});
+  const panel = { webview: {} };
+  const entries = Array.from({ length: 12 }, (_, i) => ({
+    title: 'Paper ' + i, file_path: 'papers/' + i + (i ? '.md' : '.pdf'),
+    authors: ['Researcher'], abstract: i ? '' : 'Evidence <b>as text</b>',
+  }));
+  viewer.LiteratureIndexViewer.updateWebview(panel, { entries }, '/example/index.json');
+  const page = await browser.newPage({ viewport: { width: 1120, height: 810 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(4000);
+  await page.evaluate(() => {
+    window.requests = [];
+    window.acquireVsCodeApi = () => ({ getState() {}, setState() {}, postMessage: m => window.requests.push(m) });
+  });
+  await page.setContent(panel.webview.html);
+  const last = () => page.evaluate(() => window.requests.at(-1));
+  const papers = page.locator('.paper');
+  assert.equal(await papers.count(), 10);
+  assert.equal(await page.locator('.abstract').textContent(), 'Evidence <b>as text</b>');
+  await page.locator('#selectAll').check();
+  await papers.nth(1).locator('.entry-title').click();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('#reader h2').textContent(), 'Paper 2');
+  await page.keyboard.press('Shift+F10');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'more');
+  await papers.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Open PDF' }).click();
+  assert.deepEqual(await last(), { command: 'openFile', filePath: 'papers/0.pdf' });
+  assert.equal(await page.locator('#reader h2').textContent(), 'Paper 2');
+  await papers.nth(3).locator('.more').click();
+  await page.getByRole('menuitem', { name: /Delete/ }).click();
+  assert.deepEqual(await last(), { command: 'deleteEntry', entryId: '3' });
+  await page.locator('#nextPage').click();
+  await papers.last().locator('input').check();
+  await page.locator('summary').first().click();
+  await page.locator('#copyBibBtn').click();
+  assert.deepEqual((await last()).entryIds, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
+  await page.locator('#settingsBtn').click();
+  assert.equal((await last()).command, 'literatureSettings');
+});
+
+test('literature service checks only the current endpoint on request and links to the library', async t => {
+  const page = await openView(t, 'configPage');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  const send = data => page.evaluate(m => window.postMessage(m, '*'), data);
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
+  await send({ command: 'initialConfig', config: {} });
+  await send({ command: 'navigateAdvanced', tab: 'literature' });
+  const key = page.locator('#literatureSearchApiKey');
+  const validate = page.locator('.as-literature .as-validate');
+  const checks = () => page.evaluate(() => window.requests
+    .filter(m => m.command === 'validateLiteratureSearch').map(m => m.requestId));
+  const respond = requestId => send({
+    command: 'literatureValidationResult', requestId, success: true,
+    statusTool: 'Literature-literature_status', toolCount: 8, records: 0,
+  });
+  await key.waitFor();
+  assert.equal(await validate.isDisabled(), true);
+  await key.fill('example-key');
+  await validate.click();
+  const [first] = await checks();
+  await respond(first);
+  const records = page.locator('.lit-connection').getByText('0 searchable records');
+  await records.waitFor();
+
+  await validate.click();
+  const pending = (await checks()).at(-1);
+  await page.locator('#literatureSearchMcpUrl').fill('https://example.org/mcp/');
+  await respond(pending);
+  // Wait past the default debounce for changed settings.
+  await page.waitForTimeout(1700);
+  assert.equal(await records.count(), 0);
+  assert.deepEqual(await checks(), [first, pending]);
+  await validate.click();
+  await send({ command: 'literatureValidationResult', requestId: (await checks()).at(-1),
+    success: false, error: 'Check the key' });
+  await page.locator('.lit-connection [role=alert]', { hasText: 'Check the key' }).waitFor();
+  await validate.click();
+  await respond((await checks()).at(-1));
+  await records.waitFor();
+
+  const save = page.locator('[data-guide=save]', { hasText: 'Save literature settings' });
+  await save.click();
+  assert.deepEqual(await page.evaluate(() => window.requests.at(-1)), {
+    command: 'saveLiteratureConfig',
+    config: { literatureSearchApiKey: 'example-key', literatureSearchMcpUrl: 'https://example.org/mcp/' },
+  });
+  await key.fill('new-draft');
+  await send({ command: 'literatureSaveResult', success: true });
+  await page.locator('.lit-draft').waitFor();
+  assert.equal(await key.inputValue(), 'new-draft');
+  await save.click();
+  await send({ command: 'literatureSaveResult', success: true });
+  await page.locator('.lit-draft').waitFor({ state: 'hidden' });
+  assert.equal(await save.isDisabled(), true);
+  await page.locator('.lit-service-head button').click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).command), 'openLiteratureLibrary');
+});
+
 test('configuration shortcuts survive workspace refresh, and reset requires confirmation', async t => {
   const page = await openView(t, 'configPage');
   const messages = [{ command: 'navigateAdvanced', tab: 'claude' },
@@ -1078,6 +1211,9 @@ test('guide explains manual setup and opens each optional setting without saving
     await page.locator('.as-guide-highlight:visible').first().waitFor();
     if (topic !== 'easypaper' && topic !== 'claude') {
       await tour.getByText(guide.actions.validate[topic], { exact: true }).waitFor();
+      if (topic === 'literature') {
+        await page.locator('#literatureSearchApiKey').fill('example');
+      }
       const validate = page.locator('.as-validate:visible').first();
       const last = () => page.evaluate(() => window.requests.findLast(m => m.command.startsWith('validate')));
       assert.equal(await next.isDisabled(), true);

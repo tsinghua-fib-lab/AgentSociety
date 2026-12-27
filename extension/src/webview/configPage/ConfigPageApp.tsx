@@ -207,7 +207,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     }
 
     if (llmType === 'literature') {
-      return hasText(values.literatureSearchMcpUrl) ? null : t('configPage.validation.literatureUrlRequired');
+      if (!hasText(values.literatureSearchMcpUrl)) return t('configPage.validation.literatureUrlRequired');
+      return hasText(values.literatureSearchApiKey) ? null : t('configPage.validation.literatureAuthRequired');
     }
 
     const apiKey = getEffectiveApiKey(values, llmType);
@@ -297,9 +298,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const WEB_IMPORT_APPLY_TIMEOUT_MS = 30_000;
   const pageSectionRef = React.useRef<HTMLDivElement>(null);
   const pythonSectionRef = React.useRef<HTMLDivElement>(null);
-  const literatureSectionRef = React.useRef<HTMLDivElement>(null);
   const claudeSectionRef = React.useRef<HTMLDivElement>(null);
-  const literatureValidateManualRef = React.useRef(false);
   const pendingStartBackendRef = React.useRef(false);
   const advancedKeyPrevFingerprintRef = React.useRef<Partial<Record<AdvancedValidationKey, string>>>({});
   const advancedKeyValidFingerprintRef = React.useRef<Partial<Record<AdvancedValidationKey, string>>>({});
@@ -405,6 +404,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     return null;
   }, [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, t, workspaceInfo.hasWorkspace]);
 
+  const editingLiterature = pageTab === 'literature' && !wizardMode;
+  const literatureDirty = (['literatureSearchMcpUrl', 'literatureSearchApiKey'] as const)
+    .some(key => effectiveConfigValues[key] !== (savedEnvConfig[key] ?? DEFAULT_VALUES[key]));
+  const pendingLiterature = React.useRef<Pick<ConfigValues, 'literatureSearchMcpUrl' | 'literatureSearchApiKey'> | null>(null);
   const canSave = !saveDisabledReason;
   const canSaveAndStart = canSave && !startingBackend;
 
@@ -965,8 +968,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       }
 
       if (llmType === 'literature') {
-        if (!hasText(values.literatureSearchMcpUrl)) {
-          failLocal(t('configPage.validation.literatureUrlRequired'));
+        const reason = getValidationDisabledReason('literature', values);
+        if (reason) {
+          failLocal(reason);
           return;
         }
         setValidationState((prev) => ({
@@ -988,9 +992,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         return;
       }
       const configValues = getConfigValuesForValidation();
-      if (key === 'literature' && manual) {
-        literatureValidateManualRef.current = true;
-      }
       submitValidation(key, configValues, { silent });
     },
     [cancelScheduledValidation, getConfigValuesForValidation, isStillValid, submitValidation]
@@ -998,9 +999,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
   const handleValidate = (llmType: string) => {
     const configValues = getConfigValuesForValidation();
-    if (llmType === 'literature') {
-      literatureValidateManualRef.current = true;
-    }
     if (ADVANCED_VALIDATION_KEYS.includes(llmType as AdvancedValidationKey)) {
       validateAdvancedItem(llmType as AdvancedValidationKey, { silent: false, manual: true });
       return;
@@ -1038,7 +1036,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       advancedKeyPrevFingerprintRef.current[key] = fingerprint;
       delete pendingValidationRef.current[key];
 
-      if (fingerprint === validFingerprint) {
+      if (key !== 'literature' && fingerprint === validFingerprint) {
         setValidationState((prevState) => {
           const cur = prevState[key];
           if (cur?.valid === true && !cur.validating && !cur.error) {
@@ -1063,7 +1061,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         };
       });
 
-      if (wizardMode || guideTarget) { continue; }
+      // Do not send a saved literature credential while the endpoint is being edited.
+      if (key === 'literature' || wizardMode || guideTarget) { continue; }
       advancedKeyValidateTimersRef.current[key] = setTimeout(() => {
         validateAdvancedItem(key, { silent: true });
       }, ADVANCED_CHANGE_VALIDATE_DELAY_MS);
@@ -1443,6 +1442,16 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             placement: 'top',
           });
         }
+      } else if (message.command === 'literatureSaveResult') {
+        const saved = pendingLiterature.current;
+        if (!saved) { return; }
+        pendingLiterature.current = null;
+        setLoading(false);
+        if (message.success) {
+          setSavedEnvConfig(prev => ({ ...prev, ...saved }));
+        } else {
+          notification.error({ message: t('configPage.notifications.saveFailed'), description: message.error });
+        }
       } else if (message.command === 'saveResult') {
         const msg = message as { success?: boolean; error?: string; needsInit?: boolean };
         setLoading(false);
@@ -1559,16 +1568,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         if (msg.success) {
           markValidFingerprint('literature');
         }
-        if (msg.success && msg.statusTool && literatureValidateManualRef.current) {
-          notification.success({
-            message: t('configPage.validation.literatureValidateSuccess'),
-            description: t('configPage.validation.literatureValidateSuccessDesc', {
-              tool: msg.statusTool, count: msg.toolCount, records: msg.records?.toLocaleString(),
-            }),
-            placement: 'top',
-          });
-        }
-        literatureValidateManualRef.current = false;
       }
     };
 
@@ -1587,6 +1586,18 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     }
 
     const values = getConfigValuesForValidation();
+
+    if (editingLiterature && !startAfterSave) {
+      const { literatureSearchMcpUrl, literatureSearchApiKey } = values;
+      pendingLiterature.current = {
+        literatureSearchMcpUrl: literatureSearchMcpUrl.trim(),
+        literatureSearchApiKey: literatureSearchApiKey.trim(),
+      };
+      form.setFieldsValue(pendingLiterature.current);
+      setLoading(true);
+      vscode.postMessage({ command: 'saveLiteratureConfig', config: pendingLiterature.current });
+      return;
+    }
 
     // Require LLM API key/base to save
     if (!hasText(values.llmApiKey)) {
@@ -1615,10 +1626,13 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     });
   };
 
+  const canSaveCurrent = editingLiterature
+    ? workspaceInfo.hasWorkspace && literatureDirty && hasText(effectiveConfigValues.literatureSearchMcpUrl)
+    : canSave;
   const editingEasyPaper = pageTab === 'specialized' && advancedTopTab === 'easypaper';
   useSaveShortcut(
     !wizardMode && pageTab !== 'cli' && pageTab !== 'overview' &&
-    (editingEasyPaper ? !savingEasyPaper : canSave && !loading),
+    (editingEasyPaper ? !savingEasyPaper : canSaveCurrent && !loading),
     editingEasyPaper ? saveEasyPaperConfig : handleSave
   );
 
@@ -1786,12 +1800,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                 </Button>
                 {!firstConnection && webImportPanel('header')}
                 <div className="as-settings-save">
-                  {!firstConnection && <Tooltip title={saveDisabledReason}>
-                    <Button data-guide="save" icon={<SaveOutlined />} disabled={!canSave || startingBackend} loading={loading} onClick={() => handleSave()}>
-                      {t('configPage.saveWorkspace')}
+                  {!firstConnection && <Tooltip title={editingLiterature ? undefined : saveDisabledReason}>
+                    <Button data-guide="save" icon={<SaveOutlined />} disabled={!canSaveCurrent || startingBackend} loading={loading} onClick={() => handleSave()}>
+                      {t(editingLiterature ? 'configPage.literature.save' : 'configPage.saveWorkspace')}
                     </Button>
                   </Tooltip>}
-                  {!firstConnection && <Tooltip title={saveDisabledReason || ''}>
+                  {!firstConnection && !editingLiterature && <Tooltip title={saveDisabledReason || ''}>
                     <Button
                       type="primary"
                       icon={<RocketOutlined />}
@@ -2007,23 +2021,21 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                       key: 'literature',
                       label: t('configPage.pageTabs.literature'),
                       children: (
-                        <div className="as-settings-section as-literature">
-                          <LiteratureConfigSection
-                            t={t}
-                            palette={palette}
-                            validationState={validationState.literature}
-                            disabledReason={literatureValidateDisabledReason}
-                            onValidate={() => handleValidate('literature')}
-                            sectionRef={literatureSectionRef}
-                          >
-                            <Form.Item layout="vertical" name="literatureSearchMcpUrl" label={t('configPage.advanced.literature.apiUrl')}>
-                              <Input placeholder={t('configPage.advanced.literature.apiUrlPlaceholder')} />
-                            </Form.Item>
-                            <Form.Item layout="vertical" name="literatureSearchApiKey" label={t('configPage.advanced.literature.apiKey')}>
-                              <Input.Password placeholder={t('configPage.advanced.literature.apiKeyPlaceholder')} autoComplete="off" />
-                            </Form.Item>
-                          </LiteratureConfigSection>
-                        </div>
+                        <LiteratureConfigSection
+                          t={t}
+                          dirty={literatureDirty}
+                          validationState={validationState.literature}
+                          disabledReason={literatureValidateDisabledReason}
+                          onValidate={() => handleValidate('literature')}
+                          onOpenLibrary={() => vscode.postMessage({ command: 'openLiteratureLibrary' })}
+                        >
+                          <Form.Item layout="vertical" name="literatureSearchMcpUrl" label={t('configPage.advanced.literature.apiUrl')}>
+                            <Input placeholder={t('configPage.advanced.literature.apiUrlPlaceholder')} />
+                          </Form.Item>
+                          <Form.Item layout="vertical" name="literatureSearchApiKey" label={t('configPage.advanced.literature.apiKey')}>
+                            <Input.Password placeholder={t('configPage.advanced.literature.apiKeyPlaceholder')} autoComplete="off" />
+                          </Form.Item>
+                        </LiteratureConfigSection>
                       ),
                     },
                   ]}

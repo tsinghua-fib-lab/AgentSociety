@@ -189,7 +189,7 @@ export function McpIntegrationsPanel({
         <Space size={4} wrap>
           <Tag>{row.transport}</Tag>
           {row.builtin === 'literature' ? <Tag color="blue">{t('skillManagement.mcpBuiltinLiterature')}</Tag> : null}
-          {renderStatus(row)}
+          {row.builtin !== 'literature' && renderStatus(row)}
         </Space>
       </div>
 
@@ -197,13 +197,17 @@ export function McpIntegrationsPanel({
         <Text type="secondary" style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere', marginBottom: 8 }}>{(() => { try { const url = new URL(row.url!); return url.origin + url.pathname; } catch { return ''; } })()}</Text>
       ) : null}
       <div className="skill-server-controls">
-        <div className="skill-clients">
+        {row.builtin === 'literature' ? (
+          <Button size="small" onClick={() => vscode.postMessage({ type: 'openLiteratureLibrary' })}>
+            {t('configPage.literature.library')}
+          </Button>
+        ) : <div className="skill-clients">
           <span>Claude Code</span>
           <Switch
             aria-label={`${row.name} · Claude Code`}
             size="small"
             checked={row.enabledClaude}
-            disabled={loading || row.builtin === 'literature'}
+            disabled={loading}
             onChange={(checked) => {
               onRefresh?.();
               vscode.postMessage({
@@ -217,7 +221,7 @@ export function McpIntegrationsPanel({
             aria-label={`${row.name} · Codex`}
             size="small"
             checked={row.enabledCodex}
-            disabled={loading || row.builtin === 'literature' || row.transport === 'sse'}
+            disabled={loading || row.transport === 'sse'}
             onChange={(checked) => {
               onRefresh?.();
               vscode.postMessage({
@@ -226,9 +230,9 @@ export function McpIntegrationsPanel({
               });
             }}
           />
-        </div>
+        </div>}
         <Space size={6} wrap>
-          {row.transport === 'http' ? (
+          {row.transport === 'http' && row.builtin !== 'literature' ? (
             <Tooltip title={t('skillManagement.mcpProbeHint')}><Button
               size="small"
               icon={<ThunderboltOutlined />}
@@ -339,6 +343,9 @@ export function McpIntegrationsPanel({
           {!servers.some(row => row.builtin === 'literature') && (
             <div>
               <Text type="secondary">{t('skillManagement.mcpBuiltinEmpty')}</Text>
+              <Button onClick={() => vscode.postMessage({ type: 'openLiteratureLibrary' })}>
+                {t('configPage.literature.library')}
+              </Button>
               <Button type="link" onClick={() => vscode.postMessage({ type: 'openLiteratureMcpConfig' })}>
                 {t('skillManagement.mcpEditInConfig')}
               </Button>

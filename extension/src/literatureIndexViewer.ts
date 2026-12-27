@@ -14,6 +14,7 @@ import { filePathToAtReference } from './atReference';
 import { openWorkspaceFile } from './openWorkspaceFile';
 import { isExtensionZh } from './i18n';
 import {
+  requireLiteratureService,
   attachLiteraturePdf,
   downloadLiteraturePdfs,
   exportLiteratureBibtex,
@@ -69,6 +70,12 @@ export class LiteratureIndexViewer {
       throw new Error(isExtensionZh() ? '请检查文献索引中的 entries 列表。' : 'Check the entries list in the literature index.');
     }
     return data;
+  }
+
+  public static refreshIfOpen(indexPath: string): void {
+    if (this.current?.filePath === indexPath) {
+      this.updateWebview(this.current.panel, this.reloadIndex(indexPath), indexPath);
+    }
   }
 
   private static refreshPanel(panel: vscode.WebviewPanel, indexPath: string): void {
@@ -433,7 +440,10 @@ export class LiteratureIndexViewer {
     // 消息处理函数绑定到索引路径，切换文件时不能复用旧面板。
     if (this.current?.filePath === filePath) {
       this.current.panel.reveal(vscode.ViewColumn.One);
-      this.updateWebview(this.current.panel, data, filePath);
+      // Returning from settings should preserve checkboxes, scroll and open details.
+      if (JSON.stringify(this.current.entries) !== JSON.stringify(data.entries)) {
+        this.updateWebview(this.current.panel, data, filePath);
+      }
       return;
     }
     this.current?.panel.dispose();
@@ -459,7 +469,13 @@ export class LiteratureIndexViewer {
     // 处理来自 webview 的消息
     panel.webview.onDidReceiveMessage(
       async (message) => {
-        if (message.command === 'openFile') {
+        if (['addByIdentifier', 'readCatalogue', 'syncLibrary', 'downloadPdfs'].includes(message.command)) {
+          const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          if (!root || !await requireLiteratureService(root)) { return; }
+        }
+        if (message.command === 'literatureSettings') {
+          await vscode.commands.executeCommand('aiSocialScientist.openConfigPage', 'literature');
+        } else if (message.command === 'openFile') {
           try {
             const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
             if (workspaceFolder && message.filePath) {
@@ -674,520 +690,229 @@ export class LiteratureIndexViewer {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${isChinese ? '文献索引预览' : 'Literature Index Viewer'}</title>
+  <title>${isChinese ? '文献库' : 'Literature library'}</title>
   <style>
-    :root {
-      --lit-entry-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      --lit-entry-bg: var(--vscode-editor-background);
-    }
-
-    body.vscode-dark,
-    body.vscode-high-contrast {
-      --lit-entry-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-      --lit-entry-bg: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-    }
-
-
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 20px;
-      padding-bottom: 15px;
-      border-bottom: 1px solid var(--viewer-line, var(--vscode-panel-border));
-    }
-
-    .subtitle {
-      margin-top: 6px;
-      color: var(--vscode-descriptionForeground);
-      font-size: 13px;
-    }
-
-    .header h1 {
-      margin: 0;
-      font-size: 17px;
-    }
-
-    .stats {
-      color: var(--vscode-descriptionForeground);
-      font-size: 14px;
-    }
-
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: stretch;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .search-box {
-      flex: 1 1 220px;
-      min-width: 0;
-    }
-
-    .toolbar-tools {
-      flex: 0 1 auto;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .search-box input {
-      width: 100%;
-      padding: 10px 15px;
-      font-size: 14px;
-      border: 1px solid var(--vscode-input-border);
-      background-color: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border-radius: 4px;
-      outline: none;
-    }
-
-    .search-box input:focus {
-      border-color: var(--vscode-focusBorder);
-    }
-
-    .result-line {
-      color: var(--vscode-descriptionForeground);
-      font-size: 13px;
-      margin-bottom: 12px;
-    }
-
-    .entry {
-      background-color: var(--lit-entry-bg);
-      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
-      border-radius: 8px;
-      padding: 15px;
-      margin-bottom: 15px;
-      transition: box-shadow 0.2s;
-    }
-
-    .entry:hover {
-      box-shadow: var(--lit-entry-shadow);
-    }
-
-    .entry-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 10px;
-    }
-
-    .entry-title {
-      font-size: 16px;
-      font-weight: 600;
-      color: var(--vscode-textLink-foreground);
-      cursor: pointer;
-      flex: 1;
-    }
-
-    .entry-title:hover {
-      text-decoration: underline;
-    }
-
-    .entry-year {
-      background-color: var(--vscode-badge-background);
-      color: var(--vscode-badge-foreground);
-      padding: 2px 8px;
-      border-radius: 12px;
-      font-size: 13px;
-      margin-left: 10px;
-      white-space: nowrap;
-    }
-
-    .entry-authors {
-      color: var(--vscode-descriptionForeground);
-      font-size: 13px;
-      margin-bottom: 8px;
-    }
-
-    .entry-abstract {
-      font-size: 13px;
-      line-height: 1.5;
-      color: var(--vscode-editor-foreground);
-      margin-bottom: 10px;
-    }
-
-    .entry-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 13px;
-    }
-
-    .keyword {
-      background-color: var(--vscode-input-background);
-      color: var(--vscode-descriptionForeground);
-      padding: 2px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--vscode-input-border);
-    }
-
-    .file-path {
-      color: var(--vscode-textLink-foreground);
-      font-size: 13px;
-      margin-top: 8px;
-      font-family: var(--vscode-editor-font-family);
-      overflow-wrap: anywhere;
-    }
-
-    .empty-state {
-      text-align: center;
-      padding: 48px 24px;
-      color: var(--vscode-descriptionForeground);
-      border: 1px dashed var(--viewer-line, var(--vscode-panel-border));
-      border-radius: 8px;
-      background-color: var(--vscode-input-background);
-    }
-
-    .empty-state h2 {
-      margin: 0 0 8px;
-      font-size: 18px;
-      color: var(--vscode-editor-foreground);
-    }
-
-    .empty-state p {
-      margin: 0 0 20px;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-
-    .empty-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      justify-content: center;
-      margin-bottom: 16px;
-    }
-
-    .ingest-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 14px;
-      padding: 12px;
-      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
-      border-radius: 8px;
-      background-color: var(--vscode-input-background);
-    }
-
-    .ingest-bar input[type="text"] {
-      flex: 1 1 240px;
-      min-width: 0;
-      padding: 8px 12px;
-      font-size: 13px;
-      border: 1px solid var(--vscode-input-border);
-      background-color: var(--vscode-editor-background);
-      color: var(--vscode-input-foreground);
-      border-radius: 4px;
-      outline: none;
-    }
-
-    .ingest-bar input[type="text"]:focus {
-      border-color: var(--vscode-focusBorder);
-    }
-
-    body.is-empty .hidden-when-empty {
-      display: none;
-    }
-
-    .filter-group {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 0;
-      align-items: center;
-      flex-shrink: 0;
-    }
-
-    .filter-btn {
-      padding: 6px 12px;
-      border: 1px solid var(--vscode-button-border);
-      background-color: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 13px;
-    }
-
-    .filter-btn:hover {
-      background-color: var(--vscode-button-secondaryHoverBackground);
-    }
-
-    .filter-btn.active {
-      background-color: var(--viewer-action, var(--vscode-button-background));
-      color: var(--viewer-on-action, var(--vscode-button-foreground));
-    }
-
-    .sort-select {
-      padding: 6px 12px;
-      border: 1px solid var(--vscode-input-border);
-      background-color: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border-radius: 4px;
-      font-size: 13px;
-      min-width: 148px;
-      max-width: min(100%, 280px);
-      flex: 0 0 auto;
-    }
-
-    .entry-actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 10px;
-      flex-wrap: wrap;
-    }
-
-    .action-btn {
-      padding: 4px 10px;
-      border: 1px solid var(--vscode-button-border);
-      background-color: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 13px;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .action-btn:hover {
-      background-color: var(--vscode-button-secondaryHoverBackground);
-    }
-
-    .action-btn.primary {
-      background-color: var(--viewer-action, var(--vscode-button-background));
-      color: var(--viewer-on-action, var(--vscode-button-foreground));
-    }
-
-    .action-btn.primary:hover {
-      background-color: var(--viewer-hover, var(--vscode-button-hoverBackground));
-    }
-
-    .action-btn.danger {
-      margin-inline-start: auto;
-      border-color: var(--vscode-errorForeground);
-      color: var(--vscode-errorForeground);
-    }
-
-    .action-btn.danger:hover {
-      background-color: var(--vscode-inputValidation-errorBackground);
-    }
-
-    .entry-journal {
-      color: var(--vscode-textPreformat-foreground);
-      font-size: 13px;
-      font-style: italic;
-      margin-bottom: 6px;
-    }
-
-    .abstract-toggle {
-      color: var(--vscode-textLink-foreground);
-      cursor: pointer;
-      font-size: 13px;
-      margin-top: 4px;
-      display: inline-block;
-    }
-
-    .abstract-toggle:hover {
-      text-decoration: underline;
-    }
-
-    .abstract-full {
-      display: none;
-    }
-
-    .abstract-full.show {
-      display: block;
-    }
-
-    .abstract-preview {
-      display: block;
-    }
-
-    .abstract-preview.hide {
-      display: none;
-    }
-
-    .doi-link {
-      color: var(--vscode-textLink-foreground);
-      font-size: 13px;
-      font-family: var(--vscode-editor-font-family);
-    }
-
-    .doi-link:hover {
-      text-decoration: underline;
-    }
-    .batch-actions {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 16px;
-      padding: 10px 12px;
-      background-color: var(--vscode-input-background);
-      border-radius: 6px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .batch-btn {
-      padding: 6px 12px;
-      background-color: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border: 1px solid var(--vscode-button-border);
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    .batch-btn:hover {
-      background-color: var(--vscode-button-secondaryHoverBackground);
-    }
-    .batch-btn.primary {
-      background-color: var(--viewer-action, var(--vscode-button-background));
-      color: var(--viewer-on-action, var(--vscode-button-foreground));
-      border: none;
-    }
-    .batch-btn.primary:hover {
-      background-color: var(--viewer-hover, var(--vscode-button-hoverBackground));
-    }
-    .select-all-checkbox {
-      margin-right: 8px;
-    }
-
-    * { box-sizing: border-box; }
-    button, input, select { max-width: 100%; font: inherit; }
-    button, input[type="text"], select { border-radius: 8px; }
-    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
-    button:disabled { opacity: .5; cursor: default; }
-    .header { flex-wrap: wrap; gap: 16px; }
-    .entry { border-radius: 12px; overflow-wrap: anywhere; }
-    .entry-title { border: 0; background: transparent; color: var(--vscode-textLink-foreground); text-align: left; padding: 0; overflow-wrap: anywhere; }
-    .abstract-toggle { border: 0; background: transparent; padding: 0; cursor: pointer; }
-    .keyword {
-      max-width: min(26ch, 100%);
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      border-color: var(--viewer-line, #8885);
-      cursor: pointer;
-    }
-    .abstract-toggle { width: 140px; text-align: start; }
-    input::placeholder { color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); }
-    .filter-group { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
-    .toolbar-tools { max-width: 100%; }
-    .pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px; padding: 16px 0; }
-    .pagination[hidden] { display: none; }
-    body.vscode-high-contrast .entry, body.vscode-high-contrast-light .entry { border-color: var(--vscode-contrastBorder); box-shadow: none; }
-    @media (max-width: 720px) {
-      body {
-        padding: 12px;
-      }
-      .header,
-      .entry-header,
-      .toolbar {
-        display: block;
-      }
-      .toolbar-tools { margin-top: 8px; }
-      .sort-select { flex: 1; }
-      .stats,
-      .entry-year {
-        margin-top: 8px;
-        margin-left: 0;
-      }
-    }
-    #syncBtn { width: 124px; }
-    #exportBtn { width: 158px; }
-    .toolbar-tools .sort-select { width: 166px; text-overflow: ellipsis; }
     ${viewerStyles}
+    body { max-width: 1280px; padding-block: 24px; }
+    body.is-empty .hidden-when-empty, [hidden] { display: none !important; }
+    button, input, select { font: inherit; min-width: 0; max-width: 100%; }
+    button, summary, select, label, input[type=checkbox] { cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    input[type=checkbox] { accent-color: var(--viewer-action, Highlight); margin: 0; width: 15px; height: 15px; flex: none; }
+    .library-head, .head-actions, .toolbar, .filter-group, .ingest-bar, .results, .batch-actions, .pagination,
+    .results label, .library-title {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .library-head, .results { justify-content: space-between; }
+    .library-head { gap: 14px; margin-bottom: 20px; }
+    .library-title { gap: 14px; }
+    .library-title h1 { font-size: 19px; }
+    .stats, .result-line { color: var(--viewer-muted, GrayText); }
+    .ingest-bar, .batch-actions {
+      padding: 12px; margin-bottom: 14px;
+      border: 1px solid var(--viewer-line, #8885); border-radius: 12px;
+      background: var(--viewer-surface, Canvas);
+    }
+    .ingest-bar input { flex: 1 1 260px; }
+    .toolbar { align-items: stretch; gap: 12px; }
+    .search-box { flex: 1 1 235px; }
+    .search-box input { width: 100%; }
+    .filter-group { flex: 1 1 445px; min-width: 0; }
+    .filter-group .sort-select { width: 0; flex: 1 1 0; text-overflow: ellipsis; }
+    .results { margin: 12px 0; gap: 10px 14px; }
+    .results label { margin-left: 17px; }
+    .result-line { flex: auto; }
+    .pagination { gap: 8px; }
+    .pagination .batch-btn { width: 32px; padding: 0; font-size: 18px; }
+    #syncBtn { width: 115px; }
+    .export { position: relative; }
+    .export summary, .action-btn {
+      list-style: none; color: var(--viewer-action, LinkText);
+      border-radius: 7px; border: 1px solid transparent;
+      padding: 4px 8px; background: transparent; white-space: nowrap;
+    }
+    summary::-webkit-details-marker { display: none; }
+    .export summary { min-width: 8em; text-align: center; border-color: var(--viewer-line, #8885); background: var(--viewer-surface, Canvas); }
+    summary::after { content: '⌄'; display: inline-block; margin-left: 7px; }
+    details[open] > summary::after { transform: rotate(180deg); }
+    html:lang(en) .export summary { min-width: 10em; }
+    .export-items {
+      position: absolute; right: 0; z-index: 2; display: grid; min-width: 164px;
+      gap: 3px; top: calc(100% + 6px); padding: 6px; border-radius: 10px;
+      background: var(--viewer-surface, Canvas); border: 1px solid var(--viewer-line, #8885);
+      box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+    }
+    .export-items button { text-align: left; }
+    .batch-actions { background: color-mix(in srgb, var(--viewer-action, Highlight) 8%, var(--viewer-surface, Canvas)); }
+    .library-layout { display: grid; grid-template-columns: minmax(330px, 41fr) minmax(0, 59fr); gap: 18px; align-items: start; }
+    #entries, .reader, .paper-menu {
+      background: var(--viewer-surface, Canvas);
+      border: 1px solid var(--viewer-line, #8885);
+      border-radius: 12px;
+    }
+    .library-layout:has(.reader[hidden]) #entries { grid-column: 1 / -1; }
+    .paper {
+      display: grid; grid-template-columns: 15px minmax(0, 1fr) 26px; gap: 11px;
+      padding: 13px 12px 13px 16px; align-items: start; cursor: pointer;
+    }
+    .paper + .paper { border-top: 1px solid var(--viewer-line, #8885); }
+    .paper:first-child { border-top-left-radius: 11px; border-top-right-radius: 11px; }
+    .paper:last-child { border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
+    .paper:hover, .paper-menu button:is(:hover,:focus), .keyword:hover, .more:hover {
+      background: color-mix(in srgb, var(--viewer-action, Highlight) 7%, transparent);
+    }
+    .paper.active {
+      background: color-mix(in srgb, var(--viewer-action, Highlight) 10%, transparent);
+      box-shadow: inset 3px 0 var(--viewer-action, Highlight);
+    }
+    .paper input { margin-top: 5px; }
+    .paper-main { min-width: 0; }
+    .entry-title, .more, .file-link, .keyword {
+      display: block; padding: 0; border: 0; background: transparent; text-align: left;
+    }
+    .entry-title {
+      width: 100%; font-size: 15px; line-height: 1.5; font-weight: 600;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    }
+    .more { width: 26px; height: 26px; border-radius: 6px; font-size: 18px; text-align: center; line-height: 1; }
+    .citation { color: var(--viewer-muted, GrayText); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .paper-links, .paper-facts, .paper-actions, .keyword-list { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+    .paper-links:not(:empty) { margin-top: 6px; }
+    .file-link, .keyword { color: var(--viewer-action, LinkText); font-weight: 550; }
+    .file-link:hover { text-decoration: underline; }
+    .reader {
+      padding: clamp(18px, 2.3vw, 30px); position: sticky; top: 14px;
+      max-height: calc(100vh - 28px); overflow: auto; scrollbar-gutter: stable;
+    }
+    .paper-facts { color: var(--viewer-action, LinkText); font-weight: 600; font-size: 14px; }
+    .reader h2 { font-size: 21px; line-height: 1.45; font-weight: 600; margin: 8px 0; text-wrap: pretty; }
+    .reader h3 { font-size: 15px; margin: 23px 0 8px; }
+    .reader p { margin: 0; }
+    .reader .authors, .reader .identifier, .reader .file-path { color: var(--viewer-muted, GrayText); }
+    .reader .authors { font-size: 14px; }
+    .reader .identifier { margin-top: 6px; font-variant-numeric: tabular-nums; user-select: all; }
+    .paper-actions { margin: 19px 0; gap: 8px; }
+    .abstract { font-size: 15px; line-height: 1.8; white-space: pre-line; user-select: text; }
+    .keyword-list { margin-top: 16px; gap: 7px; }
+    .keyword {
+      background: color-mix(in srgb, var(--viewer-action, Highlight) 9%, transparent);
+      padding: 3px 9px; border-radius: 7px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+    }
+    .reader details { margin-top: 22px; padding-top: 13px; border-top: 1px solid var(--viewer-line, #8885); }
+    .reader summary { list-style: none; font-size: 14px; font-weight: 600; }
+    .reader .file-path { margin-top: 9px; }
+    .reader details .paper-actions { margin: 12px 0 0; }
+    .paper-menu {
+      padding: 5px; position: fixed; z-index: 9; max-height: calc(100vh - 16px); overflow: auto;
+      min-width: 185px; max-width: calc(100vw - 16px); box-shadow: 0 6px 24px #0002;
+    }
+    .paper-menu button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 6px 12px; }
+    .paper-menu .danger { color: var(--vscode-errorForeground, #b83232); }
+    .paper-menu hr { border: none; border-top: 1px solid var(--viewer-line, #8885); margin: 4px; }
+    @media (max-width: 820px) {
+      .library-layout { display: block; }
+      .reader { position: static; max-height: none; border: 0; padding: 12px 18px 22px; }
+      .reader h2 { font-size: 18px; }
+      .reader + .paper { border-top: 1px solid var(--viewer-line, #8885); }
+    }
+    .empty-state { padding: 46px 12px; text-align: center; }
+    .empty-state h2 { font-size: 18px; }
+    @media (max-width: 700px) {
+      .results label { margin-left: 0; }
+      .library-head { margin-bottom: 14px; }
+      .head-actions, .results { gap: 6px; }
+      .filter-group { flex-wrap: wrap; }
+      .result-line { flex-basis: 50%; }
+    }
+    @media (max-width: 490px) {
+      .filter-group .sort-select { flex-basis: 42%; }
+      .export-items { right: 0; min-width: 148px; }
+      .results .export { margin-left: auto; }
+    }
   </style>
 </head>
 <body class="${total === 0 ? 'is-empty' : ''}">
-  <div class="header">
-    <div>
-      <h1>${isChinese ? '文献库' : 'Literature Library'}</h1>
-      <div class="subtitle">${isChinese ? '导入本地文献，或从共享馆藏获取题录和原文。' : 'Import local files or retrieve references and full text from the shared catalogue.'}</div>
+  <header class="library-head">
+    <div class="library-title">
+      <h1>${isChinese ? '文献库' : 'Literature library'}</h1>
+      <span class="stats">${isChinese ? '共 ' + total + ' 篇' : total + ' articles'}</span>
+      ${data.updated_at ? '<span class="stats">' + (isChinese ? '更新于 ' : 'Updated ') + new Date(data.updated_at).toLocaleDateString() + '</span>' : ''}
     </div>
-    <div class="stats">
-      ${isChinese ? `共 ${total} 篇文献` : `${total} articles`}
-      ${data.updated_at ? `<br>${isChinese ? '更新于' : 'Updated'}: ${new Date(data.updated_at).toLocaleString()}` : ''}
+    <div class="head-actions">
+      <button class="batch-btn" id="settingsBtn">${isChinese ? '文献服务设置' : 'Service settings'}</button>
+      <button class="batch-btn" id="refreshBtn">${isChinese ? '刷新' : 'Refresh'}</button>
+      <button class="batch-btn primary hidden-when-empty" id="showAdd" aria-controls="ingest" aria-expanded="false">${isChinese ? '＋ 添加文献' : '+ Add paper'}</button>
     </div>
-  </div>
+  </header>
 
-  <div class="ingest-bar">
+  <div class="ingest-bar" id="ingest" ${total ? 'hidden' : ''}>
     <input type="text" id="doiInput" aria-label="DOI / arXiv" placeholder="${isChinese ? 'DOI 或 arXiv 编号' : 'DOI or arXiv ID'}" />
-    <button class="batch-btn primary" id="addDoiBtn">${isChinese ? '添加文献' : 'Add article'}</button>
+    <button class="batch-btn primary" id="addDoiBtn">${isChinese ? '按编号添加' : 'Add by ID'}</button>
     <button class="batch-btn" id="uploadBtn">${isChinese ? '导入 PDF / MD' : 'Import PDF / MD'}</button>
     <button class="batch-btn" id="importBibBtn">${isChinese ? '导入 BibTeX' : 'Import BibTeX'}</button>
-    <button class="batch-btn" id="syncBtn" title="${isChinese ? '补全题录并获取可用的馆藏 PDF' : 'Fill missing metadata and save available catalogue PDFs'}">${isChinese ? '同步完善' : 'Sync & Fill'}</button>
-    <button class="batch-btn" id="refreshBtn">${isChinese ? '刷新' : 'Refresh'}</button>
   </div>
 
   <div class="toolbar hidden-when-empty">
     <div class="search-box">
-      <input type="text" id="searchInput" aria-label="${isChinese ? '搜索文献' : 'Search library'}" placeholder="${isChinese ? '搜索标题、作者、摘要或关键词...' : 'Search title, authors, abstract, or keywords...'}" />
+      <input type="text" id="searchInput" aria-label="${isChinese ? '搜索文献' : 'Search library'}" placeholder="${isChinese ? '搜索标题、作者、DOI 或关键词' : 'Search title, author, DOI or keyword'}" />
     </div>
-    <div class="toolbar-tools">
-      <div class="filter-group">
-        <select id="attachmentFilter" class="sort-select" aria-label="${isChinese ? '原文与笔记' : 'Files and notes'}">
-          <option value="all">${isChinese ? '全部文献' : 'All articles'}</option>
-          <option value="pdf">${isChinese ? '已有原文文件' : 'With full text'}</option>
-          <option value="missing-pdf">${isChinese ? '待获取原文' : 'Without full text'}</option>
-          <option value="notes">${isChinese ? '有本地笔记' : 'With local notes'}</option>
-        </select>
-        <select id="keywordFilter" class="sort-select" aria-label="${isChinese ? '关键词筛选' : 'Filter by keyword'}"><option value="">${isChinese ? '全部关键词' : 'All keywords'}</option></select>
-        <select id="sortSelect" class="sort-select" aria-label="${isChinese ? '排序' : 'Sort'}">
-          <option value="default">${isChinese ? '默认排序' : 'Default Order'}</option>
-          <option value="year-desc">${isChinese ? '年份 (新→旧)' : 'Year (New→Old)'}</option>
-          <option value="year-asc">${isChinese ? '年份 (旧→新)' : 'Year (Old→New)'}</option>
-          <option value="title">${isChinese ? '标题 A-Z' : 'Title A-Z'}</option>
-        </select>
+    <div class="filter-group">
+      <select id="attachmentFilter" class="sort-select" aria-label="${isChinese ? '原文与笔记' : 'Files and notes'}">
+        <option value="all">${isChinese ? '全部文献' : 'All articles'}</option>
+        <option value="pdf">${isChinese ? '已有原文文件' : 'With full text'}</option>
+        <option value="missing-pdf">${isChinese ? '待获取原文' : 'Without full text'}</option>
+        <option value="notes">${isChinese ? '有本地笔记' : 'With local notes'}</option>
+      </select>
+      <select id="keywordFilter" class="sort-select" aria-label="${isChinese ? '关键词筛选' : 'Filter by keyword'}"><option value="">${isChinese ? '全部关键词' : 'All keywords'}</option></select>
+      <select id="sortSelect" class="sort-select" aria-label="${isChinese ? '排序' : 'Sort'}">
+        <option value="default">${isChinese ? '默认排序' : 'Default Order'}</option>
+        <option value="year-desc">${isChinese ? '年份 (新→旧)' : 'Year (New→Old)'}</option>
+        <option value="year-asc">${isChinese ? '年份 (旧→新)' : 'Year (Old→New)'}</option>
+        <option value="title">${isChinese ? '标题 A-Z' : 'Title A-Z'}</option>
+      </select>
+    </div>
+  </div>
+  <div class="results hidden-when-empty">
+    <label><input type="checkbox" id="selectAll" />${isChinese ? '全选本页' : 'Select page'}</label>
+    <span id="resultLine" class="result-line" aria-live="polite"></span>
+    <nav id="pagination" class="pagination" aria-label="${isChinese ? '文献分页' : 'Library pages'}" hidden>
+      <button id="prevPage" class="batch-btn" aria-label="${isChinese ? '上一页' : 'Previous'}">‹</button>
+      <span id="pageInfo"></span>
+      <button id="nextPage" class="batch-btn" aria-label="${isChinese ? '下一页' : 'Next'}">›</button>
+    </nav>
+    <button class="batch-btn" id="syncBtn" title="${isChinese ? '补全题录并获取可用的馆藏 PDF' : 'Fill missing metadata and download available PDFs'}"></button>
+    <details class="export">
+      <summary>${isChinese ? '导出' : 'Export'}</summary>
+      <div class="export-items">
+        <button class="action-btn" id="copyBibBtn">${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
+        <button class="action-btn" id="writeBibBtn">${isChinese ? '写入 library.bib' : 'Write library.bib'}</button>
+        <button class="action-btn" id="exportBtn"></button>
       </div>
-    </div>
+    </details>
   </div>
-  <div id="resultLine" class="result-line hidden-when-empty" aria-live="polite"></div>
-
-  <div class="batch-actions hidden-when-empty">
-    <input type="checkbox" id="selectAll" class="select-all-checkbox" />
-    <label for="selectAll" style="font-size: 13px; margin-right: 12px;">${isChinese ? '全选当前页' : 'Select this page'}</label>
+  <div id="batch" class="batch-actions" hidden>
+    <button class="batch-btn primary" id="copySelectedBtn">${isChinese ? '复制选中 @引用' : 'Copy selected @refs'}</button>
+    <button class="batch-btn" id="downloadSelectedBtn">${isChinese ? '保存选中馆藏 PDF' : 'Download selected PDFs'}</button>
     <button class="batch-btn" id="clearSelectionBtn">${isChinese ? '清除选择' : 'Clear selection'}</button>
-    <button class="batch-btn primary" id="copySelectedBtn">${isChinese ? '复制选中 @引用' : 'Copy Selected @Refs'}</button>
-    <button class="batch-btn" id="downloadSelectedBtn">${isChinese ? '保存选中馆藏 PDF' : 'Download Selected PDFs'}</button>
-    <button class="batch-btn" id="copyBibBtn">${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
-    <button class="batch-btn" id="writeBibBtn">${isChinese ? '写入 library.bib' : 'Write library.bib'}</button>
-    <button class="batch-btn" id="exportBtn">${isChinese ? '复制列表 CSV' : 'Copy List CSV'}</button>
   </div>
-
-  <div id="entries"></div>
-  <nav id="pagination" class="pagination" aria-label="${isChinese ? '文献分页' : 'Library pages'}" hidden>
-    <button id="prevPage" class="batch-btn">${isChinese ? '上一页' : 'Previous'}</button>
-    <span id="pageInfo" aria-live="polite"></span>
-    <button id="nextPage" class="batch-btn">${isChinese ? '下一页' : 'Next'}</button>
-  </nav>
+  <main class="library-layout">
+    <div id="entries"></div>
+    <section id="reader" class="reader" aria-label="${isChinese ? '文献详情' : 'Paper details'}" hidden></section>
+  </main>
+  <div id="paperMenu" class="paper-menu" role="menu" aria-label="${isChinese ? '文献操作' : 'Paper actions'}" hidden></div>
 
   <script>
     const entries = ${jsonForScript(entries)};
-    const workspacePath = ${jsonForScript(workspaceFolder?.uri.fsPath ?? null)};
     const isChinese = ${isChinese ? 'true' : 'false'};
     const vscodeApi = acquireVsCodeApi();
     const libraryPath = ${jsonForScript(_filePath)};
     const saved = vscodeApi.getState() || {};
     const viewState = saved.libraryPath === libraryPath ? saved : {};
-    const PAGE_SIZE = 50;
+    const PAGE_SIZE = 10;
     let page = Math.max(1, Number(viewState.page) || 1);
     let currentEntries = entries;
     const selectedIds = new Set();
     const entriesById = new Map(entries.map(entry => [String(entry._entry_id), entry]));
-
-    function escapeHtml(value) {
-      return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/\`/g, '&#96;')
-        .replace(/\\u0024\\u007b/g, '&#36;{');
-    }
 
     function normalizeList(value) {
       if (Array.isArray(value)) {
@@ -1241,7 +966,7 @@ export class LiteratureIndexViewer {
     }
 
     function persistView() {
-      vscodeApi.setState({ libraryPath, page, search: document.getElementById('searchInput').value,
+      vscodeApi.setState({ libraryPath, page, activePaper, search: document.getElementById('searchInput').value,
         sort: document.getElementById('sortSelect').value, attachment: document.getElementById('attachmentFilter').value,
         keyword: document.getElementById('keywordFilter').value });
     }
@@ -1260,9 +985,9 @@ export class LiteratureIndexViewer {
         : currentEntries.length === entries.length
           ? (isChinese ? '同步全库' : 'Sync library')
           : (isChinese ? '同步结果' : 'Sync results');
-      document.getElementById('clearSelectionBtn').disabled = selectedIds.size === 0;
-      document.getElementById('copySelectedBtn').disabled = selectedIds.size === 0;
-      document.getElementById('downloadSelectedBtn').disabled = selectedIds.size === 0;
+      document.getElementById('batch').hidden = !selectedIds.size;
+      document.querySelector('.export summary').textContent = selectedIds.size
+        ? (isChinese ? '导出选中' : 'Export selected') : (isChinese ? '导出' : 'Export');
       for (const id of ['copyBibBtn', 'writeBibBtn', 'exportBtn']) { document.getElementById(id).disabled = currentEntries.length === 0; }
       document.getElementById('exportBtn').textContent = selectedIds.size
         ? (isChinese ? '复制选中 CSV' : 'Copy selected CSV') : (isChinese ? '复制结果 CSV' : 'Copy results CSV');
@@ -1282,49 +1007,31 @@ export class LiteratureIndexViewer {
     function updateResultLine(count) {
       const start = count ? (page - 1) * PAGE_SIZE + 1 : 0;
       const end = Math.min(page * PAGE_SIZE, count);
-      document.getElementById('resultLine').textContent = isChinese
-        ? '显示 ' + start + '–' + end + ' / ' + count + ' 篇（库中共 ' + entries.length + ' 篇），已选 ' + selectedIds.size + ' 篇'
-        : 'Showing ' + start + '–' + end + ' of ' + count + ' (' + entries.length + ' in library), ' + selectedIds.size + ' selected';
+      const range = isChinese ? start + '–' + end + ' / ' + count + ' 篇' : start + '–' + end + ' of ' + count;
+      const selected = isChinese ? '已选 ' + selectedIds.size + ' 篇' : selectedIds.size + ' selected';
+      document.getElementById('resultLine').textContent = range + (selectedIds.size ? ' · ' + selected : '');
     }
 
     function renderEntries(filteredEntries) {
       const container = document.getElementById('entries');
-      container.innerHTML = '';
+      closeMenu();
+      reader.hidden = true;
+      layout.append(reader);
+      container.replaceChildren();
       const pageCount = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
       page = Math.min(page, pageCount);
       document.getElementById('pagination').hidden = pageCount <= 1;
       document.getElementById('prevPage').disabled = page <= 1;
       document.getElementById('nextPage').disabled = page >= pageCount;
       document.getElementById('pageInfo').textContent = page + ' / ' + pageCount;
-      updateResultLine(filteredEntries.length);
-      persistView();
+      if (!filteredEntries.length) persistView();
 
       if (filteredEntries.length === 0) {
         if (entries.length === 0) {
-          container.innerHTML =
-            '<div class="empty-state">' +
-            '<h2>' + (isChinese ? '还没有文献' : 'No papers yet') + '</h2>' +
-            '<p>' + (isChinese
-              ? '可从本地导入 PDF 或 Markdown，也可按 DOI、arXiv 编号添加文献。'
-              : 'Import PDF or Markdown files, or paste a DOI or arXiv ID.') +
-            '</p>' +
-            '<div class="empty-actions">' +
-            '<button class="batch-btn primary" id="emptyUploadBtn">' + (isChinese ? '导入 PDF / MD' : 'Import PDF / MD') + '</button>' +
-            '<button class="batch-btn" id="emptyFocusDoiBtn">' + (isChinese ? '填写 DOI' : 'Focus DOI field') + '</button>' +
-            '</div></div>';
-          const emptyUpload = document.getElementById('emptyUploadBtn');
-          const emptyFocus = document.getElementById('emptyFocusDoiBtn');
-          if (emptyUpload) {
-            emptyUpload.addEventListener('click', function() {
-              vscodeApi.postMessage({ command: 'uploadFiles' });
-            });
-          }
-          if (emptyFocus) {
-            emptyFocus.addEventListener('click', function() {
-              const input = document.getElementById('doiInput');
-              if (input) { input.focus(); }
-            });
-          }
+          container.innerHTML = '<div class="empty-state"><h2>' +
+            (isChinese ? '添加第一篇文献' : 'Add your first paper') + '</h2><p>' +
+            (isChinese ? '在上方粘贴 DOI 或 arXiv 编号，或从本地导入 PDF、Markdown 或 BibTeX 文件。'
+              : 'Paste a DOI or arXiv ID above, or import a PDF, Markdown or BibTeX file.') + '</p></div>';
         } else {
           container.innerHTML = '<div class="empty-state"><p>' + (isChinese ? '没有找到匹配的文献' : 'No matching articles found') + '</p><button class="batch-btn" id="clearFiltersBtn">' + (isChinese ? '清除筛选' : 'Clear filters') + '</button></div>';
           document.getElementById('clearFiltersBtn').addEventListener('click', clearFilters);
@@ -1333,226 +1040,261 @@ export class LiteratureIndexViewer {
         return;
       }
 
-      filteredEntries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).forEach((entry, index) => {
-        const div = document.createElement('div');
-        div.className = 'entry';
-        div.dataset.index = index;
-        div.setAttribute('data-entry-id', String(entry._entry_id || index));
-        div.setAttribute('data-filepath', entry.file_path || '');
-        div.setAttribute('data-at-ref', entry.at_ref || '');
-
-        const title = entry.title || (isChinese ? '未命名文献' : 'Untitled');
-        const extraFields = getExtraFields(entry);
-        const year = getEntryYear(entry);
-        const authors = getEntryAuthors(entry);
-        const abstract = String(entry.abstract || '');
-        const keywords = getEntryKeywords(entry);
-        const filePath = entry.file_path || '';
-        const journal = entry.journal || '';
-        const doi = entry.doi || '';
-        const articleId = String(extraFields.article_id || '');
-        const doiTarget = doi || (articleId && articleId.includes('/') ? articleId : '');
-        const doiUrl = getDoiUrl(doiTarget);
-        const url = getEntryUrl(entry);
-        const fullText = extraFields.full_text || {};
-        const fullTextPath = pdfPath(entry);
-        const notePath = filePath !== fullTextPath ? filePath : '';
-        const sourceUrl = typeof fullText.source_url === 'string' && /^https?:/i.test(fullText.source_url)
-          ? fullText.source_url
-          : (url || doiUrl);
-        const originalTarget = fullTextPath || sourceUrl;
-        const readerId = extraFields.paper_id || doi || (entry.source === 'local' ? articleId : '');
-        const fullTextEnriched = fullText.enriched === true;
-        const fullTextStatus = typeof fullText.status === 'string' ? fullText.status : '';
-        const fullTextLabel = fullTextPath
-          ? (isChinese ? '本地原文 PDF' : 'Local full-text PDF')
-          : fullTextEnriched
-            ? (isChinese ? '原文不可下载，笔记已人工补充' : 'PDF unavailable; note manually supplemented')
-            : fullTextStatus === 'no_candidate'
-              ? (isChinese ? '未取得馆藏 PDF 附件' : 'Catalogue PDF attachment unavailable')
-              : fullTextStatus === 'failed'
-                ? (isChinese ? '原文 PDF 下载失败' : 'Full-text PDF download failed')
-                : sourceUrl
-                  ? (isChinese ? '未下载原文 PDF，可查看来源链接' : 'PDF not downloaded; source link available')
-                  : (isChinese ? '未记录原文链接' : 'No source link recorded');
-        const fullTextReason = typeof fullText.reason === 'string' && fullText.reason ? fullText.reason : '';
-
-        // 构建摘要显示
-        let abstractHtml = '';
-        if (abstract) {
-          const needsTruncate = abstract.length > 300;
-          abstractHtml = \`
-            <div class="entry-abstract">
-              <div class="abstract-preview" id="abstract-preview-\${index}">\${escapeHtml(abstract.substring(0, 300))}\${needsTruncate ? '...' : ''}</div>
-              <div class="abstract-full" id="abstract-full-\${index}">\${escapeHtml(abstract)}</div>
-              \${needsTruncate ? \`<button type="button" class="abstract-toggle" aria-expanded="false" onclick="toggleAbstract(\${index})">\${isChinese ? '展开摘要' : 'Show full abstract'}</button>\` : ''}
-            </div>
-          \`;
-        }
-
-        div.innerHTML = \`
-          <div class="entry-header">
-            <input type="checkbox" class="entry-checkbox" aria-label="\${escapeHtml(title)}" \${selectedIds.has(String(entry._entry_id)) ? 'checked' : ''} data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" data-filepath="\${escapeHtml(filePath)}" data-at-ref="\${escapeHtml(entry.at_ref || '')}" data-title="\${escapeHtml(title)}" style="margin-right: 10px;" />
-            <button type="button" class="entry-title" data-original-target="\${escapeHtml(originalTarget)}" data-is-local-file="\${fullTextPath ? 'true' : 'false'}" onclick="handleTitleClick(this)">\${escapeHtml(title)}</button>
-            \${year ? \`<span class="entry-year">\${escapeHtml(year)}</span>\` : ''}
-          </div>
-          \${journal ? \`<div class="entry-journal">\${escapeHtml(journal)}</div>\` : ''}
-          \${authors.length > 0 ? \`<div class="entry-authors">\${escapeHtml(authors.join(', '))}</div>\` : ''}
-          \${abstractHtml}
-          <div class="entry-meta">
-            \${keywords.slice(0, 5).map(k => \`<button type="button" class="keyword" title="\${escapeHtml(k)}" data-keyword="\${escapeHtml(k)}" onclick="filterKeyword(this)">\${escapeHtml(k)}</button>\`).join('')}
-          </div>
-          \${notePath ? \`<div class="file-path">\${isChinese ? '笔记' : 'Note'}: \${escapeHtml(notePath)}</div>\` : ''}
-          \${sourceUrl ? \`<div class="file-path">🔗 \${isChinese ? '原文链接' : 'Source'}: \${escapeHtml(sourceUrl)}</div>\` : ''}
-          <div class="file-path">\${fullTextPath ? '📎' : 'ⓘ'} \${escapeHtml(fullTextLabel)}\${fullTextPath ? \`: \${escapeHtml(fullTextPath)}\` : ''}\${fullTextReason ? \` · \${escapeHtml(fullTextReason)}\` : ''}</div>
-          <div class="entry-actions">
-            \${originalTarget ? \`<button class="action-btn primary" data-original-target="\${escapeHtml(originalTarget)}" data-is-local-file="\${fullTextPath ? 'true' : 'false'}" onclick="handleOpenOriginal(this)">\${isChinese ? (fullTextPath ? '打开本地 PDF' : '打开来源页面') : (fullTextPath ? 'Open local PDF' : 'Open source page')}</button>\` : ''}
-            \${readerId ? \`<button class="action-btn" data-paper-id="\${escapeHtml(String(readerId))}" onclick="vscodeApi.postMessage({command: 'readCatalogue', paperId: this.dataset.paperId})">\${isChinese ? '阅读馆藏正文' : 'Read catalogue text'}</button>\` : ''}
-            \${notePath && !fullTextPath ? \`<button class="action-btn" data-note="\${escapeHtml(filePath)}" onclick="vscodeApi.postMessage({command:'attachPdf',note:this.dataset.note})">\${isChinese ? '关联本地 PDF' : 'Attach local PDF'}</button>\` : ''}
-            \${!fullTextPath ? \`<button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleDownloadEntry(this)">\${isChinese ? '保存馆藏 PDF' : 'Save catalogue PDF'}</button>\` : ''}
-            \${notePath ? \`<button class="action-btn" data-original-target="\${escapeHtml(filePath)}" data-is-local-file="true" onclick="handleOpenOriginal(this)">\${isChinese ? '查看笔记' : 'View Note'}</button>\` : ''}
-            \${entry.at_ref ? \`<button class="action-btn" onclick="copyAtReferenceForEntry(this)">\${isChinese ? '复制 @引用' : 'Copy @Ref'}</button>\` : ''}
-            <button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleCopyEntryBib(this)">\${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
-            \${sourceUrl ? \`<button class="action-btn" data-source-url="\${escapeHtml(sourceUrl)}" onclick="handleCopySourceUrl(this)">\${isChinese ? '复制链接' : 'Copy Link'}</button>\` : ''}
-            <button class="action-btn danger" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" data-title="\${escapeHtml(title)}" onclick="handleDeleteEntry(this)">\${isChinese ? '删除' : 'Delete'}</button>
-          </div>
-        \`;
-
-        container.appendChild(div);
-      });
+      const visible = filteredEntries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+      visible.forEach(renderPaper);
+      if (narrow.matches) persistView();
+      else selectPaper(visible.find(entry => identity(entry) === activePaper) || visible[0]);
       updateSelectAllState();
     }
 
-    function toggleAbstract(index) {
-      const preview = document.getElementById('abstract-preview-' + index);
-      const full = document.getElementById('abstract-full-' + index);
-      const toggle = preview.parentElement.querySelector('.abstract-toggle');
+    const layout = document.querySelector('.library-layout');
+    const reader = document.getElementById('reader');
+    const actions = document.getElementById('paperMenu');
+    const narrow = matchMedia('(max-width: 820px)');
+    let activePaper = viewState.activePaper;
+    let opener;
+    let menuScrollY;
 
-      toggle.setAttribute('aria-expanded', String(!full.classList.contains('show')));
-      if (full.classList.contains('show')) {
-        full.classList.remove('show');
-        preview.classList.remove('hide');
-        toggle.textContent = isChinese ? '展开摘要' : 'Show full abstract';
-      } else {
-        full.classList.add('show');
-        preview.classList.add('hide');
-        toggle.textContent = isChinese ? '收起' : 'Show less';
+    function identity(entry) {
+      return entry.file_path || entry.doi || getExtraFields(entry).paper_id || entry.title;
+    }
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function button(label, style, run) {
+      const node = element('button', style, label);
+      node.type = 'button';
+      node.addEventListener('click', run);
+      return node;
+    }
+
+    function paperInfo(entry) {
+      const extra = getExtraFields(entry);
+      const full = extra.full_text || {};
+      const pdf = pdfPath(entry);
+      const note = entry.file_path !== pdf ? entry.file_path : '';
+      const id = entry._entry_id;
+      const article = String(extra.article_id || '');
+      const doi = entry.doi || extra.doi || (article.startsWith('10.') ? article : '');
+      const url = [full.source_url, getEntryUrl(entry), getDoiUrl(doi)].find(link => /^https?:/i.test(link));
+      const paperId = extra.paper_id || doi || (entry.source === 'local' ? article : '');
+      const title = entry.title || entry.file_path || (isChinese ? '未命名文献' : 'Untitled');
+      const year = getEntryYear(entry);
+      const journal = entry.journal || extra.journal || extra.venue;
+      const authors = getEntryAuthors(entry).join(', ');
+      const commands = {};
+      function register(key, label, message) {
+        commands[key] = { label, run: () => vscodeApi.postMessage(message) };
       }
+      if (pdf) register('pdf', isChinese ? '打开 PDF' : 'Open PDF', { command: 'openFile', filePath: pdf });
+      if (note) register('note', isChinese ? '查看笔记' : 'Open note', { command: 'openFile', filePath: note });
+      if (paperId) register('read', isChinese ? '阅读馆藏正文' : 'Read catalogue text', { command: 'readCatalogue', paperId: String(paperId) });
+      if (url) register('source', isChinese ? '打开来源' : 'Open source', { command: 'openUrl', url });
+      if (entry.at_ref) register('ref', isChinese ? '复制 @引用' : 'Copy @ref', { command: 'copyAtReference', atReference: entry.at_ref });
+      register('bib', isChinese ? '复制 BibTeX' : 'Copy BibTeX', { command: 'exportBib', entryIds: [id], mode: 'copy' });
+      if (doi) register('doi', isChinese ? '复制 DOI' : 'Copy DOI', { command: 'copyText', text: String(doi) });
+      if (url) register('link', isChinese ? '复制链接' : 'Copy link', { command: 'copyText', text: url });
+      if (!pdf && note) register('attach', isChinese ? '关联本地 PDF' : 'Attach local PDF', { command: 'attachPdf', note });
+      if (!pdf && (extra.paper_id || entry.doi) && extra.has_pdf !== false) register('download', isChinese ? '保存馆藏 PDF' : 'Save catalogue PDF', { command: 'downloadPdfs', entryIds: [id] });
+      register('delete', isChinese ? '删除文献…' : 'Delete paper…', { command: 'deleteEntry', entryId: id });
+      return { title, year, journal, authors, url, doi, note, pdf, full, commands };
     }
 
-    function openUrl(url) {
-      if (url) {
-        vscodeApi.postMessage({
-          command: 'openUrl',
-          url: url
-        });
+    function renderPaper(entry) {
+      const info = paperInfo(entry);
+      const id = entry._entry_id;
+      const row = element('article', 'paper');
+      row.dataset.id = id;
+      const check = element('input', 'entry-checkbox');
+      check.type = 'checkbox';
+      check.checked = selectedIds.has(id);
+      check.dataset.entryId = id;
+      check.setAttribute('aria-label', (isChinese ? '选择 ' : 'Select ') + info.title);
+      const main = element('div', 'paper-main');
+      const title = button(info.title, 'entry-title', () => selectPaper(entry));
+      title.title = info.title;
+      title.setAttribute('aria-controls', 'reader');
+      const byline = [info.year, info.authors, info.journal].filter(Boolean).join(' · ');
+      const citation = element('div', 'citation', byline);
+      citation.title = byline;
+      const links = element('div', 'paper-links');
+      for (const key of ['pdf', 'note']) {
+        const action = info.commands[key];
+        if (action) links.append(button(action.label, 'file-link', action.run));
       }
-    }
-
-    function openFile(filePath) {
-      if (filePath && workspacePath) {
-        vscodeApi.postMessage({
-          command: 'openFile',
-          filePath: filePath
-        });
-      } else if (!filePath) {
-        vscodeApi.postMessage({
-          command: 'copyText',
-          text: '',
-          emptyMessage: isChinese ? '该文献没有本地笔记路径，无法打开。' : 'This article has no local note path to open.'
-        });
-      }
-    }
-
-    function openOriginal(target, isLocalFile) {
-      const shouldOpenLocalFile = isLocalFile === true || isLocalFile === 'true';
-      if (shouldOpenLocalFile && target) {
-        openFile(target);
-      } else if (target) {
-        openUrl(target);
-      } else {
-        vscodeApi.postMessage({
-          command: 'copyText',
-          text: '',
-          emptyMessage: isChinese ? '这条文献没有可打开的原文或来源链接。' : 'This article has no original file or source link to open.'
-        });
-      }
-    }
-
-    function handleTitleClick(el) {
-      const target = el.getAttribute('data-original-target');
-      const isLocal = el.getAttribute('data-is-local-file');
-      if (target) {
-        openOriginal(target, isLocal);
-      } else {
-        const row = el.closest('.entry');
-        const fp = row && row.getAttribute('data-filepath');
-        openFile(fp || '');
-      }
-    }
-
-    function handleOpenOriginal(btn) {
-      const target = btn.getAttribute('data-original-target');
-      const isLocal = btn.getAttribute('data-is-local-file');
-      openOriginal(target, isLocal);
-    }
-
-    function handleCopySourceUrl(btn) {
-      const url = btn.getAttribute('data-source-url');
-      vscodeApi.postMessage({
-        command: 'copyText',
-        text: url || '',
-        emptyMessage: isChinese ? '这条文献没有可复制的原文链接。' : 'This article has no source link to copy.'
+      main.append(title, citation, links);
+      const more = button('⋯', 'more', () => {
+        if (opener === more) closeMenu(true);
+        else openMenu(info.commands, more);
       });
+      more.title = isChinese ? '更多操作' : 'More actions';
+      more.setAttribute('aria-label', more.title + ' · ' + info.title);
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      row.append(check, main, more);
+      row.addEventListener('click', e => {
+        if (!e.target.closest('button, input')) selectPaper(entry);
+      });
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        openMenu(info.commands, more, e.clientX, e.clientY);
+      });
+      row.addEventListener('keydown', e => {
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          openMenu(info.commands, more);
+        } else if (e.target === title && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          const titles = [...document.querySelectorAll('.entry-title')];
+          const next = titles[titles.indexOf(title) + (e.key === 'ArrowDown' ? 1 : -1)];
+          if (next) { next.click(); next.focus(); }
+        }
+      });
+      document.getElementById('entries').append(row);
     }
 
-    function handleDeleteEntry(btn) {
-      const entryId = btn.getAttribute('data-entry-id') || '';
-      const title = btn.getAttribute('data-title') || '';
-      vscodeApi.postMessage({
-        command: 'deleteEntry',
-        entryId: entryId,
-        title: title
-      });
+    function positionReader() {
+      const row = document.querySelector('.paper.active');
+      if (row && narrow.matches) row.after(reader);
+      else if (reader.parentElement !== layout) layout.append(reader);
+    }
+    narrow.addEventListener('change', () => {
+      if (!narrow.matches && reader.hidden) renderEntries(currentEntries);
+      else positionReader();
+    });
+
+    function selectPaper(entry) {
+      if (narrow.matches && !reader.hidden && reader.dataset.id === entry._entry_id) {
+        reader.hidden = true;
+        const current = document.querySelector('.paper.active');
+        current?.classList.remove('active');
+        current?.querySelector('.entry-title').setAttribute('aria-current', 'false');
+        return;
+      }
+      activePaper = identity(entry);
+      for (const row of document.querySelectorAll('.paper')) {
+        const current = row.dataset.id === entry._entry_id;
+        row.classList.toggle('active', current);
+        row.querySelector('.entry-title').setAttribute('aria-current', String(current));
+      }
+      const info = paperInfo(entry);
+      const { commands, full } = info;
+      reader.dataset.id = entry._entry_id;
+      reader.hidden = false;
+      positionReader();
+      reader.replaceChildren();
+      const facts = [info.journal, info.year].filter(Boolean).join(' · ');
+      if (facts) reader.append(element('div', 'paper-facts', facts));
+      reader.append(element('h2', '', info.title));
+      if (info.authors) reader.append(element('p', 'authors', info.authors));
+      if (info.doi) reader.append(element('p', 'identifier', 'DOI  ' + info.doi));
+      const primary = element('div', 'paper-actions');
+      for (const key of ['pdf', 'note', 'read', 'source', 'ref', 'bib']) {
+        const action = commands[key];
+        if (!action || (key === 'source' && info.pdf)) continue;
+        primary.append(button(action.label, primary.childElementCount ? 'batch-btn' : 'batch-btn primary', action.run));
+      }
+      reader.append(primary);
+      const abstract = entry.abstract || getExtraFields(entry).abstract;
+      if (abstract) {
+        reader.append(element('h3', '', isChinese ? '摘要' : 'Abstract'), element('p', 'abstract', abstract));
+      }
+      const tags = element('div', 'keyword-list');
+      for (const keyword of getEntryKeywords(entry)) {
+        const chip = button(keyword, 'keyword', () => { keywordSelect.value = keyword; applyFilters(); });
+        chip.title = (isChinese ? '筛选关键词 · ' : 'Filter by keyword · ') + keyword;
+        tags.append(chip);
+      }
+      if (tags.childElementCount) reader.append(tags);
+      const files = element('details', '');
+      files.open = !abstract || full.status === 'failed';
+      files.append(element('summary', '', isChinese ? '文件与来源' : 'Files and source'));
+      const line = (label, text) => {
+        if (text) files.append(element('p', 'file-path', label + ' · ' + text));
+      };
+      line('PDF', info.pdf);
+      line(isChinese ? '笔记' : 'Note', info.note);
+      line(isChinese ? '来源' : 'Source', info.url);
+      if (!info.pdf) {
+        const status = full.enriched ? (isChinese ? '笔记已人工补充' : 'Note manually supplemented')
+          : full.status === 'failed' ? (isChinese ? '下载失败' : 'Download failed')
+          : full.status === 'no_candidate' ? (isChinese ? '暂无馆藏附件' : 'No catalogue attachment')
+          : (isChinese ? '未关联本地文件' : 'No local copy');
+        line('PDF', [status, full.reason].filter(Boolean).join(' · '));
+      }
+      const secondary = element('div', 'paper-actions');
+      for (const key of ['attach', 'download', 'doi', 'link', 'source']) {
+        const action = commands[key];
+        if (action && (key !== 'source' || info.pdf)) secondary.append(button(action.label, 'batch-btn', action.run));
+      }
+      files.append(secondary);
+      reader.append(files);
+      reader.scrollTop = 0;
+      persistView();
     }
 
-    function handleDownloadEntry(btn) {
-      const entryId = btn.getAttribute('data-entry-id') || '';
-      vscodeApi.postMessage({
-        command: 'downloadPdfs',
-        entryIds: [entryId]
-      });
+    function closeMenu(restoreFocus = false) {
+      actions.hidden = true;
+      opener?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) opener?.focus({ preventScroll: true });
+      opener = undefined;
     }
 
-    function handleCopyEntryBib(btn) {
-      const entryId = btn.getAttribute('data-entry-id') || '';
-      vscodeApi.postMessage({
-        command: 'exportBib',
-        entryIds: [entryId],
-        mode: 'copy'
-      });
+    function openMenu(commands, anchor, x, y) {
+      closeMenu();
+      menu.open = false;
+      opener = anchor;
+      menuScrollY = window.scrollY;
+      anchor.setAttribute('aria-expanded', 'true');
+      actions.replaceChildren();
+      for (const [key, action] of Object.entries(commands)) {
+        if (key === 'delete') actions.append(document.createElement('hr'));
+        const item = button(action.label, key === 'delete' ? 'danger' : '', () => {
+          closeMenu(true);
+          action.run();
+        });
+        item.setAttribute('role', 'menuitem');
+        actions.append(item);
+      }
+      actions.hidden = false;
+      const rect = anchor.getBoundingClientRect();
+      actions.style.left = Math.max(8, Math.min(x ?? rect.left, innerWidth - actions.offsetWidth - 8)) + 'px';
+      actions.style.top = Math.max(8, Math.min(y ?? rect.bottom, innerHeight - actions.offsetHeight - 8)) + 'px';
+      actions.querySelector('button').focus({ preventScroll: true });
     }
+
+    actions.addEventListener('keydown', e => {
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        e.stopPropagation();
+        closeMenu(true);
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        e.preventDefault();
+        const items = [...actions.querySelectorAll('button')];
+        const index = items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+        items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (index + items.length) % items.length].focus();
+      }
+    });
+    document.addEventListener('pointerdown', e => {
+      if (!actions.contains(e.target) && !opener?.contains(e.target)) closeMenu();
+    });
+    window.addEventListener('resize', () => closeMenu());
+    window.addEventListener('scroll', () => {
+      if (opener && window.scrollY !== menuScrollY) closeMenu();
+    });
 
     function getCheckedEntryIds() { return Array.from(selectedIds, Number); }
 
-    function copyAtReferenceForEntry(btn) {
-      const row = btn.closest('.entry');
-      const atRef = row && row.getAttribute('data-at-ref');
-      if (!atRef) {
-        vscodeApi.postMessage({
-          command: 'copyText',
-          text: '',
-          emptyMessage: isChinese ? '这条文献记录没有对应的本地文件，暂时无法复制 @引用。' : 'This article record has no matching local file, so no @ reference can be copied yet.'
-        });
-        return;
-      }
-      vscodeApi.postMessage({
-        command: 'copyAtReference',
-        atReference: atRef
-      });
-    }
-
-    const searchIndex = entries.map(entry => ({ entry, text: [entry.title, getEntryYear(entry), getEntryAuthors(entry).join(' '), getEntryKeywords(entry).join(' '), entry.abstract, entry.journal, entry.doi].join(' ').toLowerCase() }));
+    const searchIndex = entries.map(entry => {
+      const extra = getExtraFields(entry);
+      const fields = [entry.title, entry.file_path, getEntryYear(entry), ...getEntryAuthors(entry),
+        ...getEntryKeywords(entry), entry.abstract || extra.abstract, entry.journal || extra.venue, entry.doi || extra.doi];
+      return { entry, text: fields.join(' ').toLowerCase() };
+    });
     const keywords = Array.from(new Set(entries.flatMap(getEntryKeywords))).sort((a, b) => a.localeCompare(b));
     const keywordSelect = document.getElementById('keywordFilter');
     for (const keyword of keywords) {
@@ -1591,7 +1333,6 @@ export class LiteratureIndexViewer {
     function clearFilters() {
       document.getElementById('searchInput').value = ''; document.getElementById('attachmentFilter').value = 'all'; keywordSelect.value = ''; applyFilters();
     }
-    function filterKeyword(button) { keywordSelect.value = button.getAttribute('data-keyword'); applyFilters(); }
     document.getElementById('searchInput').addEventListener('input', () => applyFilters());
     document.getElementById('sortSelect').addEventListener('change', () => { page = 1; applyFilters(false); });
     document.getElementById('attachmentFilter').addEventListener('change', () => applyFilters());
@@ -1599,7 +1340,7 @@ export class LiteratureIndexViewer {
     function changePage(delta) {
       page += delta;
       renderEntries(currentEntries);
-      document.getElementById('resultLine').scrollIntoView();
+      document.querySelector('.toolbar').scrollIntoView({ block: 'nearest' });
       document.querySelector('.entry-checkbox')?.focus({ preventScroll: true });
     }
     document.getElementById('prevPage').addEventListener('click', () => changePage(-1));
@@ -1618,6 +1359,32 @@ export class LiteratureIndexViewer {
       vscodeApi.postMessage({ command: 'addByIdentifier', identifier: identifier });
     }
 
+    const ingest = document.getElementById('ingest');
+    const add = document.getElementById('showAdd');
+    const menu = document.querySelector('.export');
+    add.addEventListener('click', () => {
+      ingest.hidden = !ingest.hidden;
+      add.setAttribute('aria-expanded', String(!ingest.hidden));
+      if (!ingest.hidden) document.getElementById('doiInput').focus();
+    });
+    document.addEventListener('click', e => {
+      if (!menu.contains(e.target) || e.target.closest('button')) menu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      if (menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      } else if (e.target.id === 'searchInput') {
+        clearFilters();
+      } else if (entries.length && !ingest.hidden) {
+        add.click();
+        add.focus();
+      }
+    });
+    document.getElementById('settingsBtn').addEventListener('click', () => {
+      vscodeApi.postMessage({ command: 'literatureSettings' });
+    });
     document.getElementById('addDoiBtn').addEventListener('click', submitDoi);
     document.getElementById('doiInput').addEventListener('input', e => e.target.setCustomValidity(''));
     document.getElementById('doiInput').addEventListener('keydown', function(e) {
@@ -1762,10 +1529,6 @@ export class LiteratureIndexViewer {
         document.getElementById('selectAll').checked = true;
         document.getElementById('selectAll').indeterminate = false;
         applySelectAllToVisible();
-      }
-      // Escape: 清除搜索
-      if (e.key === 'Escape' && e.target.id === 'searchInput' && !e.isComposing) {
-        clearFilters();
       }
     });
 

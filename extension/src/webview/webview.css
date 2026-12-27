@@ -312,7 +312,6 @@ html:has(.as-editor) { overflow-y: scroll; }
   container-type: inline-size;
   min-width: 0;
 }
-.as-literature-title { font-weight: 600; font-size: 17px; margin: 0 0 6px; }
 .as-coder-default {
   display: flex;
   align-items: center;

@@ -13,6 +13,7 @@ import {
   exportLiteratureBibtex,
   importLiteratureBibtex,
   syncLiteratureLibrary,
+  requireLiteratureService,
   formatLiteratureSyncSummary,
 } from './services/literatureIngest';
 
@@ -69,7 +70,8 @@ export async function runSyncLiteratureLibrary(): Promise<void> {
     vscode.window.showErrorMessage(localize('extension.literature.noWorkspace'));
     return;
   }
-  ensureIndexFile(root);
+  if (!await requireLiteratureService(root)) { return; }
+  const indexPath = ensureIndexFile(root);
 
   await vscode.window.withProgress(
     {
@@ -84,6 +86,7 @@ export async function runSyncLiteratureLibrary(): Promise<void> {
         if (!payload.ok) {
           throw new Error(payload.error || 'Sync failed');
         }
+        LiteratureIndexViewer.refreshIfOpen(indexPath);
         vscode.window.showInformationMessage(formatLiteratureSyncSummary(payload, isZh));
         void vscode.commands.executeCommand('aiSocialScientist.refreshProjectView');
       } catch (error: any) {

@@ -1,54 +1,57 @@
-import * as React from 'react';
-import { Typography } from 'antd';
+import type * as React from 'react';
+import { Button } from 'antd';
+import { BookOutlined, CheckCircleOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
-import type { VscodeThemePalette } from '../theme';
 import type { ValidationState } from './types';
-import { ValidationAction } from './ValidationAction';
-import { tabBodyStyle } from './configPageStyles';
+import './literature.css';
 
 type Props = {
   t: TFunction;
-  palette: VscodeThemePalette;
+  dirty: boolean;
   validationState: ValidationState;
   disabledReason: string | null;
   onValidate: () => void;
-  sectionRef: React.RefObject<HTMLDivElement | null>;
+  onOpenLibrary: () => void;
   children: React.ReactNode;
 };
 
 export function LiteratureConfigSection({
-  t,
-  palette,
-  validationState,
-  disabledReason,
-  onValidate,
-  sectionRef,
-  children,
+  t, dirty, validationState, disabledReason, onValidate, onOpenLibrary, children,
 }: Props) {
+  const { validating, valid, error, readerStatus } = validationState;
+  const label = (key: string) => t('configPage.literature.' + key);
   return (
-    <div ref={sectionRef} style={tabBodyStyle}>
-      <h2 className="as-literature-title">{t('configPage.pageTabs.literatureIntroTitle')}</h2>
-      <Typography.Paragraph type="secondary">{t('configPage.pageTabs.literatureIntroBody')}</Typography.Paragraph>
-      <div className="as-model-pair as-model-credentials">{children}</div>
-      <div>
-        <ValidationAction
-          t={t}
-          palette={palette}
-          state={validationState}
-          disabledReason={disabledReason}
-          onValidate={onValidate}
-          label={t('configPage.literature.validateConfig')}
-        />
-        {validationState.readerStatus && (
-          <Typography.Paragraph role="status" type="secondary" style={{ margin: '8px 0 0', overflowWrap: 'anywhere' }}>
-            {t('configPage.validation.literatureValidateSuccessDesc', {
-              tool: validationState.readerStatus.statusTool,
-              count: validationState.readerStatus.toolCount,
-              records: validationState.readerStatus.records.toLocaleString(),
-            })}
-          </Typography.Paragraph>
-        )}
+    <section className="as-literature">
+      <div className="as-settings-section">
+        <header className="lit-service-head">
+          <span className="lit-symbol"><BookOutlined /></span>
+          <div>
+            <h2>{label('title')}</h2>
+            <p>{label('hint')}</p>
+          </div>
+          <Button icon={<FolderOpenOutlined />} onClick={onOpenLibrary}>{label('library')}</Button>
+        </header>
+        <div className="as-model-pair as-model-credentials">{children}</div>
+        <div className="lit-connection">
+          <div role={error ? 'alert' : 'status'} className={error ? 'lit-failure' : ''}>
+            {validating ? label('checking') : error || disabledReason || (
+              valid ? <>
+                <strong><CheckCircleOutlined /> {label('connected')}</strong>
+                {!dirty && <span>{label('saved')}</span>}
+                {readerStatus && <>
+                  <span>{t('configPage.literature.records', { records: readerStatus.records.toLocaleString() })}</span>
+                  <span title={readerStatus.statusTool}>{t('configPage.literature.tools', { count: readerStatus.toolCount })}</span>
+                </>}
+              </> : !dirty && label('ready')
+            )}
+            {dirty && <span className="lit-draft">{label('draft')}</span>}
+          </div>
+          <Button className="as-validate" data-guide="validate" type={valid ? 'default' : 'primary'}
+            disabled={!!disabledReason || validating} loading={validating} onClick={onValidate}>
+            {validating ? t('configPage.validating') : valid === null ? label('validateConfig') : t('configPage.revalidate')}
+          </Button>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

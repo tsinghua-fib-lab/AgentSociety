@@ -224,6 +224,19 @@ export class ConfigPageViewProvider {
           case 'requestBackendStatus':
             await this._postOverviewStatus();
             break;
+          case 'saveLiteratureConfig': {
+            try {
+              const { literatureSearchMcpUrl, literatureSearchApiKey } = message.config as ConfigValues;
+              this._envManager.writeEnv({
+                literatureSearchMcpUrl: literatureSearchMcpUrl.trim(),
+                literatureSearchApiKey: literatureSearchApiKey.trim(),
+              });
+              await this._panel.webview.postMessage({ command: 'literatureSaveResult', success: true });
+            } catch (error) {
+              await this._panel.webview.postMessage({ command: 'literatureSaveResult', success: false, error: String(error) });
+            }
+            break;
+          }
           case 'saveConfig':
             await this._handleSaveConfig((message.config || {}) as Partial<ConfigValues>, message.guided === true);
             break;
@@ -250,6 +263,9 @@ export class ConfigPageViewProvider {
             break;
           case 'closeConfigPage':
             this._panel.dispose();
+            break;
+          case 'openLiteratureLibrary':
+            await vscode.commands.executeCommand('aiSocialScientist.viewLiteratureIndex');
             break;
           case 'openVscodeSettings':
             await vscode.commands.executeCommand('workbench.action.openSettings', '@aiSocialScientist');
