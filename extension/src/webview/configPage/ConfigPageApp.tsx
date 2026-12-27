@@ -15,6 +15,7 @@ import {
   Dropdown,
   Switch,
 } from 'antd';
+import type { BudgetStatus } from '../../shared/gatewayBudget';
 import { GatewayUsagePanel } from './GatewayUsagePanel';
 import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, MoreOutlined, CompassOutlined, SkinOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -272,6 +273,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   >({});
   const [claudeProvidersLoading, setClaudeProvidersLoading] = React.useState(false);
   const [usageScope, setUsageScope] = React.useState<'all' | 'routed' | null>(null);
+  const [budget, setBudget] = React.useState<BudgetStatus | null>();
+  const [savingBudget, setSavingBudget] = React.useState(false);
   const [gatewayUsageRecords, setGatewayUsageRecords] = React.useState<TokenUsageRecord[]>([]);
   const [gatewayUsageLoading, setGatewayUsageLoading] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(true);
@@ -1329,7 +1332,15 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             placement: 'top',
           });
         }
+      } else if (message.command === 'gatewayBudgetSaved') {
+        setSavingBudget(false);
+        if (message.failed) {
+          notification.error({ message: t('claudeCodeConfig.budgetFailed') });
+        } else {
+          setBudget(message.budget);
+        }
       } else if (message.command === 'gatewayUsageData') {
+        setBudget(message.budget ?? null);
         setGatewayUsageLoading(false);
         const usageMsg = message as {
           records?: TokenUsageRecord[];
@@ -1347,6 +1358,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'configPageVisibility') {
         setPageVisible((message as { visible?: boolean }).visible !== false);
       } else if (message.command === 'gatewayPricingData') {
+        if ('budget' in message) { setBudget(message.budget); }
         const priceMsg = message as Partial<GatewayPrices>;
         setGatewayPrices({ remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources });
       } else if (message.command === 'gatewayFailoverStatus') {
@@ -1774,6 +1786,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
               ...(aiCliGatewayStatus.routeClaude ? ['claude' as const] : []),
               ...(aiCliGatewayStatus.routeCodex ? ['codex' as const] : []),
             ] : undefined}
+            budget={budget} savingBudget={savingBudget}
+            onSaveBudget={value => {
+              setSavingBudget(true);
+              vscode.postMessage({ command: 'gatewaySaveBudget', budget: value });
+            }}
             records={gatewayUsageRecords} loading={gatewayUsageLoading}
             onRefresh={handleRefreshUsage} onClear={handleClearUsage}
             gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}

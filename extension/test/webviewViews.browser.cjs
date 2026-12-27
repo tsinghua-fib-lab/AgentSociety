@@ -1535,3 +1535,47 @@ test('adding a participant reveals the new page and removing its only row return
   await page.getByRole('button', { name: 'Remove participant in row 11' }).click();
   assert.equal(await page.getByLabel('Participant ID, row 10').inputValue(), '10');
 });
+
+test('gateway budget works before first use, keeps drafts, warns on plans and can be disabled', async t => {
+  const page = await openView(t, 'configPage');
+  const { claudeCodeConfig: strings } = require('../src/webview/i18n/locales/en-US.json');
+  const send = data => page.evaluate(msg => window.postMessage(msg, '*'), data);
+  await page.setViewportSize({ width: 960, height: 780 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
+  await send({ command: 'initialConfig', config: {} });
+  await send({ command: 'showGatewayUsage' });
+  await send({ command: 'gatewayUsageData', records: [], budget: null });
+  const dialog = page.getByRole('dialog');
+  const button = name => dialog.getByRole('button', { name });
+  await button(strings.budgetSet).click();
+  assert.equal(await button(strings.budgetSave).isDisabled(), true);
+  await dialog.getByText(strings.budgetDaily, { exact: true }).click();
+  const amount = dialog.getByLabel(strings.budgetLimit);
+  await amount.fill('10');
+  await send({ command: 'gatewayUsageData', records: [], budget: null });
+  await button(strings.budgetSave).click();
+  const saved = () => page.evaluate(() => window.requests.filter(m => m.command === 'gatewaySaveBudget').at(-1).budget);
+  assert.deepEqual(await saved(), { period: 'day', limitUsd: 10 });
+  await send({ command: 'gatewayBudgetSaved', failed: true });
+  await page.getByText(strings.budgetFailed).waitFor();
+  assert.equal(Number(await amount.inputValue()), 10);
+  await button(strings.budgetSave).click();
+  const budget = { period: 'day', limitUsd: 10, spent: 8, missing: 0, historyFull: false, level: 80 };
+  await send({ command: 'gatewayBudgetSaved', budget });
+  const records = [{ ts: new Date().toISOString(), model: 'test', app: 'codex', source: 'proxy',
+    inputTokens: 300, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUsd: 8 }];
+  await send({ command: 'gatewayUsageData', records, budget });
+  await dialog.getByText('$2.00 left', { exact: true }).waitFor();
+  await dialog.getByText(/exceed the current budget by \$798.00/).waitFor();
+  await dialog.getByText('Claude', { exact: true }).first().click();
+  await dialog.getByText('$2.00 left', { exact: true }).waitFor();
+  await send({ command: 'gatewayUsageData', records, budget: { ...budget, missing: 1 } });
+  await dialog.getByText(/lack usage or pricing/).waitFor();
+  assert.equal(await dialog.getByText('$2.00 left', { exact: true }).count(), 0);
+  await button(strings.budgetEdit).click();
+  await button(strings.budgetOff).click();
+  assert.equal(await saved(), null);
+  await send({ command: 'gatewayBudgetSaved', budget: null });
+  await button(strings.budgetSet).waitFor();
+});

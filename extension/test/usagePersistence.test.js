@@ -13,8 +13,10 @@ const load = compileFunction(
   ['exports', 'require']
 );
 
-function setup({ records = [], scan, fetch, beforeWrite } = {}) {
-  const state = new Map([[USAGE, records]]);
+function setup({ records = [], scan, fetch, beforeWrite, state = new Map([[USAGE, records]]) } = {}) {
+  let emitUsage;
+  const alerts = [];
+  const commands = [];
   const globalState = {
     get: (key, fallback) => state.get(key) ?? fallback,
     async update(key, value) {
@@ -24,11 +26,18 @@ function setup({ records = [], scan, fetch, beforeWrite } = {}) {
   };
   // Exercise the real manager without a VS Code host, account files or network.
   const dependencies = {
+    vscode: {
+      window: { async showWarningMessage(message, action) { alerts.push(message); return action; } },
+      commands: { executeCommand(command) { commands.push(command); } },
+    },
+    '../i18n': { localize: (...args) => args.join(' ') },
+    '../shared/gatewayBudget': require('../out/shared/gatewayBudget'),
+    '../shared/gatewayUsageSummary': require('../out/shared/gatewayUsageSummary'),
     './gatewayUsageTracker': tracker,
     './gatewayModelPricing': require('../out/services/gatewayModelPricing'),
     './claudeSessionUsage': { scanClaudeSessionUsage: scan },
     './gatewayRemotePricing': { ...pricing, fetchRemoteGatewayPricing: fetch },
-    './aiCliGateway': { AiCliGateway: class { onLog() {} onUsage() {} onFailover() {} } },
+    './aiCliGateway': { AiCliGateway: class { onLog() {} onUsage(listener) { emitUsage = listener; } onFailover() {} } },
     './gatewayProviderUsage': { ProviderUsageCache: class {} },
     './codexSettings': { getCodexOfficialLoginSnapshot: () => ({}) },
     '../shared/outputChannels': { getSharedOutputChannel: () => ({}), appendSharedOutputLine() {} },
@@ -38,7 +47,7 @@ function setup({ records = [], scan, fetch, beforeWrite } = {}) {
   load(exports, name => dependencies[name] ?? {});
   const manager = new exports.AiCliGatewayManager({ globalState, secrets: { get: async () => undefined } });
   manager.initialize = async () => {};
-  return { manager, state };
+  return { manager, state, alerts, commands, emitUsage };
 }
 
 function record(requestId, source = 'session', model = 'example') {
@@ -303,4 +312,109 @@ test('a complete refresh retires stale rates while partial and failed fetches pr
   for (const expected of [catalog, catalog, catalog, {}]) {
     assert.deepEqual(await manager.refreshObservedRemotePricing(true), expected);
   }
+});
+
+function charge(id, amount, ts = new Date().toISOString()) {
+  return { ...record(id, 'proxy'), reportedCostUsd: amount, ts };
+}
+
+test('budget alerts survive restart, notify once per threshold and open the usage panel', async () => {
+  const budget = { period: 'day', limitUsd: 10 };
+  const { manager, state, alerts, commands } = setup({ records: [charge('initial', 7.99)] });
+  await manager.saveBudget(budget);
+  assert.equal(alerts.length, 0);
+  manager.getSessionUsage().push(charge('near', 0.01));
+  await Promise.all([manager.persistUsage(), manager.persistUsage(), manager.saveBudget(budget)]);
+  assert.deepEqual(alerts, ['aiCliGateway.budgetNear aiCliGateway.budgetDay $8.00 $10.00']);
+  assert.deepEqual(commands, ['aiSocialScientist.showGatewayUsage']);
+  const next = setup({ state });
+  for (const [i, cost] of [1, 1, 1].entries()) {
+    next.manager.getSessionUsage().push({ ...charge(String(i), cost), app: 'codex' });
+    await next.manager.persistUsage();
+  }
+  assert.deepEqual(next.alerts, ['aiCliGateway.budgetReached aiCliGateway.budgetDay $10.00 $10.00']);
+  assert.equal(next.manager.getBudgetStatus().spent, 11);
+  await next.manager.clearPersistedUsage();
+  assert.equal(next.manager.getBudgetStatus().spent, 0);
+  next.manager.getSessionUsage().push(charge('jump', 12));
+  await next.manager.persistUsage();
+  assert.equal(next.alerts.length, 2);
+  assert.match(next.alerts[1], /budgetReached/);
+  await next.manager.saveBudget(null);
+  assert.equal(next.manager.getBudgetStatus(), null);
+  next.manager.getSessionUsage().push(charge('off', 20));
+  await next.manager.persistUsage();
+  assert.equal(next.alerts.length, 2);
+});
+
+test('unknown costs, updated prices and synced sessions use the same deduplicated totals', async () => {
+  const proxy = charge('proxy', 4);
+  const session = { ...proxy, source: 'session' };
+  const { manager, alerts } = setup({
+    records: [proxy, { ...charge('probe', 100), model: 'models-list' },
+      { ...charge('unpriced', undefined), inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }],
+    scan: async () => ({ records: [session, { ...charge('other', 2), source: 'session' }], cursor: {} }),
+  });
+  await manager.saveBudget({ period: 'month', limitUsd: 10 });
+  assert.equal(manager.getBudgetStatus().missing, 1);
+  await manager.saveCustomPricing({ example: { inputPerMillion: 4, outputPerMillion: 0 } });
+  assert.equal(manager.getBudgetStatus().missing, 0);
+  await manager.syncClaudeSessionUsage();
+  assert.equal(manager.getBudgetStatus().spent, 10);
+  assert.deepEqual(alerts.map(a => a.split(' ')[0]), ['aiCliGateway.budgetNear', 'aiCliGateway.budgetReached']);
+});
+
+test('budget notification write failure never duplicates charges and invalid settings are rejected', async () => {
+  let fail = true;
+  const { manager, alerts, state } = setup({ beforeWrite(key, value) {
+    if (key === 'aiCliGateway.usageBudget' && value?.notified && fail) { fail = false; throw Error('busy'); }
+  } });
+  for (const value of [undefined, {}, { period: 'year', limitUsd: 1 },
+    ...[0, -1, 0.001, '1', NaN, Infinity].map(limitUsd => ({ period: 'day', limitUsd }))]) {
+    await assert.rejects(manager.saveBudget(value));
+  }
+  await manager.saveBudget({ period: 'day', limitUsd: 1 });
+  for (const id of ['a', 'b']) {
+    manager.getSessionUsage().push(charge(id, 1));
+    await manager.persistUsage();
+  }
+  assert.equal(alerts.length, 1);
+  assert.equal(state.get(USAGE).length, 2);
+  assert.equal(manager.getSessionUsage().length, 0);
+});
+
+test('local calendar boundaries reset the budget and notification level without a rolling window', async t => {
+  const start = new Date(2026, 0, 31, 23, 59);
+  t.mock.timers.enable({ apis: ['Date'], now: start.getTime() });
+  const { manager, alerts } = setup({ records: [charge('last', 10)] });
+  await manager.saveBudget({ period: 'month', limitUsd: 10 });
+  t.mock.timers.tick(60_000);
+  assert.equal(manager.getBudgetStatus().spent, 0);
+  manager.getSessionUsage().push(charge('first', 8));
+  await manager.persistUsage();
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[1], /budgetNear/);
+  t.mock.timers.tick(86400_000);
+  assert.equal(manager.getBudgetStatus().spent, 8);
+  await manager.saveBudget({ period: 'day', limitUsd: 10 });
+  assert.equal(manager.getBudgetStatus().spent, 0);
+});
+
+test('small decimal budgets trigger at exactly 80% even with a full local history', async () => {
+  const rows = Array.from({ length: 10000 }, (_, i) => charge(String(i), i === 0 ? 0.056 : 0));
+  const { manager, alerts } = setup({ records: rows });
+  await manager.saveBudget({ limitUsd: 0.07, period: 'day' });
+  assert.equal(manager.getBudgetStatus().historyFull, true);
+  assert.equal(manager.getBudgetStatus().level, 80);
+  assert.equal(alerts.length, 1);
+});
+
+test('live gateway batches notify with the webview closed and skip intermediate thresholds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { manager, alerts, emitUsage } = setup();
+  await manager.saveBudget({ period: 'day', limitUsd: 10 });
+  for (let i = 0; i < 100; i++) { emitUsage(charge(String(i), 0.1)); }
+  t.mock.timers.tick(300);
+  assert.equal((await manager.getPersistedUsage()).length, 100);
+  assert.deepEqual(alerts, ['aiCliGateway.budgetReached aiCliGateway.budgetDay $10.00 $10.00']);
 });

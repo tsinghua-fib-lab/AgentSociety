@@ -53,3 +53,20 @@
   .as-usage-ring { width: 106px; }
   .as-usage-ring strong { font-size: 20px; }
 }
+
+.as-budget {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--vscode-panel-border, #80808040);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.as-budget-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.as-budget-row .ant-progress { flex: 1 1 140px; min-width: 90px; }

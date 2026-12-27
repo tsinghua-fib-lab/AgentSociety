@@ -20,12 +20,12 @@ import {
   ReloadOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type { AiCliGatewayStatus } from './claudeCodeTypes';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
 import { localDateKey, requestCost, summarizeUsageCost } from '../../shared/gatewayUsageSummary';
 import { aggregateUsage, sanitizeUsageRecords } from '../../services/gatewayUsageTracker';
+import { GatewayBudget, type GatewayBudgetProps } from './GatewayBudget';
 import { GatewayPricingEditor } from './GatewayPricingEditor';
 import { formatCost, mergeModelPricing, type GatewayPrices, type ModelPricingMap } from './modelPricing';
 import { GatewayUsageChart } from './GatewayUsageChart';
@@ -56,8 +56,7 @@ function metricTone(color: string): React.CSSProperties {
   };
 }
 
-export interface GatewayUsagePanelProps {
-  t: TFunction;
+export interface GatewayUsagePanelProps extends GatewayBudgetProps {
   palette: VscodeThemePalette;
   gatewayStatus?: AiCliGatewayStatus;
   records: TokenUsageRecord[];
@@ -82,6 +81,9 @@ export function GatewayUsagePanel({
   onRefresh,
   onClear,
   gatewayPrices,
+  budget,
+  savingBudget,
+  onSaveBudget,
   onGetPricing,
   onRefreshPricing,
   onSavePricing,
@@ -159,6 +161,8 @@ export function GatewayUsagePanel({
   const activeMetric = trendMetric === 'cost' && !canChartCost ? 'tokens' : trendMetric;
   const projection = costs.average !== null && planned !== null && planned > 0
     ? costs.average * planned : null;
+  const planExcess = budget && !budget.missing && !budget.historyFull && budget.spent < budget.limitUsd && projection
+    ? Number((budget.spent + projection - budget.limitUsd).toFixed(10)) : 0;
   const successRate = React.useMemo(
     () => computeUsageSuccessRate(filteredRecords),
     [filteredRecords]
@@ -206,7 +210,7 @@ export function GatewayUsagePanel({
           {t('claudeCodeConfig.usageRefresh')}
         </Button>
         <Popconfirm
-          title={t('claudeCodeConfig.usageConfirmClear')}
+          title={t(budget ? 'claudeCodeConfig.budgetConfirmClear' : 'claudeCodeConfig.usageConfirmClear')}
           okText={t('claudeCodeConfig.usageClear')}
           cancelText={t('claudeCodeConfig.usageCancel')}
           onConfirm={onClear}
@@ -325,6 +329,10 @@ export function GatewayUsagePanel({
   return (
     <div>
       {usageToolbar}
+      {budget !== undefined && (
+        <GatewayBudget key={budget ? `${budget.period}-${budget.limitUsd}` : 'off'}
+          t={t} budget={budget} savingBudget={savingBudget} onSaveBudget={onSaveBudget} />
+      )}
       {showProbeOnlyWarning ? (
         <Alert
           type="warning"
@@ -434,6 +442,11 @@ export function GatewayUsagePanel({
               <Text type="secondary" style={{ fontSize: 13 }}>
                 {t(costs.missing ? 'claudeCodeConfig.usageIncomplete' : 'claudeCodeConfig.usagePlanHint')}
               </Text>
+              {planExcess > 0 && (
+                <Text type="warning" style={{ display: 'block' }}>
+                  {t('claudeCodeConfig.budgetPlanOver', { amount: formatCost(planExcess) })}
+                </Text>
+              )}
             </div>
           </div>
           <div className="as-usage-summary">

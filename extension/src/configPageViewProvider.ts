@@ -190,6 +190,7 @@ export class ConfigPageViewProvider {
         provider?: unknown;
         apiKind?: 'anthropic' | 'openai';
         pricing?: Record<string, unknown>;
+        budget?: unknown;
         dismissed?: boolean;
         username?: string;
         password?: string;
@@ -337,6 +338,17 @@ export class ConfigPageViewProvider {
           case 'gatewayGetUsage':
             await this._handleGatewayGetUsage();
             break;
+          case 'gatewaySaveBudget': {
+            const manager = ConfigPageViewProvider.gatewayManager;
+            try {
+              if (!manager) { throw Error('Gateway unavailable'); }
+              await manager.saveBudget(message.budget);
+              this._panel.webview.postMessage({ command: 'gatewayBudgetSaved', budget: manager.getBudgetStatus() });
+            } catch {
+              this._panel.webview.postMessage({ command: 'gatewayBudgetSaved', failed: true });
+            }
+            break;
+          }
           case 'gatewayClearUsage':
             await this._handleGatewayClearUsage();
             break;
@@ -944,6 +956,7 @@ export class ConfigPageViewProvider {
     const records = session.length > 0 ? [...persisted, ...session] : persisted;
     this._panel.webview.postMessage({
       command: 'gatewayUsageData',
+      budget: manager.getBudgetStatus(),
       records,
       prices: { custom: manager.getCustomPricing(), remote: manager.getRemotePricing() },
       gatewayStatus: manager.getPublicStatus(),
@@ -966,10 +979,7 @@ export class ConfigPageViewProvider {
       return;
     }
     await manager.clearPersistedUsage();
-    this._panel.webview.postMessage({
-      command: 'gatewayUsageData',
-      records: [],
-    });
+    await this._postStoredGatewayUsage(manager);
   }
 
   private async _handleGatewayGetPricing(force = false): Promise<void> {
@@ -981,6 +991,7 @@ export class ConfigPageViewProvider {
     await manager.refreshObservedRemotePricing(force);
     this._panel.webview.postMessage({
       command: 'gatewayPricingData',
+      budget: manager.getBudgetStatus(),
       remote: manager.getRemotePricing(),
       custom: manager.getCustomPricing(),
       sources: manager.getPricingSources(),

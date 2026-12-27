@@ -1,3 +1,6 @@
+import { localize } from '../i18n';
+import { budgetStatus, isUsageBudget, type BudgetStatus, type UsageBudget } from '../shared/gatewayBudget';
+import { localDateKey } from '../shared/gatewayUsageSummary';
 import { randomBytes } from 'crypto';
 import * as vscode from 'vscode';
 import type { ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
@@ -30,6 +33,7 @@ import {
 } from './gatewayUsageTracker';
 import {
   type ModelPricingMap,
+  formatCost,
   getBuiltinPricing,
   mergeModelPricing,
 } from './gatewayModelPricing';
@@ -95,6 +99,8 @@ const UPSTREAM_SECRET_KEY = 'aiCliGateway.upstream.secret';
 const ENABLED_STATE_KEY = 'aiCliGateway.enabled';
 const PROVIDERS_STATE_KEY = 'aiCliGateway.providers';
 const PROVIDER_SECRET_PREFIX = 'aiCliGateway.provider.apiKey.';
+const BUDGET_STATE_KEY = 'aiCliGateway.usageBudget';
+type SavedBudget = UsageBudget & { notified?: Pick<BudgetStatus, 'cycle' | 'level'> };
 const USAGE_STATE_KEY = 'aiCliGateway.usageRecords';
 const CLAUDE_SESSION_CURSOR_STATE_KEY = 'aiCliGateway.claudeSessionUsageCursor';
 const CUSTOM_PRICING_STATE_KEY = 'aiCliGateway.customPricing';
@@ -176,6 +182,9 @@ export class AiCliGatewayManager {
   private usageChangeListener: (() => void) | null = null;
   private usageWriteQueue: Promise<void> = Promise.resolve();
   private usageClearGeneration = 0;
+  private budgetCache?: {
+    records: unknown[]; custom?: ModelPricingMap; remote?: ModelPricingMap; day: string; status: BudgetStatus;
+  };
   private sessionRefresh?: Promise<number>;
   private pendingSessionCursor?: ClaudeSessionUsageCursor;
   private pricingRefresh?: Promise<ModelPricingMap>;
@@ -1310,6 +1319,66 @@ export class AiCliGatewayManager {
 
   // ============ Usage tracking ============
 
+  getBudgetStatus(): BudgetStatus | null {
+    const saved = this.context.globalState.get<SavedBudget>(BUDGET_STATE_KEY);
+    if (!saved || !isUsageBudget(saved)) {
+      this.budgetCache = undefined;
+      return null;
+    }
+    // The usage and pricing messages share the same immutable storage snapshots.
+    const state = this.context.globalState;
+    const records = state.get<unknown[]>(USAGE_STATE_KEY, []);
+    const custom = state.get<ModelPricingMap>(CUSTOM_PRICING_STATE_KEY);
+    const remote = state.get<ModelPricingMap>(REMOTE_PRICING_STATE_KEY);
+    const now = new Date();
+    const day = localDateKey(now);
+    const cache = this.budgetCache;
+    if (cache && cache.records === records && cache.custom === custom && cache.remote === remote &&
+        cache.day === day && cache.status.limitUsd === saved.limitUsd && cache.status.period === saved.period) {
+      return cache.status;
+    }
+    const status = budgetStatus(saved, records, mergeModelPricing(remote ?? {}, custom ?? {}), MAX_USAGE_RECORDS, now);
+    this.budgetCache = { records, custom, remote, day, status };
+    return status;
+  }
+
+  saveBudget(value: unknown): Promise<void> {
+    return this.queueUsageWrite(async () => {
+      if (value === null) {
+        await this.context.globalState.update(BUDGET_STATE_KEY, undefined);
+        this.budgetCache = undefined;
+        return;
+      }
+      if (!isUsageBudget(value)) { throw Error('Invalid usage budget'); }
+      const saved = this.context.globalState.get<SavedBudget>(BUDGET_STATE_KEY);
+      if (saved?.period !== value.period || saved.limitUsd !== value.limitUsd) {
+        await this.context.globalState.update(BUDGET_STATE_KEY, { period: value.period, limitUsd: value.limitUsd });
+      }
+      await this.checkBudget();
+    });
+  }
+
+  // Run inside the usage queue. A notification failure must never retry a recorded charge.
+  private async checkBudget(): Promise<void> {
+    try {
+      const status = this.getBudgetStatus();
+      if (!status?.level) { return; }
+      const { cycle, level, period, limitUsd, spent } = status;
+      const saved = this.context.globalState.get<SavedBudget>(BUDGET_STATE_KEY);
+      if (saved?.notified?.cycle === cycle && saved.notified.level >= level) { return; }
+      await this.context.globalState.update(BUDGET_STATE_KEY, { period, limitUsd, notified: { cycle, level } });
+      const action = localize('aiCliGateway.budgetOpen');
+      const message = localize(level === 100 ? 'aiCliGateway.budgetReached' : 'aiCliGateway.budgetNear',
+        localize(period === 'day' ? 'aiCliGateway.budgetDay' : 'aiCliGateway.budgetMonth'),
+        formatCost(spent), formatCost(limitUsd));
+      void Promise.resolve(vscode.window.showWarningMessage(message, action)).then(choice => {
+        if (choice === action) { return vscode.commands.executeCommand('aiSocialScientist.showGatewayUsage'); }
+      }).catch(error => this.log(`Budget notification failed: ${error}`));
+    } catch (error) {
+      this.log(`Budget notification failed: ${error}`);
+    }
+  }
+
   // Keep a stable buffer until clear so queued writes can retry in order.
   private trimUsage(buffer: TokenUsageRecord[]): void {
     if (buffer.length > MAX_USAGE_RECORDS) {
@@ -1377,6 +1446,7 @@ export class AiCliGatewayManager {
         }
         if (result.records.length || merged.length !== raw.length) {
           await this.context.globalState.update(USAGE_STATE_KEY, merged.slice(-MAX_USAGE_RECORDS));
+          await this.checkBudget();
         }
       }
       // Consume cleared sessions too. Keep the offset across a transient
@@ -1418,6 +1488,7 @@ export class AiCliGatewayManager {
         const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
         const merged = [...sanitizeUsageRecords(raw), ...pending].slice(-MAX_USAGE_RECORDS);
         await this.context.globalState.update(USAGE_STATE_KEY, merged);
+        await this.checkBudget();
       } catch {
         buffer.unshift(...pending);
         this.trimUsage(buffer);
@@ -1439,10 +1510,15 @@ export class AiCliGatewayManager {
       try {
         await this.context.globalState.update(USAGE_STATE_KEY, []);
         this.usageClearGeneration++;
+        this.budgetCache = undefined;
       } catch (error) {
         next.unshift(...previous);
         this.trimUsage(next);
         throw error;
+      }
+      const budget = this.context.globalState.get<SavedBudget>(BUDGET_STATE_KEY);
+      if (budget?.notified) {
+        await this.context.globalState.update(BUDGET_STATE_KEY, { period: budget.period, limitUsd: budget.limitUsd });
       }
     });
   }
@@ -1532,6 +1608,10 @@ export class AiCliGatewayManager {
       return cached;
     }
     this.pricingRefresh = this.fetchObservedPricing(missing, cached, fresh ? this.pricingCatalog : undefined)
+      .then(async prices => {
+        if (prices !== cached) { await this.queueUsageWrite(() => this.checkBudget()); }
+        return prices;
+      })
       .finally(() => { this.pricingRefresh = undefined; });
     return this.pricingRefresh;
   }
@@ -1576,10 +1656,11 @@ export class AiCliGatewayManager {
 
   async saveCustomPricing(pricing: ModelPricingMap): Promise<void> {
     await this.context.globalState.update(CUSTOM_PRICING_STATE_KEY, pricing);
+    await this.queueUsageWrite(() => this.checkBudget());
   }
 
   async clearCustomPricing(): Promise<void> {
-    await this.context.globalState.update(CUSTOM_PRICING_STATE_KEY, {});
+    await this.saveCustomPricing({});
   }
 
   getEffectivePricing(): ModelPricingMap {

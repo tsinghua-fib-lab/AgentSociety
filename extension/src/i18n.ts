@@ -573,6 +573,11 @@ const translations: Record<string, Record<string, string>> = {
     'aiCliGateway.statusBarRouteProxy': '经本地网关',
     'aiCliGateway.statusBarRouteDirect': '直连',
     'aiCliGateway.statusBarTooltip': 'AI Gateway 运行中\n代理：{0}\nClaude：{1}\nCodex：{2}\n本地地址：{3}\n上游：{4}\n运行时长：{5}\n请求：{6}（成功率 {7}%）',
+    'aiCliGateway.budgetDay': '今日预算',
+    'aiCliGateway.budgetMonth': '本月预算',
+    'aiCliGateway.budgetNear': '{0}已用至少 80%，已知费用 {1} / {2}。',
+    'aiCliGateway.budgetReached': '已达到{0}，已知费用 {1} / {2}。请求将继续。',
+    'aiCliGateway.budgetOpen': '查看用量与预算',
     'aiCliGateway.statusBarTooltipShort': 'AI Gateway · {2} 次请求 · 成功率 {3}%\n{0}\n运行 {1}\n点击查看用量与预算',
     'aiCliGateway.statusBarStopped': '网关已启用但未运行。点击检查配置。',
 
@@ -1324,6 +1329,11 @@ const translations: Record<string, Record<string, string>> = {
     'aiCliGateway.statusBarRouteProxy': 'via gateway',
     'aiCliGateway.statusBarRouteDirect': 'direct',
     'aiCliGateway.statusBarTooltip': 'AI Gateway running\nProxied: {0}\nClaude: {1}\nCodex: {2}\nLocal: {3}\nUpstream: {4}\nUptime: {5}\nRequests: {6} ({7}% success)',
+    'aiCliGateway.budgetDay': 'Daily budget',
+    'aiCliGateway.budgetMonth': 'Monthly budget',
+    'aiCliGateway.budgetNear': '{0} is at least 80% used. Known spend is {1} of {2}.',
+    'aiCliGateway.budgetReached': '{0} reached. Known spend is {1} of {2}. Requests will continue.',
+    'aiCliGateway.budgetOpen': 'View usage and budget',
     'aiCliGateway.statusBarTooltipShort': 'AI Gateway · {2} requests · {3}% success\n{0}\nUptime {1}\nClick to view usage and budget.',
     'aiCliGateway.statusBarStopped': 'Gateway enabled but stopped. Click to check settings.',
 
