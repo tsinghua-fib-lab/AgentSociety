@@ -548,6 +548,9 @@ OBSERVE_INSTRUCTION = (
 STATISTICS_INSTRUCTION = "Collect environment statistics by calling all available statistics tools. Store all statistics results in results['statistics']."
 
 
+_TemplateKey = tuple[str, bool, frozenset[tuple[str, type]]]
+
+
 @dataclass
 class AskContext:
     """
@@ -570,6 +573,7 @@ class AskContext:
     code: str | None = None
     cache_entry: Optional["CacheEntry"] = None
     cache_miss_reason: str | None = None
+    template_fill_key: _TemplateKey | None = None
     code_source: str | None = None  # "predefined" | "cache" | "llm" | "builtin"
     normalized_from: str | None = None  # 归一层命中的语义类(未命中/关闭为 None)
 
@@ -1306,10 +1310,24 @@ class CacheCodeProvider:
             or context.is_observe_or_statistics
         ):
             return None
+        # 同一模板冷启动时只让首个请求填充缓存。等待者仍需按自己的
+        # 变量重新查找、验证并执行，绝不共享工具返回值或写入结果。
+        key = (
+            context.instruction,
+            context.readonly,
+            frozenset((k, type(v)) for k, v in context.variables.items()),
+        )
+        pending = router._template_fills.get(key)
+        if pending is None:
+            router._template_fills[key] = asyncio.Event()
+            context.template_fill_key = key
+        else:
+            await pending.wait()
         cache_entry, miss_reason = await self._lookup(
             router, context.instruction, context.variables
         )
         if cache_entry is not None:
+            router._finish_template_fill(context)
             context.cache_entry = cache_entry
             return cache_entry.code
         context.cache_miss_reason = miss_reason
@@ -2299,6 +2317,7 @@ class CodeGenRouter(RouterBase):
         self._cache_faiss_index: faiss.Index | None = None
         self._cache_faiss_entry_indices: list[int] = []
         self._template_cache_lock: asyncio.Lock = asyncio.Lock()
+        self._template_fills: dict[_TemplateKey, asyncio.Event] = {}
 
         # Embedding缓存
         self._embedding_cache: dict[str, np.ndarray] = {}
@@ -2338,6 +2357,16 @@ class CodeGenRouter(RouterBase):
         self._instruction_normalization_enabled = (
             os.environ.get("AGENTSOCIETY_ENV_INSTRUCTION_NORMALIZE", "0") == "1"
         )
+
+    def _finish_template_fill(self, context: AskContext) -> None:
+        """唤醒等待模板的请求，生成失败或取消时允许它们自行生成。
+
+        :param context: 持有本次模板填充权的请求上下文。
+        """
+        key = context.template_fill_key
+        if key is not None:
+            context.template_fill_key = None
+            self._template_fills.pop(key).set()
 
     def _exec_lock_ctx(self):
         """返回执行串行化的上下文管理器(锁或 no-op)。
@@ -2448,6 +2477,7 @@ class CodeGenRouter(RouterBase):
             error_text = str(exc)
             raise
         finally:
+            self._finish_template_fill(context)
             self._emit_ask_span(
                 context, t0, status, error_text, trace_id, parent_span_id, agent_id
             )

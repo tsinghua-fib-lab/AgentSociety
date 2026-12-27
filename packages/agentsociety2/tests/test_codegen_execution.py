@@ -309,3 +309,100 @@ async def test_exception_diagnostics_remain_usable(execution_backend):
         True,
     )
     assert result["success"] and result["results"]["name"] == "ValueError"
+
+
+@pytest.fixture
+async def template_router(tmp_path, monkeypatch):
+    async def embedding(router, text):
+        return None
+
+    monkeypatch.setattr(cg.CacheCodeProvider, "_compute_embedding", embedding)
+    instance = CodeGenRouter(
+        env_modules=[Counter()],
+        template_cache_dir=str(tmp_path),
+        final_summary_enabled=False,
+        max_llm_call_retry=0,
+    )
+    await instance.init(datetime.datetime(2026, 11, 7))
+    try:
+        yield instance
+    finally:
+        await instance.close()
+
+
+def template_response():
+    code = (
+        "amount = ctx['variables']['amount']\n"
+        "await modules['Counter'].add(amount)\n"
+        "results['amount'] = amount\n"
+        "results['status'] = 'success'"
+    )
+    return ModelResponse(
+        model="local-fixture",
+        choices=[{"message": {"role": "assistant", "content": code}}],
+    )
+
+
+@pytest.mark.usefixtures("execution_backend")
+async def test_concurrent_template_misses_generate_once_but_execute_per_agent(
+    template_router,
+):
+    calls = 0
+
+    async def completion(**kwargs):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0)
+        return template_response()
+
+    template_router.acompletion_with_system_prompt = completion
+    results = await asyncio.gather(
+        *(
+            template_router.ask(
+                {"variables": {"amount": i}}, "Add amount", template_mode=True
+            )
+            for i in range(1, 9)
+        )
+    )
+    assert calls == 1
+    assert [result["amount"] for result, _ in results] == list(range(1, 9))
+    counter = template_router._modules["Counter"]
+    assert (counter.value, counter.calls) == (36, 8)
+    assert template_router.get_cache_stats().cache_hit_count == 7
+    assert not template_router._template_fills
+
+
+async def test_template_fill_cancellation_releases_waiters_and_unrelated_requests(
+    template_router,
+):
+    started = asyncio.Event()
+
+    async def completion(**kwargs):
+        if not started.is_set():
+            started.set()
+            await asyncio.Event().wait()
+        return template_response()
+
+    template_router.acompletion_with_system_prompt = completion
+
+    async def ask(amount, instruction="Add amount"):
+        return await template_router.ask(
+            {"variables": {"amount": amount}}, instruction, template_mode=True
+        )
+
+    first = asyncio.create_task(ask(1))
+    await asyncio.wait_for(started.wait(), 3)
+    second = asyncio.create_task(ask(2))
+    await asyncio.sleep(0)
+    try:
+        other, _ = await asyncio.wait_for(ask(3, "Another template"), 5)
+        assert other["amount"] == 3
+        assert not second.done()
+    finally:
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+    result, _ = await asyncio.wait_for(second, 5)
+    assert result["amount"] == 2
+    assert template_router._modules["Counter"].value == 5
+    assert not template_router._template_fills

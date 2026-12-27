@@ -132,17 +132,26 @@ class Worker:
                 await self._readable(fd, writing=True)
 
     async def receive(self):
+        """读取一帧换行分隔的 JSON，保留同一次读取中的后续帧。
+
+        :returns: 解码后的消息。
+        :raises ValueError: 消息超出字节上限或 JSON 无效。
+        :raises RuntimeError: 收到完整帧前工作进程已关闭通道。
+        """
         fd = self.process.stdout.fileno()
+        offset = 0
         while True:
-            position = self.buffer.find(b"\n")
+            position = self.buffer.find(b"\n", offset)
             if position >= 0:
                 raw = self.buffer[:position]
                 del self.buffer[: position + 1]
                 return json.loads(raw)
-            if len(self.buffer) >= MAX_MESSAGE_BYTES:
+            # 换行符只占一个字节，下一轮只需检查新收到的数据。
+            offset = len(self.buffer)
+            if offset >= MAX_MESSAGE_BYTES:
                 raise ValueError("Worker message exceeds 8 MiB")
             try:
-                part = os.read(fd, min(65536, MAX_MESSAGE_BYTES - len(self.buffer)))
+                part = os.read(fd, min(65536, MAX_MESSAGE_BYTES - offset))
             except BlockingIOError:
                 await self._readable(fd)
                 continue
