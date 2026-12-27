@@ -14,7 +14,7 @@ import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../../theme';
 import type { AgentSkill, AgentSkillDetailPayload } from '../types';
 import type { AgentSkillSourceKind } from '../../../agentSkillSource';
-import { SkillDetailCollapse } from './SkillDetailCollapse';
+import { skillPresentation } from './skillPresentation';
 import { SkillEntryCard } from './SkillEntryCard';
 import { SkillMarkdownPreview } from './SkillMarkdownPreview';
 
@@ -75,10 +75,13 @@ export function AgentSkillCard({
 
   return (
     <SkillEntryCard
-      palette={palette}
-      accent="var(--as-accent, var(--vscode-textLink-foreground))"
+      accent={sourceKind === 'built-in' ? 'var(--as-accent)' : sourceKind === 'env' ? 'var(--as-chart-blue)' : 'var(--as-plum)'}
+      label={t(sourceKind === 'built-in' ? 'skillManagement.builtinAgentSkillTag' : sourceKind === 'env' ? 'skillManagement.tagAgentEnv' : 'skillManagement.workspace')}
+      loading={detailLoading && !detail}
+      onOpenDetail={() => onExpandDetail(skill)}
       icon={icon}
       title={skill.name}
+      presentation={sourceKind === 'custom' ? undefined : skillPresentation(skill.name, 'simulation', t)}
       tags={(scriptText || skill.has_skill_md) && (
         <>
           {skill.has_skill_md ? (
@@ -94,36 +97,27 @@ export function AgentSkillCard({
         </>
       )}
       description={skill.description || t('skillManagement.noDescription')}
-      headerAction={
+      actions={
         <Dropdown autoFocus trigger={['click']} menu={{ items: menuItems }}>
           <Button type="text" icon={<MoreOutlined />} aria-label={`${t('skillManagement.moreActions')} · ${skill.name}`} />
         </Dropdown>
       }
     >
-      <SkillDetailCollapse
-        panelLabel={t('skillManagement.skillDetails')}
-        onPanelOpen={() => onExpandDetail(skill)}
-        loading={detailLoading && !detail}
-        borderColor={palette.panelBorder}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <SkillMarkdownPreview
-            content={mdBody}
-            palette={palette}
-            isDark={isDark}
-            extraFacts={[
-              {
-                label: t('skillManagement.detailPath'),
-                value: (
-                  <Text style={{ fontSize: 14, wordBreak: 'break-all' }}>
-                    {detail?.path ?? skill.path}
-                  </Text>
-                ),
-              },
-            ]}
-          />
-        </div>
-      </SkillDetailCollapse>
+      <SkillMarkdownPreview
+        content={mdBody}
+        palette={palette}
+        isDark={isDark}
+        extraFacts={[
+          {
+            label: t('skillManagement.detailPath'),
+            value: (
+              <Text style={{ fontSize: 14, wordBreak: 'break-all' }}>
+                {detail?.path ?? skill.path}
+              </Text>
+            ),
+          },
+        ]}
+      />
     </SkillEntryCard>
   );
 }

@@ -1,28 +1,24 @@
 import * as React from 'react';
 import {
-  Alert, Button, Checkbox, Collapse, Dropdown, Empty, Input, Modal, Popconfirm, Select, Space, Switch, Tag, Tooltip, Typography, message,
+  Alert, Button, Checkbox, Collapse, Dropdown, Input, Skeleton, Modal, Popconfirm, Select, Space, Switch, Tag, Tooltip, Typography, message,
 } from 'antd';
 import {
-  CloudServerOutlined, EditOutlined, ImportOutlined, LoginOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined,
+  CloudServerOutlined, EditOutlined, ImportOutlined, LoginOutlined, PlusOutlined, MoreOutlined, SearchOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type { VSCodeAPI, McpServerRecord, McpProbeResult, McpPresetCatalogItem, McpTransport } from '../types';
-import type { VscodeThemePalette } from '../../theme';
-import { PageSection } from './PageSection';
-import { ListCard } from './ListCard';
-import { TabToolbar } from './TabToolbar';
+import { SkillList } from './SkillList';
 import { parseMcpArgs, parseMcpStringMap } from '../../../shared/mcpServerDraft';
 import { normalizeMcpHttpEndpoint } from '../../../services/mcpClient';
 import { McpRegistryBrowser } from './McpRegistryBrowser';
 import { McpImportDialog } from './McpImportDialog';
 import type { McpImportSource } from '../../../services/mcpImport';
-import { SKILL_UI } from '../uiTokens';
 
 const { Text } = Typography;
 
 type Props = {
+  hint: string;
   vscode: VSCodeAPI;
-  palette: VscodeThemePalette;
   servers: McpServerRecord[];
   presets: McpPresetCatalogItem[];
   loading: boolean;
@@ -46,8 +42,8 @@ const EMPTY_DRAFT = {
 };
 
 export function McpIntegrationsPanel({
+  hint,
   vscode,
-  palette,
   servers,
   presets,
   loading,
@@ -113,8 +109,7 @@ export function McpIntegrationsPanel({
   });
   const clearFilters = () => { setQuery(''); setTarget('all'); };
 
-  const builtinServers = filtered.filter((row) => row.builtin === 'literature');
-  const customServers = filtered.filter((row) => row.builtin !== 'literature');
+  const filtering = Boolean(query.trim()) || target !== 'all';
 
   const openCreate = () => {
     setDraft(EMPTY_DRAFT);
@@ -181,16 +176,12 @@ export function McpIntegrationsPanel({
   };
 
   const renderServerCard = (row: McpServerRecord) => (
-    <ListCard
-      key={row.id}
-      palette={palette}
-      accent={row.builtin === 'literature' ? palette.linkForeground : undefined}
-    >
+    <article className="skill-server" key={row.id}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <Text strong title={row.name} style={{ fontSize: 13, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</Text>
+          <Text strong title={row.name} style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</Text>
           {row.builtin === 'literature' ? (
-            <Text type="secondary" style={{ display: 'block', fontSize: 11, lineHeight: 1.45, marginTop: 4 }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 13, lineHeight: 1.45, marginTop: 4 }}>
               {t('skillManagement.mcpBuiltinLiteratureDesc')}
             </Text>
           ) : null}
@@ -202,25 +193,12 @@ export function McpIntegrationsPanel({
         </Space>
       </div>
 
-      {row.transport === 'stdio' ? <Text type="secondary" style={{ display: 'block', fontSize: 12, overflowWrap: 'anywhere', marginBottom: 8 }}>{row.command}</Text> : row.url ? (
-        <Text type="secondary" style={{ display: 'block', fontSize: 12, overflowWrap: 'anywhere', marginBottom: 8 }}>{(() => { try { const url = new URL(row.url!); return url.origin + url.pathname; } catch { return ''; } })()}</Text>
+      {row.transport === 'stdio' ? <Text type="secondary" style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere', marginBottom: 8 }}>{row.command}</Text> : row.url ? (
+        <Text type="secondary" style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere', marginBottom: 8 }}>{(() => { try { const url = new URL(row.url!); return url.origin + url.pathname; } catch { return ''; } })()}</Text>
       ) : null}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 8,
-          marginBottom: 12,
-          padding: '8px 10px',
-          borderRadius: SKILL_UI.radius.sm,
-          background: palette.surfaceBackground,
-          border: `1px solid ${palette.panelBorder}`,
-        }}
-      >
-        <div>
-          <Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 4 }}>
-            Claude Code
-          </Text>
+      <div className="skill-server-controls">
+        <div className="skill-clients">
+          <span>Claude Code</span>
           <Switch
             aria-label={`${row.name} · Claude Code`}
             size="small"
@@ -234,11 +212,7 @@ export function McpIntegrationsPanel({
               });
             }}
           />
-        </div>
-        <div>
-          <Text type="secondary" style={{ fontSize: 10, display: 'block', marginBottom: 4 }}>
-            Codex
-          </Text>
+          <span>Codex</span>
           <Switch
             aria-label={`${row.name} · Codex`}
             size="small"
@@ -253,187 +227,125 @@ export function McpIntegrationsPanel({
             }}
           />
         </div>
+        <Space size={6} wrap>
+          {row.transport === 'http' ? (
+            <Tooltip title={t('skillManagement.mcpProbeHint')}><Button
+              size="small"
+              icon={<ThunderboltOutlined />}
+              loading={probingIds.has(row.id)}
+              onClick={() => {
+                onProbeStart?.(row.id);
+                vscode.postMessage({ type: 'probeMcpServer', payload: { id: row.id } });
+              }}
+            >
+              {t('skillManagement.mcpProbe')}
+            </Button></Tooltip>
+          ) : null}
+          {row.transport === 'http' && !row.builtin ? <Tooltip title={t('skillManagement.mcpAuthHint')}>
+            <Dropdown menu={{ items: [
+              { key: 'claude', label: t('skillManagement.mcpAuthClaude'), disabled: !row.enabledClaude, onClick: () => authenticate(row, 'claude') },
+              { key: 'codex', label: t('skillManagement.mcpAuthCodex'), disabled: !row.enabledCodex, onClick: () => authenticate(row, 'codex') },
+            ] }} trigger={['click']}>
+              <Button size="small" icon={<LoginOutlined />} loading={Boolean(authPending[row.id])} disabled={loading || Boolean(authPending[row.id]) || (!row.enabledClaude && !row.enabledCodex)}>{t('skillManagement.mcpAuthenticate')}</Button>
+            </Dropdown>
+          </Tooltip> : null}
+          {row.builtin === 'literature' ? (
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => vscode.postMessage({ type: 'openLiteratureMcpConfig' })}
+            >
+              {t('skillManagement.mcpEditInConfig')}
+            </Button>
+          ) : (
+            <Space size={6} wrap>
+              <Button size="small" icon={<EditOutlined />} disabled={loading} onClick={() => {
+                setEditing(row); setSaveError('');
+                setDraft({ ...EMPTY_DRAFT, ...row, name: row.name, url: row.url ?? '', command: row.command ?? '',
+                  args: JSON.stringify(row.args ?? [], null, 2), envText: JSON.stringify(row.env ?? {}, null, 2),
+                  headersText: JSON.stringify(row.httpHeaders ?? {}, null, 2), bearerTokenEnvVar: row.bearerTokenEnvVar ?? '',
+                });
+                setEditorOpen(true);
+              }}>{t('skillManagement.mcpEdit')}</Button>
+              <Popconfirm title={t('skillManagement.mcpRemoveConfirm', { name: row.name })} okText={t('skillManagement.mcpRemove')} cancelText={t('skillManagement.cancel')}
+                onConfirm={() => { onRefresh?.(); vscode.postMessage({ type: 'removeMcpServer', payload: { id: row.id } }); }}>
+                <Button size="small" danger disabled={loading}>{t('skillManagement.mcpRemove')}</Button>
+              </Popconfirm>
+            </Space>
+          )}
+        </Space>
       </div>
-
-      <Space size={6} wrap>
-        {row.transport === 'http' ? (
-          <Tooltip title={t('skillManagement.mcpProbeHint')}><Button
-            size="small"
-            icon={<ThunderboltOutlined />}
-            loading={probingIds.has(row.id)}
-            onClick={() => {
-              onProbeStart?.(row.id);
-              vscode.postMessage({ type: 'probeMcpServer', payload: { id: row.id } });
-            }}
-          >
-            {t('skillManagement.mcpProbe')}
-          </Button></Tooltip>
-        ) : null}
-        {row.transport === 'http' && !row.builtin ? <Tooltip title={t('skillManagement.mcpAuthHint')}>
-          <Dropdown menu={{ items: [
-            { key: 'claude', label: t('skillManagement.mcpAuthClaude'), disabled: !row.enabledClaude, onClick: () => authenticate(row, 'claude') },
-            { key: 'codex', label: t('skillManagement.mcpAuthCodex'), disabled: !row.enabledCodex, onClick: () => authenticate(row, 'codex') },
-          ] }} trigger={['click']}>
-            <Button size="small" icon={<LoginOutlined />} loading={Boolean(authPending[row.id])} disabled={loading || Boolean(authPending[row.id]) || (!row.enabledClaude && !row.enabledCodex)}>{t('skillManagement.mcpAuthenticate')}</Button>
-          </Dropdown>
-        </Tooltip> : null}
-        {row.builtin === 'literature' ? (
-          <Button
-            size="small"
-            type="primary"
-            onClick={() => vscode.postMessage({ type: 'openLiteratureMcpConfig' })}
-          >
-            {t('skillManagement.mcpEditInConfig')}
-          </Button>
-        ) : (
-          <Space size={6} wrap>
-            <Button size="small" icon={<EditOutlined />} disabled={loading} onClick={() => {
-              setEditing(row); setSaveError('');
-              setDraft({ ...EMPTY_DRAFT, ...row, name: row.name, url: row.url ?? '', command: row.command ?? '',
-                args: JSON.stringify(row.args ?? [], null, 2), envText: JSON.stringify(row.env ?? {}, null, 2),
-                headersText: JSON.stringify(row.httpHeaders ?? {}, null, 2), bearerTokenEnvVar: row.bearerTokenEnvVar ?? '',
-              });
-              setEditorOpen(true);
-            }}>{t('skillManagement.mcpEdit')}</Button>
-            <Popconfirm title={t('skillManagement.mcpRemoveConfirm', { name: row.name })} okText={t('skillManagement.mcpRemove')} cancelText={t('skillManagement.cancel')}
-              onConfirm={() => { onRefresh?.(); vscode.postMessage({ type: 'removeMcpServer', payload: { id: row.id } }); }}>
-              <Button size="small" danger disabled={loading}>{t('skillManagement.mcpRemove')}</Button>
-            </Popconfirm>
-          </Space>
-        )}
-      </Space>
       {authErrors[row.id] ? <Alert type="error" showIcon title={authErrors[row.id]} style={{ marginTop: 10 }} closable onClose={() => setAuthErrors((previous) => { const next = { ...previous }; delete next[row.id]; return next; })} /> : null}
       {probeById[row.id]?.ok ? <Collapse size="small" style={{ marginTop: 10 }} items={[{
         key: 'tools', label: t('skillManagement.mcpTools', { count: probeById[row.id]!.tools.length }),
         children: <Space wrap>{probeById[row.id]!.tools.map((name) => <Tag key={name} style={{ maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{name}</Tag>)}</Space>,
       }]} /> : null}
-    </ListCard>
+    </article>
   );
 
   return (
     <div>
-      <TabToolbar
-        left={(
-          <div>
-            <Space size={8}>
-              <Text strong style={{ fontSize: 14 }}>{t('skillManagement.mcpIntroTitle')}</Text>
-              <Tooltip title={t('skillManagement.mcpIntroBody')}><QuestionCircleOutlined tabIndex={0} aria-label={t('skillManagement.sectionDetails')} /></Tooltip>
-            </Space>
-          </div>
-        )}
-        right={(
-          <>
-            <Button size="small" type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              {t('skillManagement.mcpAdd')}
-            </Button>
-            <Button size="small" icon={<CloudServerOutlined />} onClick={() => setRegistryOpen(true)}>{t('skillManagement.registry.browse')}</Button>
-            <Dropdown menu={{ items: (['claude', 'codex', 'file', 'paste'] as const).map((source) => ({ key: source, label: t(`skillManagement.mcpImport.source_${source}`), onClick: () => setImportSource(source) })) }}>
-              <Button size="small" icon={<ImportOutlined />}>{t('skillManagement.mcpImport.title')}</Button>
-            </Dropdown>
-            <Button
-              size="small"
-              icon={<SyncOutlined />}
-              onClick={() => {
-                onRefresh?.();
-                vscode.postMessage({ type: 'syncMcpServers' });
-              }}
-            >
-              {t('skillManagement.mcpSync')}
-            </Button>
-            <Button
-              size="small"
-              icon={<ReloadOutlined />}
-              loading={loading}
-              onClick={() => {
-                onRefresh?.();
-                vscode.postMessage({ type: 'listMcpServers' });
-              }}
-            >
-              {t('skillManagement.refresh')}
-            </Button>
-          </>
-        )}
-      />
-
-      {presets.length > 0 ? (
-        <PageSection
-          palette={palette}
-          icon={<CloudServerOutlined />}
-          title={t('skillManagement.mcpRecommended')}
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: SKILL_UI.space.md }}>
-            {presets.map((preset) => (
-              <ListCard
-                key={preset.presetId}
-                palette={palette}
-                hoverable
-                style={{ marginBottom: 0 }}
-                onClick={() => {
-                  onRefresh?.();
-                  vscode.postMessage({ type: 'addMcpPreset', payload: { presetId: preset.presetId } });
-                }}
-              >
-                <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                  <Space size={8}>
-                    <CloudServerOutlined style={{ color: palette.linkForeground }} />
-                    <Text strong style={{ fontSize: 13 }}>{preset.name}</Text>
-                    <Tag style={{ margin: 0 }}>{preset.transport}</Tag>
-                  </Space>
-                  <Text type="secondary" style={{ fontSize: 11, lineHeight: 1.45 }}>
-                    {t(preset.descriptionKey)}
-                  </Text>
-                </Space>
-              </ListCard>
-            ))}
-          </div>
-        </PageSection>
-      ) : null}
-
-      <Space wrap style={{ marginBottom: 16, width: '100%' }}>
-        <Input.Search allowClear aria-label={t('skillManagement.mcpSearch')} placeholder={t('skillManagement.mcpSearch')} value={query} onChange={(event) => setQuery(event.target.value)} style={{ maxWidth: '100%', width: 300 }} />
-        <Select aria-label={t('skillManagement.mcpTarget')} value={target} onChange={setTarget} style={{ minWidth: 150 }}
-          options={['all', 'claude', 'codex', 'disabled'].map((value) => ({ value, label: t(`skillManagement.mcpFilter_${value}`) }))} />
-      </Space>
-      <PageSection
-        palette={palette}
-        title={t('skillManagement.mcpBuiltinSection')}
-        help={t('skillManagement.mcpBuiltinSectionHint')}
-      >
-        {builtinServers.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={t(servers.some((row) => row.builtin === 'literature') ? 'skillManagement.noSearchResults' : 'skillManagement.mcpBuiltinEmpty')}
-            style={{ padding: '12px 0' }}
-          >
-            <Button size="small" onClick={() => vscode.postMessage({ type: 'openLiteratureMcpConfig' })}>
-              {t('skillManagement.mcpEditInConfig')}
-            </Button>
-          </Empty>
-        ) : (
-          builtinServers.map(renderServerCard)
-        )}
-      </PageSection>
-
-      <PageSection
-        palette={palette}
-        title={t('skillManagement.mcpCustomSection')}
-        help={t('skillManagement.mcpCustomSectionHint')}
-      >
-        {loading && customServers.length === 0 ? (
-          <div style={{ padding: 32, textAlign: 'center' }}>
-            <Text type="secondary">{t('skillManagement.loading')}</Text>
-          </div>
-        ) : customServers.length === 0 ? (
-          <Empty description={t(query || target !== 'all' ? 'skillManagement.noSearchResults' : 'skillManagement.mcpEmpty')} style={{ padding: '24px 0' }}>
-            {query || target !== 'all' ? <Button onClick={clearFilters}>{t('skillManagement.clearFilters')}</Button> : null}
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              {t('skillManagement.mcpAdd')}
-            </Button>
-          </Empty>
-        ) : (
-          customServers.map(renderServerCard)
-        )}
-      </PageSection>
+      <div className="skills-toolbar">
+        <div className="skills-search">
+          <Input allowClear prefix={<SearchOutlined />} aria-label={t('skillManagement.mcpSearch')}
+            placeholder={t('skillManagement.mcpSearch')} value={query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearFilters();
+            }} />
+          <Select aria-label={t('skillManagement.mcpTarget')} value={target} onChange={setTarget}
+            options={['all', 'claude', 'codex', 'disabled'].map(value => ({ value, label: t(`skillManagement.mcpFilter_${value}`) }))} />
+        </div>
+        <div className="skills-actions">
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('skillManagement.mcpAdd')}</Button>
+          <Button icon={<CloudServerOutlined />} onClick={() => setRegistryOpen(true)}>{t('skillManagement.registry.browse')}</Button>
+          <Dropdown trigger={['click']} menu={{ items: [
+            { type: 'group', label: t('skillManagement.mcpImport.title'),
+              children: (['claude', 'codex', 'file', 'paste'] as const).map(source => ({
+                key: source, icon: <ImportOutlined />, label: t(`skillManagement.mcpImport.source_${source}`),
+                onClick: () => setImportSource(source),
+              })) },
+            { type: 'divider' },
+            { key: 'sync', icon: <SyncOutlined />, label: t('skillManagement.mcpSync'), disabled: loading,
+              onClick: () => { onRefresh?.(); vscode.postMessage({ type: 'syncMcpServers' }); } },
+          ] }}>
+            <Button icon={<MoreOutlined />} aria-label={t('skillManagement.moreActions')} />
+          </Dropdown>
+          <Tooltip title={t('skillManagement.refresh')}>
+            <Button icon={<ReloadOutlined />} aria-label={t('skillManagement.refresh')} loading={loading}
+              onClick={() => { onRefresh?.(); vscode.postMessage({ type: 'listMcpServers' }); }} />
+          </Tooltip>
+        </div>
+      </div>
+      {loading && !servers.length ? <Skeleton active /> : (
+        <SkillList hint={hint} items={filtered} renderItem={renderServerCard} pageSize={4}
+          resetKey={JSON.stringify([query, target])} onClear={filtering ? clearFilters : undefined}
+          emptyText={t('skillManagement.mcpEmpty')} />
+      )}
+      {!filtering && !loading && (
+        <div className="skill-server-suggestions">
+          {presets.length > 0 && (
+            <div>
+              <Text type="secondary">{t('skillManagement.mcpRecommended')}</Text>
+              {presets.map(preset => (
+                <Tooltip key={preset.presetId} title={t(preset.descriptionKey)}>
+                  <Button icon={<PlusOutlined />} onClick={() => {
+                    onRefresh?.();
+                    vscode.postMessage({ type: 'addMcpPreset', payload: { presetId: preset.presetId } });
+                  }}>{preset.name}</Button>
+                </Tooltip>
+              ))}
+            </div>
+          )}
+          {!servers.some(row => row.builtin === 'literature') && (
+            <div>
+              <Text type="secondary">{t('skillManagement.mcpBuiltinEmpty')}</Text>
+              <Button type="link" onClick={() => vscode.postMessage({ type: 'openLiteratureMcpConfig' })}>
+                {t('skillManagement.mcpEditInConfig')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       <McpRegistryBrowser open={registryOpen} vscode={vscode} onCancel={() => setRegistryOpen(false)} onSelect={(record) => {
         setRegistryOpen(false); setEditing(undefined); setSaveError('');
@@ -457,11 +369,11 @@ export function McpIntegrationsPanel({
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
           {saveError ? <Alert type="error" showIcon title={saveError} /> : null}
           <div>
-            <Text style={{ fontSize: 12 }}>{t('skillManagement.mcpName')}</Text>
+            <Text style={{ fontSize: 13 }}>{t('skillManagement.mcpName')}</Text>
             <Input aria-label={t('skillManagement.mcpName')} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
           </div>
           <div>
-            <Text style={{ fontSize: 12 }}>{t('skillManagement.mcpTransport')}</Text>
+            <Text style={{ fontSize: 13 }}>{t('skillManagement.mcpTransport')}</Text>
             <Select
               aria-label={t('skillManagement.mcpTransport')}
               style={{ width: '100%' }}
@@ -476,7 +388,7 @@ export function McpIntegrationsPanel({
           </div>
           {draft.transport !== 'stdio' ? (
             <div>
-              <Text style={{ fontSize: 12 }}>URL</Text>
+              <Text style={{ fontSize: 13 }}>URL</Text>
               <Input
                 aria-label="URL" value={draft.url}
                 placeholder={t('skillManagement.mcpUrlPlaceholder')}
@@ -486,7 +398,7 @@ export function McpIntegrationsPanel({
           ) : (
             <>
               <div>
-                <Text style={{ fontSize: 12 }}>{t('skillManagement.mcpCommand')}</Text>
+                <Text style={{ fontSize: 13 }}>{t('skillManagement.mcpCommand')}</Text>
                 <Input
                   aria-label={t('skillManagement.mcpCommand')}
                   value={draft.command}
@@ -495,7 +407,7 @@ export function McpIntegrationsPanel({
                 />
               </div>
               <div>
-                <Text style={{ fontSize: 12 }}>{t('skillManagement.mcpArgs')}</Text>
+                <Text style={{ fontSize: 13 }}>{t('skillManagement.mcpArgs')}</Text>
                 <Input.TextArea
                   aria-label={t('skillManagement.mcpArgs')} autoSize={{ minRows: 2, maxRows: 6 }} value={draft.args}
                   placeholder={t('skillManagement.mcpArgsPlaceholder')}

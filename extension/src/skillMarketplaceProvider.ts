@@ -23,14 +23,13 @@ import type {
 } from './webview/skillMarketplace/types';
 import { ApiClient } from './apiClient';
 import type { ProjectStructureProvider } from './projectStructureProvider';
+import { installSkillDirectory } from './skillMarketplace/install';
 import { BundledSkillManager } from './bundledSkillManager';
 import { getPlatformAdapter, type SkillSource } from './platforms';
 import { getCurrentLanguageCode, localize, syncWebviewLanguage } from './i18n';
 import {
   CLAUDE_DISABLED_VAULT,
   CATEGORY_MAP,
-  DEFAULT_CLAUDE_SKILL_SOURCES,
-  DEFAULT_AGENT_SKILL_SOURCES,
   skillMdPathInDir,
   markdownBodyForPreview,
   parseFrontmatter,
@@ -139,11 +138,6 @@ export class SkillMarketplacePanel {
           return;
         }
         switch (data.type) {
-          case 'ready':
-            // Installed skills, plugins and MCP servers have independent list requests.
-            await this._loadMarketplaceSkills();
-            break;
-
           // Agent Skills
           case 'openConfigPage':
             await vscode.commands.executeCommand('aiSocialScientist.openConfigPage');
@@ -176,7 +170,9 @@ export class SkillMarketplacePanel {
 
           // Marketplace
           case 'refreshMarketplace':
-            await this._loadMarketplaceSkills();
+            if (data.payload === 'agent' || data.payload === 'claudeCode') {
+              await this._loadMarketplaceSkills(data.payload);
+            }
             break;
           case 'installAgentSkill':
             await this._installAgentSkill(data.payload.skill);
@@ -973,66 +969,48 @@ export class SkillMarketplacePanel {
     return [...hosts];
   }
 
-  private async _loadMarketplaceSkills(): Promise<void> {
-    const agentRaw = vscode.workspace.getConfiguration('agentSkills').get<unknown>('skillSources');
-    const claudeRaw = vscode.workspace.getConfiguration('agentSkills').get<unknown>('claudeSkillSources');
+  private readonly _marketRequest = { agent: 0, claudeCode: 0 };
 
-    // 如果配置为空或非数组，使用默认值
-    const agentSources = normalizeSkillSources(
-      Array.isArray(agentRaw) && agentRaw.length > 0 ? agentRaw : DEFAULT_AGENT_SKILL_SOURCES
-    );
-    const claudeSources = normalizeSkillSources(
-      Array.isArray(claudeRaw) && claudeRaw.length > 0 ? claudeRaw : DEFAULT_CLAUDE_SKILL_SOURCES
-    );
+  private async _loadMarketplaceSkills(installTarget: 'agent' | 'claudeCode'): Promise<void> {
+    const request = ++this._marketRequest[installTarget];
+    const channel = installTarget === 'agent' ? 'agent' : 'claude';
+    const key = installTarget === 'agent' ? 'skillSources' : 'claudeSkillSources';
+    const raw = vscode.workspace.getConfiguration('agentSkills').get<unknown>(key);
+    const sources = normalizeSkillSources(Array.isArray(raw) ? raw : []);
+    const errors: MarketplaceLoadError[] = [];
+    const remote: MarketplaceSkill[] = [];
 
-    const loadOneChannel = async (
-      sources: SkillSource[],
-      channel: 'agent' | 'claude',
-      installTarget: 'agent' | 'claudeCode'
-    ): Promise<{ skills: MarketplaceSkill[]; errors: MarketplaceLoadError[] }> => {
-      const errors: MarketplaceLoadError[] = [];
-      const remote: MarketplaceSkill[] = [];
-
-      if (sources.length === 0) {
-        errors.push({ code: 'NO_SKILL_SOURCES', channel });
-        return { skills: [], errors };
+    for (const source of sources) {
+      if (request !== this._marketRequest[installTarget]) { return; }
+      const label = `${source.owner}/${source.repo} (${source.platform})`;
+      if (source.baseUrl && !isAllowedSkillSourceBaseUrl(source.baseUrl)) {
+        errors.push({
+          code: 'GITHUB_SOURCE_FAILED',
+          source: label,
+          message: `Disallowed baseUrl for ${label}`,
+        });
+        continue;
       }
-
-      for (const source of sources) {
-        const label = `${source.owner}/${source.repo} (${source.platform})`;
-        if (source.baseUrl && !isAllowedSkillSourceBaseUrl(source.baseUrl)) {
-          errors.push({
-            code: 'GITHUB_SOURCE_FAILED',
-            source: label,
-            message: `Disallowed baseUrl for ${label}`,
-          });
-          continue;
-        }
-        try {
-          const skills = await this._fetchSkillsFromSource(source, installTarget);
-          remote.push(...skills);
-        } catch (error: any) {
-          const msg = error?.message || String(error);
-          this._log(`[SkillManagement] Marketplace source ${label}: ${msg}`);
-          if (isNetworkOrTimeoutError(error)) {
-            errors.push({ code: 'NETWORK', message: `${label}: ${msg}` });
-          } else {
-            errors.push({ code: 'GITHUB_SOURCE_FAILED', source: label, message: msg });
-          }
+      try {
+        const skills = await this._fetchSkillsFromSource(source, installTarget);
+        remote.push(...skills);
+      } catch (error: any) {
+        const msg = error?.message || String(error);
+        this._log(`[SkillManagement] Marketplace source ${label}: ${msg}`);
+        if (source.platform === 'github' && /rate limit/i.test(msg)) {
+          errors.push({ code: 'RATE_LIMIT' });
+        } else if (isNetworkOrTimeoutError(error)) {
+          errors.push({ code: 'NETWORK', message: `${label}: ${msg}` });
+        } else {
+          errors.push({ code: 'GITHUB_SOURCE_FAILED', source: label, message: msg });
         }
       }
+    }
 
-      return { skills: dedupeMarketplaceSkills(remote), errors };
-    };
-
-    const [agentPayload, claudePayload] = await Promise.all([
-      loadOneChannel(agentSources, 'agent', 'agent'),
-      loadOneChannel(claudeSources, 'claude', 'claudeCode'),
-    ]);
-
+    if (request !== this._marketRequest[installTarget]) { return; }
     await this._postMessage({
       type: 'marketplaceSkillsLoaded',
-      payload: { agent: agentPayload, claude: claudePayload },
+      payload: { [channel]: { skills: dedupeMarketplaceSkills(remote), errors } },
     });
   }
 
@@ -1247,9 +1225,6 @@ export class SkillMarketplacePanel {
         throw new Error(`Invalid or disallowed repository URL: ${skill.repo}`);
       }
 
-      if (fs.existsSync(targetDir)) {
-        fs.rmSync(targetDir, { recursive: true, force: true });
-      }
       fs.mkdirSync(skillsRoot, { recursive: true });
 
       await this._postMessage({ type: 'installProgress', payload: { skillId: skill.id, status: 'installing' } });
@@ -1269,19 +1244,7 @@ export class SkillMarketplacePanel {
       if (!isPathSafe(sourcePath, tempDir)) {
         throw new Error(`Skill path escapes clone directory: ${skill.path}`);
       }
-      if (fs.existsSync(sourcePath) && skillRelPath !== '.' && skillRelPath !== '') {
-        fs.cpSync(sourcePath, targetDir, { recursive: true });
-      } else if (skillRelPath === '.' || skillRelPath === '' || skillRelPath === skill.id) {
-        fs.mkdirSync(targetDir, { recursive: true });
-        for (const entry of fs.readdirSync(tempDir, { withFileTypes: true })) {
-          if (entry.name === '.git') {
-            continue;
-          }
-          fs.cpSync(path.join(tempDir, entry.name), path.join(targetDir, entry.name), { recursive: true });
-        }
-      } else {
-        throw new Error(`Skill path not found: ${sourcePath}`);
-      }
+      installSkillDirectory(sourcePath, targetDir);
 
       await this._postMessage({
         type: 'installComplete',
@@ -1292,7 +1255,7 @@ export class SkillMarketplacePanel {
       } else {
         await this._loadClaudeCodeSkills();
       }
-      await this._loadMarketplaceSkills();
+      await this._loadMarketplaceSkills(installTarget);
       this._log(`[SkillManagement] Successfully installed ${skillTypeLabel}: ${skill.name}`);
     } catch (error: any) {
       const message = error?.message || String(error);
@@ -1380,17 +1343,16 @@ export class SkillMarketplacePanel {
   /** 获取市场源配置 */
   private async _getSkillSources(target: 'agent' | 'claudeCode'): Promise<void> {
     const configKey = target === 'agent' ? 'skillSources' : 'claudeSkillSources';
-    const raw = vscode.workspace.getConfiguration('agentSkills').get<unknown[]>(configKey);
-
-    // 如果配置为空或非数组，使用默认值
-    const defaultSources = target === 'agent' ? DEFAULT_AGENT_SKILL_SOURCES : DEFAULT_CLAUDE_SKILL_SOURCES;
-    const sources = normalizeSkillSources(
-      Array.isArray(raw) && raw.length > 0 ? raw : defaultSources
-    );
-
+    const config = vscode.workspace.getConfiguration('agentSkills');
+    const raw = config.get<unknown>(configKey);
+    const defaults = config.inspect<unknown[]>(configKey)?.defaultValue ?? [];
     await this._postMessage({
       type: 'skillSourcesLoaded',
-      payload: { target, sources },
+      payload: {
+        target,
+        sources: normalizeSkillSources(Array.isArray(raw) ? raw : []),
+        defaults: normalizeSkillSources(defaults),
+      },
     });
   }
 
@@ -1446,12 +1408,11 @@ export class SkillMarketplacePanel {
         normalized,
         vscode.ConfigurationTarget.Global
       );
+      this._marketRequest[target]++;
       await this._postMessage({
         type: 'skillSourcesSaved',
         payload: { target, sources: normalized },
       });
-      // 刷新市场列表
-      await this._loadMarketplaceSkills();
     } catch (error: any) {
       this._log(`[SkillManagement] Save sources failed: ${error.message}`);
       await this._postMessage({

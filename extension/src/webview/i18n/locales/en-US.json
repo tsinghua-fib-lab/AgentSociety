@@ -113,12 +113,10 @@
     "loading": "Loading prefill parameters...",
     "error": "Error",
     "refresh": "Refresh",
-    "openConfigFile": "Open prefill_params.json",
-    "introHintTitle": "What this view shows",
-    "introHintBody": "Select a module to edit its prefill params, copy an init_config snippet, or test/open custom module source.",
-    "searchPlaceholder": "Search classes...",
-    "noClasses": "No classes found",
-    "selectClass": "Pick a module on the left to read docs and edit prefill params",
+    "openConfigFile": "Parameter file",
+    "searchPlaceholder": "Find by name or class",
+    "noClasses": "No matching results",
+    "selectClass": "Select a module or agent",
     "classInfo": {
       "className": "Class Name",
       "kind": "Kind",
@@ -126,8 +124,8 @@
       "prefillParams": "Prefill Parameters",
       "noPrefillParams": "This class does not have any prefill parameters configured.",
       "hasPrefill": "Has prefill parameters",
-      "envModule": "Environment Module",
-      "agent": "Agent",
+      "envModule": "Environments",
+      "agent": "Agents",
       "builtin": "Built-in",
       "custom": "Custom",
       "test": "Test"
@@ -142,10 +140,10 @@
       "backendDisconnected": "Backend service is not connected, please start the backend service first"
     },
     "dirty": "Unsaved",
-    "clear": "Clear prefill",
+    "clear": "Clear",
     "openSource": "Open source",
     "unsavedConfirm": "Prefill changes are unsaved. Leave anyway?",
-    "editorHint": "Writes to .agentsociety/prefill_params.json for experiment setup and assistants.",
+    "editorHint": "Saved values are reused when setting up experiments.",
     "filter": {
       "all": "All",
       "prefill": "Prefill",
@@ -163,11 +161,6 @@
       "hint": "Copy a module/agent entry you can paste into init_config.json",
       "success": "Copied to clipboard"
     },
-    "snippet": {
-      "title": "init_config snippet",
-      "hint": "Generated from the editor contents — paste into your experiment init config."
-    },
-    "catalogHint": "Select a module to read docs, edit prefill, and copy config snippets",
     "backend": {
       "offlineTitle": "Backend is not running",
       "offlineBody": "This page needs the backend. Start it here, or open settings to check Python / API keys.",
@@ -175,7 +168,115 @@
       "openConfig": "Open settings",
       "started": "Backend started — loading modules…",
       "startFailed": "Could not start the backend. Open settings to check your environment."
-    }
+    },
+    "example": "Use example",
+    "docs": "Guide",
+    "edit": "Parameters",
+    "preview": "Snippet",
+    "resetSearch": "Clear filters",
+    "catalog": {
+      "CommonsTragedyEnv": {
+        "name": "Tragedy of the commons",
+        "summary": "Participants draw from a shared resource pool. If demand exceeds supply, resources are allocated proportionally."
+      },
+      "CommonsTragedyAgent": {
+        "name": "Tragedy of the commons",
+        "summary": "Agent for Tragedy of the Commons game based on AgentSociety2"
+      },
+      "EconomySpace": {
+        "name": "Economy",
+        "summary": "Economy environment for managing agents' currency, income, consumption, and skills."
+      },
+      "EndowmentEffectEnv": {
+        "name": "Endowment effect",
+        "summary": "Endowment Effect experiment environment for collecting WTA and WTP evaluations."
+      },
+      "EventSpace": {
+        "name": "Events",
+        "summary": "Event tracking environment for recording and querying person activities."
+      },
+      "GlobalInformationEnv": {
+        "name": "Shared information",
+        "summary": "Global information environment for shared simulation-wide key-value context."
+      },
+      "ImplicitAssociationTestEnv": {
+        "name": "Implicit association",
+        "summary": "Implicit Association Test environment for measuring implicit associations."
+      },
+      "MobilitySpace": {
+        "name": "Mobility",
+        "summary": "Mobility environment for urban navigation, location tracking, and POI/AOI movement."
+      },
+      "PrisonersDilemmaEnv": {
+        "name": "Prisoner’s dilemma",
+        "summary": "Prisoner's Dilemma game environment for simultaneous cooperation/defection decisions."
+      },
+      "PrisonersDilemmaAgent": {
+        "name": "Prisoner’s dilemma",
+        "summary": "Agent for Prisoner's Dilemma game based on AgentSociety2"
+      },
+      "PublicGoodsEnv": {
+        "name": "Public goods",
+        "summary": "Public Goods game environment for contribution and collective payoff decisions."
+      },
+      "PublicGoodsAgent": {
+        "name": "Public goods",
+        "summary": "Agent for Public Goods Game based on AgentSociety2"
+      },
+      "ReputationGameEnv": {
+        "name": "Reputation game",
+        "summary": "Reputation game environment for donation decisions, reputations, and payoffs."
+      },
+      "SelfEnhancementEnv": {
+        "name": "Self-enhancement",
+        "summary": "Self-Enhancement experiment environment for self-evaluation assessments."
+      },
+      "SelfReferenceEffectEnv": {
+        "name": "Self-reference",
+        "summary": "Self-Reference Effect experiment environment for encoding and recognition memory tasks."
+      },
+      "SimpleSocialSpace": {
+        "name": "Messaging",
+        "summary": "Social communication environment for direct messages and group interactions."
+      },
+      "SocialMediaSpace": {
+        "name": "Social media",
+        "summary": "Social media environment for posts, comments, likes, follows, and feeds."
+      },
+      "TrustGameEnv": {
+        "name": "Trust game",
+        "summary": "Trust Game environment for trustor-trustee transfer and return decisions."
+      },
+      "TrustGameAgent": {
+        "name": "Trust game",
+        "summary": "Agent for Trust Game based on AgentSociety2"
+      },
+      "VolunteerDilemmaEnv": {
+        "name": "Volunteer’s dilemma",
+        "summary": "Volunteer's Dilemma game environment for group volunteer decisions."
+      },
+      "VolunteerDilemmaAgent": {
+        "name": "Volunteer’s dilemma",
+        "summary": "Agent for Volunteer's Dilemma game based on AgentSociety2"
+      },
+      "WeatherEnvironment": {
+        "name": "Weather",
+        "summary": "Onboarding demo: weather and temperature tools."
+      },
+      "LLMDonorAgent": {
+        "name": "Donor",
+        "summary": "Decides whether to donate based on the assigned role and reputation."
+      },
+      "SpecialistAgent": {
+        "name": "Specialist",
+        "summary": "Onboarding demo agent that answers from a configured specialty."
+      },
+      "PersonAgent": {
+        "name": "Person",
+        "summary": "Uses a personal profile, memory and observations to decide what to do next."
+      }
+    },
+    "examplePlaceholder": "Example · not applied"
   },
   "replay": {
     "rows": {
@@ -943,11 +1044,100 @@
     "installLocationHint": "Choose where to install skills: workspace (current project only) or global (available for all projects)"
   },
   "skillManagement": {
+    "galleryView": "Card view",
+    "listView": "List view",
+    "viewMode": "View mode",
+    "catalog": {
+      "daily-guidance": {
+        "title": "Daily planning",
+        "summary": "Plan a day of activities and adjust the schedule as the day unfolds."
+      },
+      "economic-reasoning": {
+        "title": "Economic decisions",
+        "summary": "Weigh income, prices, taxes and trading opportunities before spending or trading."
+      },
+      "event": {
+        "title": "Activity events",
+        "summary": "Start and stop activities and check what an agent is doing."
+      },
+      "mobility": {
+        "title": "Urban mobility",
+        "summary": "Find nearby places, choose a destination and travel along the street network."
+      },
+      "social-media": {
+        "title": "Social media",
+        "summary": "Browse a feed, follow topics and interact with other agents through posts and replies."
+      },
+      "agentsociety-analysis": {
+        "title": "Experiment analysis",
+        "summary": "Compare experiments, plot results and trace conclusions back to evidence."
+      },
+      "agentsociety-create-agent": {
+        "title": "Agent design",
+        "summary": "Design a new agent type or revise the behavior of an existing one."
+      },
+      "agentsociety-create-dataset": {
+        "title": "Dataset publishing",
+        "summary": "Package, validate and publish a dataset for others to reuse."
+      },
+      "agentsociety-create-env-module": {
+        "title": "Environment design",
+        "summary": "Build environment rules and tools that agents can use in a simulation."
+      },
+      "agentsociety-experiment-config": {
+        "title": "Experiment setup",
+        "summary": "Turn a hypothesis into an experiment configuration and check its parameters."
+      },
+      "agentsociety-hypothesis": {
+        "title": "Research hypotheses",
+        "summary": "Form a testable hypothesis and define treatment and control groups."
+      },
+      "agentsociety-literature-search": {
+        "title": "Literature search",
+        "summary": "Find articles and preprints, verify passages and save citations."
+      },
+      "agentsociety-paper-review": {
+        "title": "Paper review",
+        "summary": "Collect independent reviews of a manuscript and combine the recommendations."
+      },
+      "agentsociety-research-pipeline": {
+        "title": "Research workflow",
+        "summary": "Start or resume a project, check its progress and plan the next step."
+      },
+      "agentsociety-run-experiment": {
+        "title": "Experiment runs",
+        "summary": "Start a simulation, monitor its progress or stop a running experiment."
+      },
+      "agentsociety-scan-modules": {
+        "title": "Module discovery",
+        "summary": "Find available agents and environment modules and verify their names."
+      },
+      "agentsociety-use-dataset": {
+        "title": "Dataset search",
+        "summary": "Search and inspect external datasets for your experiment."
+      },
+      "docx": {
+        "title": "Word documents",
+        "summary": "Read, create and edit Word documents."
+      },
+      "pdf": {
+        "title": "PDF documents",
+        "summary": "Extract text and tables, merge files or split a PDF."
+      },
+      "pptx": {
+        "title": "Presentations",
+        "summary": "Read, create and edit PowerPoint slides."
+      },
+      "xlsx": {
+        "title": "Spreadsheets",
+        "summary": "Prepare tabular data and edit workbooks and formulas."
+      }
+    },
     "title": "Skill Management",
     "subtitle": "Manage installed skills, the remote marketplace, and MCP. Configure market sources and token under page Settings.",
-    "subtitleAgent": "Installed simulation runtime skills: built-in, env modules, and workspace.",
-    "subtitleClaude": "Installed Claude / Codex directory skills and bundled templates.",
-    "subtitleIntegrations": "Sync MCP servers to Claude Code and Codex. Literature search comes from workspace config.",
+    "subtitleAgent": "Agents choose from these skills during a simulation.",
+    "subtitleClaude": "Sync templates to this project or manage installed Claude skills.",
+    "subtitleIntegrations": "Connect tools and choose which clients can use them.",
     "agentTabIntroTitle": "Agent runtime skills",
     "agentTabIntroBody": "Same discoverable catalog the simulation uses. Built-in skills ship with the product; env skills come from environment modules; workspace skills are imported or installed from the marketplace. Models select skills on demand—no manual enable/disable.",
     "claudeTabIntroTitle": "Claude folder skills",
@@ -956,7 +1146,7 @@
     "moreActions": "More",
     "claudeRefreshAll": "Refresh local list and marketplace",
     "claudeUnifiedListTitle": "Claude Directory Skills",
-    "syncVsixToWorkspace": "Sync to workspace",
+    "syncVsixToWorkspace": "Sync to project",
     "resyncVsixToWorkspace": "Sync again",
     "vsixWorkspaceSynced": "In workspace",
     "vsixWorkspacePending": "Not in workspace",
@@ -997,10 +1187,9 @@
     },
     "marketplaceErr": {
       "noSources": "No marketplace sources are configured.",
-      "noSourcesAgent": "No Agent marketplace sources yet. Open “Agent marketplace sources” in this panel and add GitHub repositories; installs go under custom/skills.",
-      "noSourcesClaude": "No Claude marketplace sources yet. Open “Claude marketplace sources”—independent from Agent—and add repos; installs go under .claude/skills.",
       "network": "Couldn’t reach the skill marketplace. Check your connection and try again.",
-      "sourceFailed": "Couldn’t load source “{{source}}”. Try again in a moment."
+      "sourceFailed": "Couldn’t load source “{{source}}”. Try again in a moment.",
+      "rateLimit": "GitHub rate limit reached. Retry later or add a GitHub token in Sources."
     },
     "marketplaceLoadIssues": "Loading notes",
     "statEnabledAgent": "Runtime",
@@ -1009,9 +1198,15 @@
     "statMarketplace": "Market",
     "statClaude": "Claude",
     "searchPlaceholder": "Search skills...",
-    "agentSkillsTab": "Runtime",
+    "allSources": "All sources",
+    "importLocal": "Import skill",
+    "scanProject": "Scan workspace",
+    "syncTemplates": "Sync all templates",
+    "sourceSettings": "Sources",
+    "reviewUpdate": "Review update",
+    "agentSkillsTab": "Simulation",
     "claudeCodeSkillsTab": "Claude",
-    "marketplaceTab": "Market",
+    "marketplaceTab": "Marketplace",
     "loading": "Loading...",
     "refresh": "Refresh",
     "workspace": "Workspace",
@@ -1049,8 +1244,8 @@
     "noAgentSkills": "Scan the workspace, import a skill or browse the marketplace to get started.",
     "noClaudeCodeSkills": "No Claude folder skills or bundled templates yet. Install from the marketplace or sync a template.",
     "noMarketplaceSkills": "No marketplace items (check configuration and messages above)",
-    "noMarketplaceSkillsAgent": "No Agent marketplace items yet. Confirm sources under “Agent marketplace sources” and review the messages above.",
-    "noMarketplaceSkillsClaude": "No Claude marketplace items yet. Confirm sources under “Claude marketplace sources” (separate from Agent) and review the messages above.",
+    "noMarketplaceSkillsAgent": "No simulation skills. Try the AgentSociety example or add your own repository.",
+    "noMarketplaceSkillsClaude": "No skills available. Choose a source or add your own repository.",
     "viewDocumentation": "Open SKILL.md in editor",
     "scanAgentSkills": "Scan workspace for agent skills",
     "syncExtensionSkills": "Copy bundled templates into this project",
@@ -1099,12 +1294,9 @@
     "updateAvailable": "Update available",
     "updateTo": "Update to v{{version}}",
     "detailInstalledVersion": "Installed version",
-    "sourcesConfigHint": "Paste a GitHub / GitLab / Gitee URL or owner/repo. Add an optional skills directory if needed. Changes save immediately.",
     "addSource": "Add Source",
-    "noSources": "No marketplace sources configured",
     "sourceOwner": "Owner",
     "sourceRepo": "Repository",
-    "sourceBranch": "Branch",
     "sourcePath": "Skills Path",
     "sourcePlatform": "Platform",
     "sourceBaseUrl": "Custom URL (optional)",
@@ -1117,32 +1309,29 @@
     "diffAdded": "{{count}} added",
     "diffDeleted": "{{count}} deleted",
     "diffModified": "{{count}} modified",
-    "sourcesConfigHintWithDefault": "Built-in sources are already listed. Paste a repository URL to add another; use Restore built-in sources if you remove them by mistake.",
-    "resetToDefault": "Reset to Built-in",
-    "resetToDefaultTooltip": "Reset to built-in default sources (anthropics/skills, obra/superpowers, affaan-m/everything-claude-code)",
     "isDefaultSource": "Built-in",
     "helpTooltip": "View usage help",
     "helpTitle": "Skill Management Guide",
     "helpAgentTabTitle": "Agent Runtime Skills",
     "helpAgentTabDesc": "Manage skills used by Agent simulation runtime.",
     "helpAgentTabDescFull": "Same discoverable catalog the simulation uses. Built-in skills ship with the product; env skills come from environment modules; workspace skills are imported or installed from the marketplace. All catalog entries are available for on-demand selection—no manual toggles.",
-    "helpAgentZones": "Sections: Runtime built-in (from backend); Environment module skills (with env modules); Workspace skills under custom/skills/; Remote repos at the bottom for GitHub installs.",
-    "helpClaudeZones": "Sections: Bundled templates need sync first; This project lists installed skills; Remote repos at the bottom is for browsing and installing.",
-    "helpVersionManage": "For agentsociety-* skills, use More on a card to create or restore a snapshot. Update bundled skills with “Copy bundled templates into this project”.",
+    "helpAgentZones": "Filter by source, then select a name for details. Open files from the row menu.",
+    "helpClaudeZones": "Project copies appear with their templates. Copies in your user directory are listed separately.",
+    "helpVersionManage": "Create or restore snapshots from the row menu. Select Sync all templates to copy every template into this project.",
     "helpAgentEnable": "On-demand activation: Catalog skills remain available and the model decides whether to use them on each step.",
-    "helpAgentImport": "Import: Import new Agent skills from local folders.",
-    "helpAgentScan": "Scan Workspace: Rescan workspace directories to discover new skills.",
+    "helpAgentImport": "Select Import skill to add a local folder.",
+    "helpAgentScan": "Select Scan workspace after copying skill files manually.",
     "helpClaudeTabTitle": "Claude Directory Skills",
     "helpClaudeTabDesc": "Manage skills written to Claude configuration directory.",
     "helpClaudeTabDescFull": "One combined list: bundled templates appear first—use Sync to workspace to copy them into the project. Other rows are folders already on your machine. Syncing does not remove skills you installed from the marketplace.",
-    "helpClaudeSync": "Sync to Workspace: Copy bundled templates into current project.",
+    "helpClaudeSync": "Use the sync button beside a template to copy just that template.",
     "helpClaudeToggle": "Enable/Disable: Control whether Claude loads this skill directory.",
     "helpClaudeDelete": "Delete Permanently: Remove skill files from disk, cannot be undone. Use \"Disable\" to hide it temporarily.",
     "helpMarketplaceTitle": "Skill Marketplace",
     "helpMarketplaceDesc": "Discover and install skills from remote repositories.",
     "helpMarketplaceInstall": "Install: Choose to install as Agent skill (custom/skills) or Claude skill (.claude/skills).",
-    "helpMarketplaceSources": "Use Settings in the header and paste a repository URL to add a marketplace source. Claude ships with built-in sources. Add a GitHub token at the bottom of the same dialog if you hit rate limits.",
-    "helpMarketplaceUpdate": "Installed skills show Update available when a newer catalog version exists; the button names the target version.",
+    "helpMarketplaceSources": "Open Sources in the header to add a repository or provide a GitHub token for rate limits.",
+    "helpMarketplaceUpdate": "Select Review update to compare local and remote versions before updating.",
     "autoRefresh": "Auto Refresh",
     "autoRefreshOn": "Enable auto refresh (every 5 seconds)",
     "autoRefreshOff": "Disable auto refresh",
@@ -1154,7 +1343,6 @@
     "optional": "Optional",
     "saveToken": "Save Token",
     "tokenSaved": "GitHub Token saved",
-    "sourcesList": "Marketplace Sources",
     "integrationsTab": "MCP",
     "statMcp": "MCP",
     "mcpIntroTitle": "Claude Code / Codex MCP",
@@ -1202,7 +1390,7 @@
     "helpMcpDesc": "Configure Model Context Protocol tool sources for Claude Code and Codex.",
     "helpMcpSync": "Saving writes Claude / Codex config files. Use Sync to force a refresh.",
     "helpMcpLiterature": "Literature search MCP is read-only here. Edit URL and key under Config → Advanced → Literature.",
-    "subtitleMarketplace": "Browse remote repos and install into runtime or the Claude directory.",
+    "subtitleMarketplace": "Choose where to install skills, then browse the catalog.",
     "pageSettings": "Settings",
     "goToMarketplace": "Browse marketplace",
     "marketplaceTabTitle": "Skill marketplace",
@@ -1210,7 +1398,7 @@
     "marketplaceTargetAgent": "Install to runtime",
     "marketplaceTargetClaude": "Install to Claude",
     "searchAgentPlaceholder": "Search runtime skills…",
-    "searchClaudePlaceholder": "Search Claude skills…",
+    "searchClaudePlaceholder": "Find a skill, plugin or command",
     "searchMarketplacePlaceholder": "Search marketplace skills…",
     "detailLatestVersion": "Update to",
     "sourceUrlLabel": "Repository",
@@ -1219,8 +1407,6 @@
     "sourcePathPlaceholder": "e.g. skills or .agents/skills",
     "sourceParseInvalid": "Could not parse that repository. Paste a GitHub / GitLab / Gitee URL, or owner/repo.",
     "sourceDuplicate": "This source is already in the list",
-    "sourceRepoRoot": "Repository root",
-    "sourceSkillsDir": "Skills directory {{path}}",
     "githubTokenCollapse": "GitHub token (if you hit rate limits)",
     "skillSourcesAgentTitle": "Agent skill sources",
     "skillSourcesClaudeTitle": "Claude skill sources",
@@ -1340,7 +1526,19 @@
     },
     "mcpCommand": "Command",
     "section": "Skill category",
-    "matches": "Results: {{total}}"
+    "matches": "Results: {{total}}",
+    "sourcePicker": {
+      "presets": "Available sources",
+      "agent": "For simulations only. Review scripts and required environment modules before installing.",
+      "claude": "Enable a source to browse its skills. Install separately and check any CLI requirements.",
+      "restore": "Add missing defaults",
+      "custom": "Add another repository",
+      "example": "Simulation skill example",
+      "data": "Data analysis and visualization",
+      "huggingface": "Datasets and evaluation",
+      "openai": "Curated Codex tools",
+      "vercel": "Frontend and interaction design"
+    }
   },
   "claudeCodeConfig": {
     "gatewayClaudeBlockTitle": "Claude Code",

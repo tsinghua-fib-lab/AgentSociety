@@ -94,7 +94,7 @@ export interface MarketplaceSkill {
 }
 
 export type MarketplaceLoadError =
-  | { code: 'NO_SKILL_SOURCES'; channel: 'agent' | 'claude' }
+  | { code: 'RATE_LIMIT' }
   | { code: 'NETWORK'; message: string }
   | { code: 'GITHUB_SOURCE_FAILED'; source: string; message: string };
 
@@ -104,8 +104,8 @@ export interface MarketplaceLoadPayload {
 }
 
 export interface MarketplaceChannelsPayload {
-  agent: MarketplaceLoadPayload;
-  claude: MarketplaceLoadPayload;
+  agent?: MarketplaceLoadPayload;
+  claude?: MarketplaceLoadPayload;
 }
 
 export interface SkillSource {
@@ -180,7 +180,6 @@ export interface SkillManagementState {
 
 export interface ExtensionMessage {
   type:
-  | 'ready'
   // Agent Skills
   | 'openConfigPage'
   | 'listAgentSkills'
@@ -330,39 +329,10 @@ export interface RawSkillSourceConfig {
   repo?: unknown;
   branch?: unknown;
   skillsPath?: unknown;
+  path?: unknown;
   platform?: unknown;
   baseUrl?: unknown;
 }
-
-// ============ 默认市场源配置 ============
-
-/** 默认 Claude 技能源（内置） */
-export const DEFAULT_CLAUDE_SOURCES: SkillSourceConfig[] = [
-  {
-    owner: 'anthropics',
-    repo: 'skills',
-    branch: 'main',
-    skillsPath: 'skills',
-    platform: 'github',
-  },
-  {
-    owner: 'obra',
-    repo: 'superpowers',
-    branch: 'main',
-    skillsPath: 'skills',
-    platform: 'github',
-  },
-  {
-    owner: 'affaan-m',
-    repo: 'everything-claude-code',
-    branch: 'main',
-    skillsPath: '.agents/skills',
-    platform: 'github',
-  },
-];
-
-/** 默认 Agent 技能源（无内置） */
-export const DEFAULT_AGENT_SOURCES: SkillSourceConfig[] = [];
 
 // ============ MCP Integrations（Claude Code + Codex） ============
 

@@ -112,16 +112,14 @@
     "loading": "正在加载预填充参数...",
     "error": "错误",
     "refresh": "刷新",
-    "openConfigFile": "打开 prefill_params.json",
-    "introHintTitle": "本页能做什么",
-    "introHintBody": "选中模块后可直接编辑预填参数并保存，或复制 init_config 片段粘到实验配置。自定义模块还能测试与打开源码。",
-    "searchPlaceholder": "搜索类...",
-    "noClasses": "未找到类",
-    "selectClass": "从左侧选择一个模块，查看说明并编辑预填参数",
+    "openConfigFile": "参数文件",
+    "searchPlaceholder": "搜索名称或类名",
+    "noClasses": "没有匹配的结果",
+    "selectClass": "选择环境或智能体查看详情",
     "classInfo": {
       "className": "类名",
       "kind": "类型",
-      "description": "描述",
+      "description": "说明",
       "prefillParams": "预填充参数",
       "noPrefillParams": "此类未配置预填充参数",
       "hasPrefill": "已配置预填充参数",
@@ -141,10 +139,10 @@
       "backendDisconnected": "后端服务未连接，请先启动后端服务"
     },
     "dirty": "未保存",
-    "clear": "清空预填",
+    "clear": "清空",
     "openSource": "打开源码",
     "unsavedConfirm": "当前预填参数尚未保存，确定离开吗？",
-    "editorHint": "写入 .agentsociety/prefill_params.json，供实验配置与助手预填使用。",
+    "editorHint": "保存后，创建实验时会自动填入这些参数。",
     "filter": {
       "all": "全部",
       "prefill": "已预填",
@@ -162,11 +160,6 @@
       "hint": "复制可粘贴到 init_config.json 的模块/智能体条目",
       "success": "已复制到剪贴板"
     },
-    "snippet": {
-      "title": "init_config 片段预览",
-      "hint": "按当前编辑器内容生成，保存预填后仍可直接粘贴进实验初始化配置。"
-    },
-    "catalogHint": "点选模块查看说明、编辑预填并复制配置片段",
     "backend": {
       "offlineTitle": "后端未启动",
       "offlineBody": "环境与智能体列表需要后端服务。需要启动后端，或打开配置页检查 Python / API Key。",
@@ -174,7 +167,115 @@
       "openConfig": "打开配置页",
       "started": "后端已启动，正在加载模块…",
       "startFailed": "启动后端失败，请打开配置页检查环境"
-    }
+    },
+    "example": "填入示例",
+    "docs": "使用说明",
+    "edit": "预填参数",
+    "preview": "配置片段",
+    "resetSearch": "清除筛选",
+    "catalog": {
+      "CommonsTragedyEnv": {
+        "name": "公地悲剧",
+        "summary": "共享资源的开采与分配。当总需求超过存量时，按比例分配资源。"
+      },
+      "CommonsTragedyAgent": {
+        "name": "公地悲剧",
+        "summary": "在公地悲剧中根据角色和当前情境做出决策。"
+      },
+      "EconomySpace": {
+        "name": "经济活动",
+        "summary": "管理智能体的资产、收入、支出和交易。"
+      },
+      "EndowmentEffectEnv": {
+        "name": "禀赋效应",
+        "summary": "比较拥有物品前后的估值差异。"
+      },
+      "EventSpace": {
+        "name": "行为事件",
+        "summary": "记录智能体的活动，查询活动进度。"
+      },
+      "GlobalInformationEnv": {
+        "name": "公共信息",
+        "summary": "向仿真中的智能体提供共享信息。"
+      },
+      "ImplicitAssociationTestEnv": {
+        "name": "内隐联想测验",
+        "summary": "通过分类任务观察概念之间的内隐关联。"
+      },
+      "MobilitySpace": {
+        "name": "城市出行",
+        "summary": "查询地点和路线，模拟智能体在城市中的移动。"
+      },
+      "PrisonersDilemmaEnv": {
+        "name": "囚徒困境",
+        "summary": "让参与者同时选择合作或背叛，比较不同策略的收益。"
+      },
+      "PrisonersDilemmaAgent": {
+        "name": "囚徒困境",
+        "summary": "在囚徒困境中根据角色和当前情境做出决策。"
+      },
+      "PublicGoodsEnv": {
+        "name": "公共物品博弈",
+        "summary": "观察参与者如何在个人收益和公共投入之间分配资源。"
+      },
+      "PublicGoodsAgent": {
+        "name": "公共物品博弈",
+        "summary": "在公共物品博弈中根据角色和当前情境做出决策。"
+      },
+      "ReputationGameEnv": {
+        "name": "声誉博弈",
+        "summary": "模拟捐赠决策，观察声誉变化对后续行为的影响。"
+      },
+      "SelfEnhancementEnv": {
+        "name": "自我提升效应",
+        "summary": "观察参与者在评价自己时的倾向。"
+      },
+      "SelfReferenceEffectEnv": {
+        "name": "自我参照效应",
+        "summary": "比较与自身相关的信息和其他信息对记忆的影响。"
+      },
+      "SimpleSocialSpace": {
+        "name": "社交通信",
+        "summary": "支持智能体之间直接收发消息。"
+      },
+      "SocialMediaSpace": {
+        "name": "社交媒体",
+        "summary": "模拟发帖、评论、点赞和关注等互动。"
+      },
+      "TrustGameEnv": {
+        "name": "信任博弈",
+        "summary": "模拟委托与返还资金的过程，观察信任和互惠行为。"
+      },
+      "TrustGameAgent": {
+        "name": "信任博弈",
+        "summary": "在信任博弈中根据角色和当前情境做出决策。"
+      },
+      "VolunteerDilemmaEnv": {
+        "name": "志愿者困境",
+        "summary": "观察参与者是否愿意承担个人成本，为群体创造收益。"
+      },
+      "VolunteerDilemmaAgent": {
+        "name": "志愿者困境",
+        "summary": "在志愿者困境中根据角色和当前情境做出决策。"
+      },
+      "WeatherEnvironment": {
+        "name": "天气与温度",
+        "summary": "为入门实验提供天气和温度查询工具。"
+      },
+      "LLMDonorAgent": {
+        "name": "捐赠决策",
+        "summary": "根据角色信息和声誉做出捐赠决策。"
+      },
+      "SpecialistAgent": {
+        "name": "领域专家",
+        "summary": "根据配置的专业背景回答问题。"
+      },
+      "PersonAgent": {
+        "name": "社会个体",
+        "summary": "结合个人档案、记忆和环境信息决定下一步行动。"
+      }
+    },
+    "examplePlaceholder": "示例 · 尚未填入"
   },
   "replay": {
     "rows": {
@@ -942,11 +1043,100 @@
     "installLocationHint": "选择技能安装位置：工作区（仅当前项目）或全局（所有项目可用）"
   },
   "skillManagement": {
+    "galleryView": "卡片视图",
+    "listView": "列表视图",
+    "viewMode": "显示方式",
+    "catalog": {
+      "daily-guidance": {
+        "title": "日程规划",
+        "summary": "安排智能体一天的活动，根据实际进展调整后续计划。"
+      },
+      "economic-reasoning": {
+        "title": "经济决策",
+        "summary": "结合收入、物价、税收和交易机会，帮助智能体做出消费与交易决策。"
+      },
+      "event": {
+        "title": "行为事件",
+        "summary": "启动或停止一项活动，查看智能体当前的行为状态。"
+      },
+      "mobility": {
+        "title": "城市出行",
+        "summary": "查找附近的地点，选择目的地，让智能体沿城市路网出行。"
+      },
+      "social-media": {
+        "title": "社交互动",
+        "summary": "浏览动态、搜索话题，通过发帖、评论和关注与其他智能体互动。"
+      },
+      "agentsociety-analysis": {
+        "title": "实验分析",
+        "summary": "比较实验组，绘制图表，整理支撑研究结论的证据。"
+      },
+      "agentsociety-create-agent": {
+        "title": "创建智能体",
+        "summary": "为实验设计新的智能体类型，或调整现有智能体的行为。"
+      },
+      "agentsociety-create-dataset": {
+        "title": "发布数据集",
+        "summary": "打包和校验数据集，发布到 AgentSociety 供其他研究复用。"
+      },
+      "agentsociety-create-env-module": {
+        "title": "构建环境模块",
+        "summary": "为仿真添加环境规则和可供智能体调用的工具。"
+      },
+      "agentsociety-experiment-config": {
+        "title": "配置实验",
+        "summary": "根据研究假设生成实验配置，检查参数并修正配置文件。"
+      },
+      "agentsociety-hypothesis": {
+        "title": "研究假设",
+        "summary": "提炼可检验的研究假设，设计实验组和对照组。"
+      },
+      "agentsociety-literature-search": {
+        "title": "文献检索",
+        "summary": "查找期刊论文和预印本，核对原文并保存引用。"
+      },
+      "agentsociety-paper-review": {
+        "title": "论文评审",
+        "summary": "模拟多位审稿人独立评阅论文，汇总修改建议。"
+      },
+      "agentsociety-research-pipeline": {
+        "title": "研究流程",
+        "summary": "接续上次研究，查看当前阶段，确定下一步任务。"
+      },
+      "agentsociety-run-experiment": {
+        "title": "运行实验",
+        "summary": "启动仿真、跟踪运行进度，或停止正在进行的实验。"
+      },
+      "agentsociety-scan-modules": {
+        "title": "查找模块",
+        "summary": "查看工作区里可用的智能体和环境模块，核对模块名称。"
+      },
+      "agentsociety-use-dataset": {
+        "title": "使用数据集",
+        "summary": "搜索和预览外部数据集，选取合适的数据用于实验。"
+      },
+      "docx": {
+        "title": "Word 文档",
+        "summary": "阅读、撰写和编辑 Word 文档。"
+      },
+      "pdf": {
+        "title": "PDF 文档",
+        "summary": "提取文本与表格，合并或拆分 PDF 文件。"
+      },
+      "pptx": {
+        "title": "演示文稿",
+        "summary": "阅读、创建和修改 PowerPoint 演示文稿。"
+      },
+      "xlsx": {
+        "title": "电子表格",
+        "summary": "整理表格数据，编辑工作簿和公式。"
+      }
+    },
     "title": "技能管理",
     "subtitle": "管理已安装技能、远程市场与 MCP。市场源与 Token 在页头「设置」中统一配置。",
-    "subtitleAgent": "仿真运行时已安装技能：内置、环境模块与工作区。",
-    "subtitleClaude": "Claude / Codex 目录中的已安装技能与扩展模板。",
-    "subtitleIntegrations": "将 MCP 同步到 Claude Code 与 Codex；文献检索来自工作区配置。",
+    "subtitleAgent": "仿真中的智能体会按需使用这些技能。",
+    "subtitleClaude": "将模板同步到当前项目，或管理已安装的 Claude 技能。",
+    "subtitleIntegrations": "连接外部工具，选择 Claude Code 或 Codex 使用它们。",
     "agentTabIntroTitle": "Agent 运行时技能",
     "agentTabIntroBody": "此处与模拟运行时可发现的技能目录保持一致。「内置」随软件提供；「环境」由环境模块提供；「工作区」包含您导入或从市场安装的技能。目录项均可按需被模型选择，无需手动启停。",
     "claudeTabIntroTitle": "Claude 目录技能",
@@ -996,10 +1186,9 @@
     },
     "marketplaceErr": {
       "noSources": "当前未配置任何 GitHub 市场源。",
-      "noSourcesAgent": "尚未配置 Agent 技能市场源。请点击技能市场里「Agent 市场源设置」，添加 GitHub 仓库列表；安装位置为工作区下的 custom/skills。",
-      "noSourcesClaude": "尚未配置 Claude 技能市场源。请点击「Claude 市场源设置」添加仓库（与 Agent 侧配置相互独立）；安装位置为 .claude/skills。",
       "network": "暂时无法连接到技能市场，请检查网络后重试。",
-      "sourceFailed": "来源「{{source}}」暂时无法加载，请稍后重试。"
+      "sourceFailed": "来源「{{source}}」暂时无法加载，请稍后重试。",
+      "rateLimit": "GitHub 请求已达限额。稍后刷新，或在「市场源」中配置 GitHub Token。"
     },
     "marketplaceLoadIssues": "加载提示",
     "statEnabledAgent": "运行时",
@@ -1008,9 +1197,15 @@
     "statMarketplace": "市场",
     "statClaude": "Claude",
     "searchPlaceholder": "搜索技能...",
-    "agentSkillsTab": "运行时",
-    "claudeCodeSkillsTab": "Claude",
-    "marketplaceTab": "市场",
+    "allSources": "全部来源",
+    "importLocal": "导入技能",
+    "scanProject": "扫描工作区",
+    "syncTemplates": "同步全部模板",
+    "sourceSettings": "市场源",
+    "reviewUpdate": "查看更新",
+    "agentSkillsTab": "仿真技能",
+    "claudeCodeSkillsTab": "Claude 技能",
+    "marketplaceTab": "技能市场",
     "loading": "加载中...",
     "refresh": "刷新",
     "workspace": "工作区",
@@ -1048,8 +1243,8 @@
     "noAgentSkills": "还没有运行时技能。可从工作区扫描、导入文件或浏览市场。",
     "noClaudeCodeSkills": "暂未发现 Claude 目录技能或内置模板，可先尝试从市场安装或同步模板",
     "noMarketplaceSkills": "当前没有可用的市场条目（请检查配置与网络提示）",
-    "noMarketplaceSkillsAgent": "Agent 市场当前没有可用条目。请确认已在「Agent 市场源设置」中配置源，并查看上方加载说明或网络提示。",
-    "noMarketplaceSkillsClaude": "Claude 市场当前没有可用条目。请确认已在「Claude 市场源设置」中配置源（与 Agent 侧无关），并查看上方说明。",
+    "noMarketplaceSkillsAgent": "暂无仿真技能。可从 AgentSociety 示例开始，或添加自己的仓库。",
+    "noMarketplaceSkillsClaude": "暂无可用技能。选择市场源，或添加自己的仓库。",
     "viewDocumentation": "在编辑器打开 SKILL.md",
     "scanAgentSkills": "扫描工作区 Agent 技能",
     "syncExtensionSkills": "将内置模板复制到当前项目",
@@ -1098,12 +1293,9 @@
     "updateAvailable": "可更新",
     "updateTo": "更新到 v{{version}}",
     "detailInstalledVersion": "本地版本",
-    "sourcesConfigHint": "粘贴仓库链接（GitHub / GitLab / Gitee）或 owner/repo，需要时再填技能目录，添加后立即保存。",
     "addSource": "添加源",
-    "noSources": "暂无配置的市场源",
     "sourceOwner": "所有者",
     "sourceRepo": "仓库名",
-    "sourceBranch": "分支",
     "sourcePath": "技能目录",
     "sourcePlatform": "平台",
     "sourceBaseUrl": "自定义域名（可选）",
@@ -1116,32 +1308,29 @@
     "diffAdded": "新增 {{count}}",
     "diffDeleted": "删除 {{count}}",
     "diffModified": "修改 {{count}}",
-    "sourcesConfigHintWithDefault": "已加载内置源。粘贴仓库链接可添加来源；删除后可恢复内置源。",
-    "resetToDefault": "恢复内置源",
-    "resetToDefaultTooltip": "将配置重置为内置默认源（anthropics/skills、obra/superpowers、affaan-m/everything-claude-code）",
     "isDefaultSource": "内置",
     "helpTooltip": "查看使用帮助",
     "helpTitle": "技能管理使用指南",
     "helpAgentTabTitle": "Agent 运行时技能",
     "helpAgentTabDesc": "管理 Agent 模拟运行时使用的技能。",
     "helpAgentTabDescFull": "此处与模拟运行时可发现的技能目录保持一致。「内置」随软件提供；「环境」由环境模块提供；「工作区」包含您导入或从市场安装的技能。所有目录项都可供模型按需选择，无需手动启停。",
-    "helpAgentZones": "分区说明：「运行时内置」随后端提供；「环境模块技能」随环境模块加载；「工作区技能」在 custom/skills/；底部「远程仓库」用于从 GitHub 等安装。",
-    "helpClaudeZones": "分区说明：「扩展附带模板」需同步到工作区；「当前项目」是已安装技能；底部「远程仓库」用于浏览安装。",
-    "helpVersionManage": "agentsociety-* 技能可在卡片「更多」中创建快照或恢复快照；内置技能更新通过“将内置模板复制到当前项目”完成。",
+    "helpAgentZones": "按来源筛选内置、环境或工作区技能。点击名称查看详情，右侧菜单可以打开文件。",
+    "helpClaudeZones": "按来源筛选模板、工作区或用户目录。与模板同名的项目副本会合并显示，用户目录中的副本单独列出。",
+    "helpVersionManage": "通过技能右侧的更多菜单创建或恢复快照。「同步全部模板」会把所有内置模板复制到当前项目。",
     "helpAgentEnable": "按需激活：目录中的技能始终可供选择，模型会在每一步自行决定是否使用。",
-    "helpAgentImport": "导入：从本地文件夹导入新的 Agent 技能。",
-    "helpAgentScan": "扫描工作区：重新扫描工作区目录，发现新增的技能。",
+    "helpAgentImport": "用「导入技能」从本地文件夹添加技能。",
+    "helpAgentScan": "手动复制了技能文件后，选择「扫描工作区」重新发现技能。",
     "helpClaudeTabTitle": "Claude 目录技能",
     "helpClaudeTabDesc": "管理写入 Claude 配置目录的技能。",
     "helpClaudeTabDescFull": "展示合并列表：扩展自带的模板排在前面，可使用「同步到工作区」拷贝到当前项目；其余为您本机已有的技能文件夹。同步不会删除您已从市场安装的其它技能。",
-    "helpClaudeSync": "同步到工作区：将扩展附带的模板拷贝到当前项目。",
+    "helpClaudeSync": "点击单个模板右侧的同步按钮可只复制该模板。",
     "helpClaudeToggle": "启用/关闭：控制 Claude 是否加载该技能目录。",
     "helpClaudeDelete": "永久删除：从磁盘删除技能文件，不可恢复。如只想暂时不用，请使用「关闭」。",
     "helpMarketplaceTitle": "技能市场",
     "helpMarketplaceDesc": "从远程仓库发现和安装技能。",
     "helpMarketplaceInstall": "安装：选择安装为 Agent 技能（custom/skills）或 Claude 技能（.claude/skills）。",
-    "helpMarketplaceSources": "页头「设置」里粘贴仓库链接添加市场源。Claude 默认已有内置源；GitHub 限流时在同一弹窗底部填写 Token。",
-    "helpMarketplaceUpdate": "已安装技能有新版本时卡片显示「可更新」，按钮会写明目标版本。",
+    "helpMarketplaceSources": "在页头的「市场源」里添加仓库。遇到 GitHub 限流时，可在同一窗口中填写令牌。",
+    "helpMarketplaceUpdate": "选择「查看更新」比较本地与远程版本，再决定是否更新。",
     "autoRefresh": "自动刷新",
     "autoRefreshOn": "开启自动刷新（每 5 秒）",
     "autoRefreshOff": "关闭自动刷新",
@@ -1153,7 +1342,6 @@
     "optional": "可选",
     "saveToken": "保存 Token",
     "tokenSaved": "GitHub Token 已保存",
-    "sourcesList": "市场源列表",
     "integrationsTab": "MCP",
     "statMcp": "MCP",
     "mcpIntroTitle": "Claude Code / Codex MCP",
@@ -1201,7 +1389,7 @@
     "helpMcpDesc": "为 Claude Code 与 Codex 配置 Model Context Protocol 工具源。",
     "helpMcpSync": "保存后自动写入 Claude / Codex 配置文件；可用「同步」强制刷新。",
     "helpMcpLiterature": "文献检索 MCP 只读展示，请在配置页「高级 → 文献检索」修改 URL 与 Key。",
-    "subtitleMarketplace": "从远程仓库浏览并安装到运行时或 Claude 目录。",
+    "subtitleMarketplace": "先选择安装位置，再浏览和安装技能。",
     "pageSettings": "设置",
     "goToMarketplace": "去市场安装",
     "marketplaceTabTitle": "技能市场",
@@ -1209,7 +1397,7 @@
     "marketplaceTargetAgent": "装到运行时",
     "marketplaceTargetClaude": "装到 Claude",
     "searchAgentPlaceholder": "搜索运行时技能…",
-    "searchClaudePlaceholder": "搜索 Claude 技能…",
+    "searchClaudePlaceholder": "搜索技能、插件或命令",
     "searchMarketplacePlaceholder": "搜索市场技能…",
     "detailLatestVersion": "可更新至",
     "sourceUrlLabel": "仓库地址",
@@ -1218,8 +1406,6 @@
     "sourcePathPlaceholder": "例如 skills 或 .agents/skills",
     "sourceParseInvalid": "无法识别仓库地址。请粘贴 GitHub / GitLab / Gitee 链接，或填写 owner/repo。",
     "sourceDuplicate": "这个源已经在列表里了",
-    "sourceRepoRoot": "仓库根目录",
-    "sourceSkillsDir": "技能目录 {{path}}",
     "githubTokenCollapse": "GitHub Token（遇限流时填写）",
     "skillSourcesAgentTitle": "Agent 技能源",
     "skillSourcesClaudeTitle": "Claude 技能源",
@@ -1339,7 +1525,19 @@
     },
     "mcpCommand": "启动命令",
     "section": "技能分类",
-    "matches": "匹配 {{total}} 项"
+    "matches": "匹配 {{total}} 项",
+    "sourcePicker": {
+      "presets": "内置市场源",
+      "agent": "仅用于仿真。开启后可浏览技能，安装前请检查脚本和所需的环境模块。",
+      "claude": "开启后可在市场浏览，技能需单独安装。部分技能依赖特定命令行工具。",
+      "restore": "补回默认源",
+      "custom": "添加其他仓库",
+      "example": "自定义仿真技能示例",
+      "data": "数据分析与可视化",
+      "huggingface": "数据集与评估",
+      "openai": "Codex 精选工具",
+      "vercel": "前端与交互设计"
+    }
   },
   "claudeCodeConfig": {
     "gatewayClaudeBlockTitle": "Claude Code",

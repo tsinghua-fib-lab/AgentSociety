@@ -55,6 +55,10 @@ async function openView(t, name, { immediateStart = false } = {}) {
         if (message.command === 'fetchTimeline') {
           send({ type: 'timeline', data: [2, 5].map(step => ({ step, t: '2026-01-01T00:00:00Z' })) });
         }
+        if (message.type === 'getSkillSources') {
+          send({ type: 'skillSourcesLoaded', payload: { target: message.payload, defaults: [], sources: [] } });
+        }
+        if (message.type === 'saveSkillSources') send({ type: 'skillSourcesSaved', payload: message.payload });
         if (message.type === 'listAgentSkills') {
           send({ type: 'agentSkillsLoaded', payload: ['survey', 'interview'].map(name => ({
             name, path: '/example/' + name, description: '', source: 'built-in',
@@ -84,7 +88,7 @@ test('replay renders WebGL, seeks by marker, and preserves the marker after refr
 
 test('runtime skill search trims whitespace and Escape restores the list', async t => {
   const page = await openView(t, 'skillMarketplace');
-  const input = page.locator('.skills-search input');
+  const input = page.getByRole('textbox', { name: /Search runtime skills/ });
   await input.fill('  SURVEY  ');
   await page.getByRole('heading', { name: 'survey' }).waitFor();
   const other = page.getByRole('heading', { name: 'interview' });
@@ -94,6 +98,296 @@ test('runtime skill search trims whitespace and Escape restores the list', async
   await page.getByRole('button', { name: /· survey/ }).press('Enter');
   await page.getByRole('menuitem').last().press('Enter');
   await page.waitForFunction(() => window.requests.some(m => m.type === 'openSkillFolder' && m.payload.path === '/example/survey'));
+});
+
+test('skill management keeps tools and rows aligned across desktop tabs with long labels', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1120, height: 760 });
+  await page.getByRole('heading', { name: 'survey' }).waitFor();
+  await page.evaluate(() => {
+    const items = ['short', 'long-name-'.repeat(30)].map(name => ({
+      id: name, name, description: name.repeat(8), source: 'built-in', path: '/' + name,
+      origin: 'workspace', files: [], tags: [], author: 'Lab',
+    }));
+    for (const [type, payload] of Object.entries({
+      agentSkillsLoaded: items, claudeCodeSkillsLoaded: items,
+      marketplaceSkillsLoaded: { agent: { skills: items } },
+      mcpServersLoaded: [{ id: 'docs', name: 'Documentation', transport: 'stdio', command: 'example' }],
+    })) window.postMessage({ type, payload }, '*');
+  });
+  await page.getByRole('heading', { name: 'short' }).waitFor();
+  for (const width of [1120, 850, 681, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    const bounds = [];
+    for (const name of [/Simulation/, /Claude/, /Marketplace/, /MCP/]) {
+      const selector = page.locator('.skills-navigation select');
+      if (await selector.isVisible()) {
+        await selector.selectOption({ index: bounds.length });
+      } else {
+        await page.getByRole('tab', { name }).click();
+      }
+      const panel = page.getByRole('tabpanel');
+      const list = panel.locator('.skills-list');
+      await list.waitFor();
+      const { x, y, width: listWidth } = await list.boundingBox();
+      bounds.push([x, y, listWidth]);
+      if (name.source !== 'MCP') {
+        const rows = panel.locator('.skill-entry');
+        const first = await rows.first().boundingBox();
+        const last = await rows.last().boundingBox();
+        assert.ok(Math.abs(first.height - last.height) <= 1);
+        assert.equal(await rows.last().locator('.skill-entry-title button').evaluate(node => node.scrollWidth > node.clientWidth), true);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    for (const rect of bounds) assert.deepEqual(rect, bounds[0]);
+  }
+});
+
+test('skill views preserve searches, custom descriptions and full-width desktop layout', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  await page.getByRole('heading', { name: 'survey' }).waitFor();
+  await page.evaluate(() => window.postMessage({
+    type: 'agentSkillsLoaded',
+    payload: ['built-in', 'custom'].map(source => ({
+      name: 'daily-guidance', source, path: '/' + source, skill_id: source + '@daily-guidance',
+      description: source === 'custom' ? 'My schedule' : 'Runtime instructions',
+    })),
+  }, '*'));
+  const entries = page.locator('.skill-entry');
+  await page.getByRole('heading', { name: 'Daily planning' }).waitFor();
+  assert.equal(await entries.last().locator('.skill-entry-title').innerText(), 'daily-guidance');
+  assert.equal(await entries.last().locator('.skill-entry-summary').innerText(), 'My schedule');
+  const first = await entries.first().boundingBox();
+  const second = await entries.last().boundingBox();
+  assert.equal(first.y, second.y);
+  assert.ok(first.width > 450 && second.x >= first.x + first.width);
+  const search = page.locator('.skills-search input').first();
+  await search.fill('daily-guidance');
+  await page.getByRole('button', { name: 'List view' }).click();
+  assert.equal(await search.inputValue(), 'daily-guidance');
+  assert.equal(await entries.count(), 2);
+  assert.equal((await entries.last().boundingBox()).x, first.x);
+  assert.ok((await entries.last().boundingBox()).y > first.y);
+  await search.fill('adjust');
+  await entries.nth(1).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Card view' }).click();
+  assert.equal(await search.inputValue(), 'adjust');
+  await search.press('Escape');
+  await entries.nth(1).waitFor();
+  assert.equal((await entries.last().boundingBox()).x, second.x);
+  await entries.first().click({ position: { x: 25, y: 22 } });
+  await page.getByRole('dialog').getByText('Runtime instructions').waitFor();
+});
+
+test('skill source filtering, same-name detail previews and keyboard navigation are independent', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  await page.evaluate(() => window.postMessage({
+    type: 'agentSkillsLoaded',
+    payload: ['built-in', 'env', 'custom'].map(source => ({
+      name: 'survey', description: source.repeat(100), source, path: '/' + source,
+      skill_id: source + '@survey', has_skill_md: true,
+    })),
+  }, '*'));
+  const entries = page.locator('.skill-entry');
+  await entries.nth(2).waitFor();
+  const positions = () => entries.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().top));
+  const before = await positions();
+  assert.equal(await page.evaluate(() => window.requests.some(m => m.type === 'fetchAgentSkillDetail')), false);
+  for (const [index, source] of ['built-in', 'env'].entries()) {
+    const button = entries.nth(index).getByRole('button', { name: 'survey', exact: true });
+    await button.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    const request = await page.evaluate(() => window.requests.at(-1));
+    assert.equal(request.type, 'fetchAgentSkillDetail');
+    assert.equal(request.payload.source, source);
+    await page.evaluate(payload => window.postMessage({
+      type: 'agentSkillDetailLoaded', payload: { ...payload, skill_md: 'Preview ' + payload.source },
+    }, '*'), request.payload);
+    await dialog.getByText('Preview ' + source).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await positions(), before);
+  }
+  await page.locator('.skills-search .ant-select').click();
+  await page.locator('.ant-select-item-option').filter({ hasText: 'Workspace' }).click();
+  await entries.nth(1).waitFor({ state: 'hidden' });
+  assert.equal(await entries.count(), 1);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await entries.nth(2).waitFor();
+  await page.getByRole('button', { name: 'Scan workspace' }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'scanAgentSkills');
+  await page.getByRole('button', { name: 'Import skill' }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'importAgentSkill');
+});
+
+test('Claude search keeps the project switch, the user copy and plugin commands distinct', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await page.getByRole('textbox').fill('not-in-this-tab');
+  await page.evaluate(() => {
+    const skill = { name: 'survey', path: '/template', description: 'template', hasSkillMd: true };
+    window.postMessage({ type: 'builtinSkillsLoaded', payload: [skill] }, '*');
+    window.postMessage({ type: 'claudeCodeSkillsLoaded', payload: [
+      { ...skill, origin: 'workspace', description: 'project-only', path: '/project', files: [], active: true },
+      { ...skill, origin: 'global', description: 'user-only', path: '/user', files: [], active: false },
+    ] }, '*');
+    window.postMessage({ type: 'bundledPluginsLoaded', payload: [
+      { name: 'paper-tools', skills: [], commands: [{ name: 'feedback' }] },
+    ] }, '*');
+  });
+  await page.getByRole('tab', { name: /Claude/ }).click();
+  const input = page.getByRole('textbox');
+  assert.equal(await input.inputValue(), '');
+  const switches = page.getByRole('switch', { name: 'survey' });
+  await switches.nth(1).waitFor();
+  const tab = page.getByRole('tab', { name: /Claude/ });
+  const label = await tab.textContent();
+  await input.fill('project-only');
+  await switches.nth(1).waitFor({ state: 'hidden' });
+  assert.equal(await switches.first().isChecked(), true);
+  await switches.first().click();
+  assert.deepEqual(await page.evaluate(() => window.requests.at(-1)), {
+    type: 'setClaudeSkillActive', payload: { name: 'survey', origin: 'workspace', active: false },
+  });
+  await input.fill('user-only');
+  await page.getByText('user-only', { exact: true }).waitFor();
+  assert.equal(await switches.first().isChecked(), false);
+  await switches.first().click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).payload.origin), 'global');
+  await input.fill('/feedback');
+  await page.getByRole('heading', { name: 'paper-tools' }).waitFor();
+  assert.equal(await page.locator('.skill-entry').count(), 1);
+  assert.equal(await tab.textContent(), label);
+  await input.fill('no-match');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await switches.nth(1).waitFor();
+});
+
+test('marketplace presets are opt-in, target-specific and refresh only when the catalog is visible', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  const requests = type => page.evaluate(type => window.requests.filter(r => r.type === type).map(r => r.payload), type);
+  await page.getByRole('heading', { name: 'survey' }).waitFor();
+  assert.deepEqual(await requests('refreshMarketplace'), []);
+  const open = page.getByRole('button', { name: 'Sources', exact: true });
+  await open.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch', { name: 'tsinghua-fib-lab/AgentSociety' }).waitFor();
+  assert.equal(await dialog.getByRole('switch').count(), 1);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: /Claude/ }).click();
+  await open.click();
+  const source = dialog.getByRole('switch', { name: 'anthropics/knowledge-work-plugins' });
+  await source.click();
+  await dialog.locator('[role=switch][aria-checked=true]').waitFor();
+  const [added] = await requests('saveSkillSources');
+  assert.equal(added.target, 'claudeCode');
+  assert.equal(added.sources[0].skillsPath, 'data/skills');
+  await source.click();
+  await dialog.locator('[role=switch][aria-checked=true]').waitFor({ state: 'hidden' });
+  assert.deepEqual((await requests('saveSkillSources')).at(-1).sources, []);
+  assert.deepEqual(await requests('refreshMarketplace'), []);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: /Marketplace/ }).click();
+  await page.getByText('Install to Claude', { exact: true }).click();
+  await page.waitForFunction(() => window.requests.filter(r => r.type === 'refreshMarketplace').length === 2);
+  assert.deepEqual(await requests('refreshMarketplace'), ['agent', 'claudeCode']);
+  await page.evaluate(() => {
+    for (const target of ['claude', 'agent']) window.postMessage({ type: 'marketplaceSkillsLoaded',
+      payload: { [target]: { skills: [{ name: target, id: target, tags: [] }], errors: [] } } }, '*');
+  });
+  await page.getByRole('heading', { name: 'claude', exact: true }).waitFor();
+  await page.getByText('Install to runtime', { exact: true }).click();
+  await page.getByRole('heading', { name: 'agent', exact: true }).waitFor();
+  assert.equal((await requests('refreshMarketplace')).length, 2);
+});
+
+test('module editor distinguishes examples from schemas, protects drafts and validates snippets', async t => {
+  const page = await openView(t, 'prefillParams');
+  await page.setViewportSize({ width: 1120, height: 810 });
+  await page.evaluate(() => {
+    const doc = '**JSON Schema:**\n```json\n{"properties":{}}\n```\n**Example initialization config:**\n```json\n{"count":4}\n```';
+    const info = { class_name: 'CommonsTragedyEnv', description: 'Sample', init_description: doc };
+    window.postMessage({ command: 'initialData', classes: {
+      env_modules: { CommonsTragedyEnv: info, CustomEnv: { ...info, class_name: 'CustomEnv', is_custom: true } },
+      agents: { PersonAgent: { ...info, class_name: 'PersonAgent', init_description: '' } },
+    }, prefillParams: { env_modules: { CustomEnv: { saved: true } } } }, '*');
+  });
+  const editor = page.locator('.module-editor textarea').first();
+  const use = page.getByRole('button', { name: 'Use example' });
+  const save = page.getByRole('button', { name: 'Save prefill' });
+  await use.waitFor();
+  assert.equal(await editor.inputValue(), '');
+  assert.equal(await save.isDisabled(), true);
+  await use.click();
+  assert.deepEqual(JSON.parse(await editor.inputValue()), { count: 4 });
+  await page.getByRole('tab', { name: 'Snippet' }).click();
+  assert.deepEqual(JSON.parse(await page.locator('.module-tabs pre').innerText()), {
+    module_type: 'CommonsTragedyEnv', kwargs: { count: 4 },
+  });
+  await page.getByRole('tab', { name: 'Parameters' }).click();
+  await editor.fill('[]');
+  assert.equal(await save.isDisabled(), true);
+  await page.getByRole('tab', { name: 'Snippet' }).click();
+  assert.equal(await page.locator('.module-tabs pre').count(), 0);
+  await page.getByRole('tab', { name: 'Parameters' }).click();
+  await editor.fill('{"count":8}');
+  await page.locator('.module-option').last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await editor.press('Control+s');
+  const sent = await page.evaluate(() => window.requests.at(-1));
+  assert.deepEqual(sent, { command: 'saveClassPrefill', kind: 'env_module', type: 'CommonsTragedyEnv', params: { count: 8 } });
+  await page.evaluate(m => window.postMessage({ ...m, command: 'saveResult', success: true }, '*'), sent);
+  await page.locator('.module-option').last().click();
+  await page.getByRole('heading', { name: 'CustomEnv' }).waitFor();
+  assert.equal(await use.isDisabled(), true);
+  assert.deepEqual(JSON.parse(await editor.inputValue()), { saved: true });
+  await page.locator('.module-picker input').fill('CustomEnv');
+  await page.locator('.module-header .ant-segmented-item').last().click();
+  await page.getByRole('heading', { name: 'Person', exact: true }).waitFor();
+  assert.equal(await use.count(), 0);
+  assert.equal(await page.locator('.module-picker input').inputValue(), '');
+  for (const width of [1120, 820, 720, 360]) {
+    await page.setViewportSize({ width, height: 810 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  }
+});
+
+test('marketplace target and MCP controls keep their own actions and filters', async t => {
+  const page = await openView(t, 'skillMarketplace');
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.getByRole('tab', { name: /Marketplace/ }).click();
+  await page.evaluate(() => {
+    const skill = { name: 'fieldwork', id: 'fieldwork', description: 'notes', tags: [], author: 'Lab' };
+    window.postMessage({ type: 'marketplaceSkillsLoaded', payload: {
+      agent: { skills: [{ ...skill, installedVersion: '1', version: '2', updateAvailable: true }] },
+      claude: { skills: [skill] },
+    } }, '*');
+    window.postMessage({ type: 'mcpServersLoaded', payload: [
+      { id: 'one', name: 'Docs', url: 'https://example.org', transport: 'http', enabledClaude: true, enabledCodex: false },
+    ] }, '*');
+  });
+  await page.getByRole('button', { name: 'Review update' }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'getSkillUpdateDiff');
+  await page.getByText('Install to Claude', { exact: true }).click();
+  await page.getByRole('button', { name: /Install$/ }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'installClaudeCodeSkill');
+  await page.getByRole('tab', { name: /MCP/ }).click();
+  await page.getByRole('textbox').fill('missing');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('button', { name: 'Check endpoint' }).click();
+  assert.equal(await page.evaluate(() => window.requests.at(-1).type), 'probeMcpServer');
+  await page.getByRole('switch', { name: 'Docs · Codex' }).click();
+  assert.deepEqual(await page.evaluate(() => window.requests.at(-1)), {
+    type: 'toggleMcpServerApp', payload: { id: 'one', app: 'codex', enabled: true },
+  });
 });
 
 test('configuration shortcuts survive workspace refresh, and reset requires confirmation', async t => {
