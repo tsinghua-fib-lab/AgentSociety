@@ -4,8 +4,7 @@ import { Col, Row, message, Button, Space, Popconfirm, Modal, Dropdown, Select }
 import { parseT } from "../../components/util";
 import { useNavigate } from "react-router";
 import { Experiment } from "../../components/type";
-import { ProColumns, ProDescriptions, ProTable } from "@ant-design/pro-components";
-import { ActionType } from "@ant-design/pro-table";
+import { type ActionType, type ProColumns, ProDescriptions, ProTable } from "@ant-design/pro-components";
 import { EllipsisOutlined, ReloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { fetchCustom, postDownloadCustom } from "../../components/fetch";
 import { useTranslation } from "react-i18next";
@@ -210,7 +209,7 @@ const Page = () => {
         <>
             <Row>
                 <Col span={24}>
-                    <ProTable<Experiment>
+                    <ProTable<Experiment, { name?: string; id?: string; status?: string }>
                         actionRef={actionRef}
                         columns={columns}
                         request={async (params) => {
@@ -219,14 +218,13 @@ const Page = () => {
                                 let data = await res.json()
                                 data = data.data;
                                 if (params.name !== undefined && params.name !== '') {
-                                    console.log('params.name:', params.name)
                                     data = data.filter((d: Experiment) => d.name.includes(params.name))
                                 }
                                 if (params.id !== undefined && params.id !== '') {
                                     data = data.filter((d: Experiment) => d.id === params.id)
                                 }
-                                if (params.status !== undefined) {
-                                    data = data.filter((d: Experiment) => d.status == params.status)
+                                if (params.status !== undefined && params.status !== '') {
+                                    data = data.filter((d: Experiment) => d.status === Number(params.status))
                                 }
                                 return { data, success: true };
                             } catch (err) {

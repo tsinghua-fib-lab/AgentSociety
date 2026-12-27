@@ -31,7 +31,7 @@ async function mockApi(page: Page) {
     await page.route('https://events.mapbox.com/**', route => route.fulfill({ json: {} }));
 }
 
-for (const path of ['/agents', '/profiles', '/agent-templates', '/llms', '/workflows', '/maps', '/bill', '/skills', '/survey']) {
+for (const path of ['/agents', '/profiles', '/agent-templates', '/llms', '/workflows', '/maps', '/bill', '/console', '/skills', '/survey']) {
     test(`production route ${path} renders without runtime errors`, async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
@@ -213,4 +213,25 @@ test('skill creation keeps drafts on server errors and explains validation witho
     await page.getByRole('button', { name: /Create Skill$/ }).click();
     await expect(page.getByRole('dialog').getByLabel('Skill Name')).toBeEmpty();
     await expect(page.getByRole('dialog').getByLabel('SKILL.md Body')).toBeEmpty();
+});
+
+test('console filters experiments by name and displays their status', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/experiments', route => route.fulfill({ json: {
+        data: [
+            { id: 'e1', name: 'Morning walk', status: 1, cur_t: 60 },
+            { id: 'e2', name: 'Evening walk', status: 2, cur_t: 120 },
+        ],
+    } }));
+    await page.goto('/console');
+    const rows = page.getByRole('row');
+    await expect(rows.filter({ hasText: 'Morning walk' })).toContainText('Running');
+    await expect(rows.filter({ hasText: 'Evening walk' })).toContainText('Completed');
+    await page.getByLabel('Name', { exact: true }).fill('Evening');
+    // Ant Design can keep the fading spinner in the accessible name after loading.
+    const submit = page.getByRole('button').filter({ hasText: /^Query$/ });
+    await expect(submit).not.toHaveClass(/ant-btn-loading/);
+    await submit.click();
+    await expect(rows.filter({ hasText: 'Morning walk' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Evening walk' })).toBeVisible();
 });

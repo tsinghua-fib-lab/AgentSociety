@@ -944,7 +944,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/vscode": "^1.95.0",
     "@types/write-file-atomic": "^4.0.3",
-    "@vscode/vsce": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
     "concurrently": "^10.0.5",
     "css-loader": "^7.1.5",
     "eslint": "^10.10.0",
@@ -955,7 +955,7 @@
     "terser-webpack-plugin": "^5.6.1",
     "ts-loader": "^9.6.2",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1",
+    "typescript-eslint": "^8.75.0",
     "webpack": "^5.113.0",
     "webpack-cli": "^7.2.3",
     "ajv": "^8.17.1"
@@ -965,7 +965,7 @@
     "@ant-design/x": "^2.9.0",
     "@ant-design/x-markdown": "^2.10.0",
     "@deck.gl/core": "^9.4.1",
-    "@deck.gl/layers": "^9.4.0",
+    "@deck.gl/layers": "^9.4.2",
     "@deck.gl/react": "^9.4.0",
     "@deck.gl/widgets": "^9.4.0",
     "@luma.gl/webgpu": "^9.4.1",
@@ -984,6 +984,9 @@
     "write-file-atomic": "^8.0.0"
   },
   "overrides": {
+    "htmlparser2@10.1.0": {
+      "domutils": "^4.1.2"
+    },
     "minimatch": "^11.0.7",
     "@azure/msal-node": "^7.1.0",
     "serialize-javascript": ">=7.0.3",
@@ -1004,7 +1007,7 @@
     "katex": ">=0.18.2"
   },
   "allowScripts": {
-    "@vscode/vsce-sign@2.1.0": true,
+    "@vscode/vsce-sign@2.1.1": true,
     "keytar@7.9.0": true
   }
 }

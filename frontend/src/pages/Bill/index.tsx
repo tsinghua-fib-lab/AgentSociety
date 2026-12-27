@@ -1,8 +1,7 @@
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useState, useCallback } from "react";
 import { Card, Row, Col, Button, message, Space, Modal, InputNumber, Popconfirm } from "antd";
-import { ProTable, ProColumns } from "@ant-design/pro-components";
-import { ActionType } from "@ant-design/pro-table";
+import { type ActionType, ProTable, type ProColumns } from "@ant-design/pro-components";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchCustom } from "../../components/fetch";
@@ -251,7 +250,7 @@ const Page = () => {
 
             <Row style={{ marginTop: "16px" }}>
                 <Col span={24}>
-                    <ProTable<Bill>
+                    <ProTable<Bill, { item?: string }>
                         headerTitle={t('bill.table.title')}
                         actionRef={actionRef}
                         columns={columns}

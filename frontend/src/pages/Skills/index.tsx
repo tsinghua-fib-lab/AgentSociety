@@ -4,8 +4,7 @@ import {
   Button, message, Modal, Space, Tag,
   Form, Input, Upload, Typography,
 } from "antd";
-import { ProTable, ProColumns } from "@ant-design/pro-components";
-import { ActionType } from "@ant-design/pro-table";
+import { type ActionType, ProTable, type ProColumns } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
 import { fetchCustom } from "../../components/fetch";
 import {
