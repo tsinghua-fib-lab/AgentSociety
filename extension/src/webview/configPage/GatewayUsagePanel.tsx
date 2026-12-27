@@ -157,9 +157,10 @@ export function GatewayUsagePanel({
   );
   const costByBucket = activeAggregation.timeSeries.map((b) => costs.byDay.get(b.key) ?? null);
 
+  const needsRates = costs.missingPrice > 0 || costs.missingCachePrice > 0;
   const projection = costs.average !== null && planned !== null && planned > 0
     ? costs.average * planned : null;
-  const planExcess = budget && !budget.missing && !budget.historyFull && budget.spent < budget.limitUsd && projection
+  const planExcess = budget && !costs.missing && !budget.missing && !budget.historyFull && budget.spent < budget.limitUsd && projection
     ? Number((budget.spent + projection - budget.limitUsd).toFixed(10)) : 0;
   const successRate = React.useMemo(
     () => computeUsageSuccessRate(filteredRecords),
@@ -417,7 +418,7 @@ export function GatewayUsagePanel({
                 </Tooltip>
               </Space>
               <div style={{ ...metricTone(palette.editorForeground), fontSize: 32, margin: '6px 0' }}>
-                {costs.reported + costs.estimated ? formatCost(costs.total) : '—'}
+                {costs.priced ? formatCost(costs.total) : '—'}
               </div>
               <Text type="secondary">
                 {t('claudeCodeConfig.usageSources', {
@@ -434,12 +435,30 @@ export function GatewayUsagePanel({
                 />
                 <Text type="secondary">{t('claudeCodeConfig.usageRequests')}</Text>
               </Space>
-              <div aria-live="polite" style={{ ...metricTone(palette.linkForeground), fontSize: 22, margin: '7px 0' }}>
-                {projection === null ? '—' : formatCost(projection)}
+              <div aria-live="polite" style={{ marginTop: 7 }}>
+                {projection !== null ? (
+                  <>
+                    <div style={{ ...metricTone(palette.linkForeground), fontSize: 22, marginBottom: 7 }}>
+                      {formatCost(projection)}
+                    </div>
+                    <Text type="secondary">
+                      {costs.missing
+                        ? t('claudeCodeConfig.usagePlanSample', { priced: costs.priced, total: filteredRecords.length })
+                        : t('claudeCodeConfig.usagePlanHint')}
+                    </Text>
+                  </>
+                ) : (
+                  <Space wrap>
+                    <Text type="secondary">
+                      {costs.priced ? t('claudeCodeConfig.usagePlanEnter')
+                        : t(needsRates ? 'claudeCodeConfig.usagePlanNeedRates' : 'claudeCodeConfig.usagePlanNeedUsage')}
+                    </Text>
+                    {!costs.priced && needsRates && (
+                      <Button size="small" onClick={onGetPricing}>{t('claudeCodeConfig.usagePricingFix')}</Button>
+                    )}
+                  </Space>
+                )}
               </div>
-              <Text type="secondary" style={{ fontSize: 13 }}>
-                {t(costs.missing ? 'claudeCodeConfig.usageIncomplete' : 'claudeCodeConfig.usagePlanHint')}
-              </Text>
               {planExcess > 0 && (
                 <Text type="warning" style={{ display: 'block' }}>
                   {t('claudeCodeConfig.budgetPlanOver', { amount: formatCost(planExcess) })}
@@ -519,8 +538,8 @@ export function GatewayUsagePanel({
                           costs.missingCachePrice && t('claudeCodeConfig.usageMissingCache', { count: costs.missingCachePrice }),
                         ].filter(Boolean).join(' · ')}
                       </Text>
-                      {(costs.missingPrice > 0 || costs.missingCachePrice > 0) && (
-                        <Button size="small" onClick={onGetPricing} disabled={loading && !records.length}>{t('claudeCodeConfig.usagePricingFix')}</Button>
+                      {costs.priced > 0 && needsRates && (
+                        <Button size="small" onClick={onGetPricing}>{t('claudeCodeConfig.usagePricingFix')}</Button>
                       )}
                     </Space>
                   )}

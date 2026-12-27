@@ -303,8 +303,8 @@ msgstr ""
 " tokens are counted separately."
 
 #: ../../user_guide/cli-gateway.rst:53
-msgid "**费用估算**：优先使用上游报告的费用，包括零费用。没有报价时，按自定义、远程（OpenRouter / LiteLLM）、内置的顺序查找单价。远程定价缓存 24 小时。OpenAI 兼容请求的缓存读取与普通输入分开计费。"
-msgstr "**Cost estimates** use the charge reported by the provider, including zero. When the charge is missing, the gateway looks up custom, remote (OpenRouter or LiteLLM), then built-in rates. Remote rates are cached for 24 hours. Cache reads are billed separately from ordinary input for OpenAI-compatible requests."
+msgid "**费用估算**：优先使用上游报告的费用，包括零费用。没有报价时，按自定义、远程（OpenRouter / LiteLLM）、内置的顺序查找单价。两份远程价目表均获取成功时缓存 24 小时，仅获取一份时缓存 15 分钟。OpenAI 兼容请求的缓存读取与普通输入分开计费。计划调用按可计价请求的均价估算，缺少数据时显示样本数。上游返回的零费用也计入平均。"
+msgstr "**Cost estimates** use the charge reported by the provider, including zero. When the charge is missing, the gateway looks up custom, remote (OpenRouter or LiteLLM), then built-in rates. Remote rates are cached for 24 hours when both sources respond and for 15 minutes when only one responds. Cache reads are billed separately from ordinary input for OpenAI-compatible requests. The plan uses the average cost of priced requests, including reported zero charges. When data is incomplete, it shows the sample size."
 
 #: ../../user_guide/cli-gateway.rst:54
 msgid "**预算提醒**：按插件所在时区，合计 Claude 和 Codex 在自然日或自然月内的已知费用。达到 80% 和 100% 时会提醒，请求仍会继续。改价只影响估算金额。清空记录会重置本地已用金额，再次同步时只导入清空之后的 Claude 会话记录。"

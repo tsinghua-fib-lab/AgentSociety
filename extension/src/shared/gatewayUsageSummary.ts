@@ -66,7 +66,9 @@ export function summarizeUsageCost(records: readonly TokenUsageRecord[], pricing
       }
     }
   }
-  const missing = records.length - reported - estimated;
-  const average = records.length && !missing ? total / records.length : null;
-  return { byDay, byModel, reported, estimated, missing, noUsage, missingPrice, missingCachePrice, total, average, cacheSavings };
+  const priced = reported + estimated;
+  const missing = records.length - priced;
+  // Unknown charges contribute neither a zero nor a sample to the plan.
+  const average = priced ? total / priced : null;
+  return { byDay, byModel, reported, estimated, priced, missing, noUsage, missingPrice, missingCachePrice, total, average, cacheSavings };
 }

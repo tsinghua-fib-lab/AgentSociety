@@ -43,7 +43,7 @@ test('reported zero counts as priced and takes precedence over local prices', ()
   assert.equal(requestCost({ ...row, reportedCostUsd: -1 }, prices).source, 'estimated');
 });
 
-test('incomplete prices and absent token data suppress forecasts and fabricated savings', () => {
+test('plan averages exclude missing costs but include reported zero charges', () => {
   const partial = [
     { ...row, cacheReadTokens: 500 },
     { ...row, cacheCreationTokens: 100 },
@@ -55,7 +55,10 @@ test('incomplete prices and absent token data suppress forecasts and fabricated 
   assert.equal(costs.noUsage, 1);
   assert.equal(costs.missingPrice, 1);
   assert.equal(costs.missingCachePrice, 2);
-  assert.equal(costs.average, null);
+  assert.equal(costs.priced, 1);
+  assert.equal(costs.average, 2);
+  assert.equal(summarizeUsageCost(partial, prices).average, null);
+  assert.equal(summarizeUsageCost([...partial, { ...row, reportedCostUsd: 0 }], prices).average, 0);
   assert.equal(costs.total, 2);
   assert.equal(costs.cacheSavings, 0);
   assert.equal(summarizeUsageCost([], prices).average, null);

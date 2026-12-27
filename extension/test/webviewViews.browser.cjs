@@ -1598,6 +1598,12 @@ test('gateway pricing shows partial costs, saves overrides on acknowledgement an
   await page.waitForFunction(() => window.requests.some(m => m.command === 'gatewayGetUsage'));
   await send({ command: 'gatewayUsageData', records, prices: { custom: {}, remote } });
   const usage = page.getByRole('dialog').first();
+  const plan = usage.getByRole('spinbutton', { name: s.usagePlan });
+  const estimate = usage.locator('div[aria-live="polite"]').filter({ hasText: /average cost of/ });
+  await estimate.getByText('$200.00', { exact: true }).waitFor();
+  assert.match(await estimate.innerText(), /1 of 3 requests/);
+  await plan.fill('10');
+  await estimate.getByText('$20.00', { exact: true }).waitFor();
   const cost = usage.getByText(s.usageChartCost, { exact: true }).last();
   await cost.waitFor();
   assert.equal(await cost.locator('..').locator('input').isDisabled(), false);
@@ -1630,6 +1636,8 @@ test('gateway pricing shows partial costs, saves overrides on acknowledgement an
   await send({ command: 'gatewayPricingSaved', custom, remote });
   await edit.waitFor({ state: 'hidden' });
   assert.equal(await chart.locator('circle').count(), 2);
+  await estimate.getByText('$16.25', { exact: true }).waitFor();
+  assert.match(await estimate.innerText(), /2 of 3 requests/);
   await open();
   assert.equal(Number(await inputs.first().inputValue()), 1.25);
   await edit.getByRole('button', { name: s.usagePricingReset }).click();
@@ -1640,6 +1648,11 @@ test('gateway pricing shows partial costs, saves overrides on acknowledgement an
   await edit.waitFor({ state: 'hidden' });
   await send({ command: 'gatewayUsageData', records, prices: { custom: {}, remote: {} } });
   await chart.waitFor({ state: 'hidden' });
+  await usage.getByText(s.usagePlanNeedRates).waitFor();
+  await send({ command: 'gatewayUsageData', records: [records[1]], prices: { custom: {}, remote: {} } });
+  await usage.getByText(s.usagePlanNeedUsage).waitFor();
+  assert.equal(await usage.getByRole('button', { name: s.usagePricingFix }).count(), 0);
+  await send({ command: 'gatewayUsageData', records, prices: { custom: {}, remote: {} } });
   await usage.getByText(/Missing token usage: 1.*Missing model rates: 2/).waitFor();
   await usage.getByRole('button', { name: s.usagePricingFix }).click();
   await edit.getByText(s.usagePriceMissing).first().waitFor();
