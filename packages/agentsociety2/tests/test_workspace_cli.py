@@ -50,7 +50,7 @@ async def test_download_map_file_uses_working_official_url(
 ) -> None:
     request: dict = {}
     monkeypatch.setattr(
-        workspace.aiohttp,
+        aiohttp,
         "ClientSession",
         lambda: _FakeSession(request),
     )

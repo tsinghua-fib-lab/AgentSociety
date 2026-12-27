@@ -12,9 +12,11 @@ import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from litellm import AllMessageValues
+if TYPE_CHECKING:
+    from litellm import AllMessageValues
+
 from pydantic import BaseModel, Field
 
 from agentsociety2.agent.json_utils import loads_llm_json

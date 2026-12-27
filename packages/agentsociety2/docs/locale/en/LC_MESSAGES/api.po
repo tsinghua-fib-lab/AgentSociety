@@ -2096,12 +2096,8 @@ msgstr ""
 "Upper bound used as the Ray CPU budget hint (``ray.init(num_cpus=...)``)."
 
 #: agentsociety2.config.config.Config.LLM_RAY_MAX_WORKERS:3 of
-msgid ""
-"环境变量：``AGENTSOCIETY_LLM_RAY_MAX_WORKERS`` 默认：机器逻辑 CPU 核数（``os.cpu_count()`` "
-"）。"
-msgstr ""
-"Environment variable: ``AGENTSOCIETY_LLM_RAY_MAX_WORKERS`` Default: machine "
-"logical CPU count (``os.cpu_count()``)."
+msgid "环境变量：``AGENTSOCIETY_LLM_RAY_MAX_WORKERS`` 默认：由 Ray 检测可用 CPU，包含容器配额。"
+msgstr "Ray detects available CPUs including container quotas by default. Set ``AGENTSOCIETY_LLM_RAY_MAX_WORKERS`` to override the budget."
 
 #: agentsociety2.config.config.Config.LLM_RAY_MAX_WORKERS:6 of
 msgid ""
@@ -2124,14 +2120,8 @@ msgstr ""
 "Environment variable: ``AGENTSOCIETY_LLM_RAY_CONCURRENCY`` Default: 16"
 
 #: agentsociety2.config.config.Config.LLM_RAY_CONCURRENCY:6 of
-msgid ""
-"每个本地 ``LLMClient`` 的 AIMD 信号量由此初始并发出发进行调优。没有硬性上下限——各进程基于观测到的延迟与限流错误，通过 "
-"AIMD（加性增 / 乘性减）自由调整并发。"
-msgstr ""
-"The starting concurrency each local ``LLMClient`` AIMD semaphore tunes from."
-" There is no hard upper/lower cap — each process adjusts its concurrency "
-"freely via AIMD (additive increase / multiplicative decrease) based on "
-"observed latency and rate-limit errors."
+msgid "每个本地 ``LLMClient`` 的 AIMD 信号量由此初始并发出发进行调优。各进程按延迟与限流错误调整并发。启用共享配额后，单个客户端的并发也受该配额限制。"
+msgstr "Each local ``LLMClient`` starts its AIMD semaphore at this concurrency and adjusts for latency and rate limits. A shared quota also caps each client when enabled."
 
 #: agentsociety2.config.config.Config.CODE_EXEC_TIMEOUT:1 of
 msgid "生成的代码与工具的执行时限（秒）。process 后端强制硬性墙钟时限； inprocess 使用协作式 Python 检查。"
@@ -2184,18 +2174,8 @@ msgid "环境变量：``AGENTSOCIETY_BATCH_SIZE`` 默认：256"
 msgstr "Environment variable: ``AGENTSOCIETY_BATCH_SIZE`` Default: 256"
 
 #: agentsociety2.config.config.Config.BATCH_SIZE:6 of
-msgid ""
-"每个仿真 tick 把 agent id 列表按该大小分片，每片提交一个 Ray Task （``tasks = ceil(N / "
-"BATCH_SIZE)`` ）。并发运行的 task 至多 ``LLM_RAY_MAX_WORKERS`` 个，因此应选取满足 ``ceil(N / "
-"BATCH_SIZE) >= LLM_RAY_MAX_WORKERS`` 的取值以喂饱 worker；否则部分 worker "
-"会闲置。分片过小增加调度开销；过大则一个慢 agent 会拖住整个分片。"
-msgstr ""
-"Each simulation tick chunks the agent id list into batches of this size and "
-"submits one Ray Task per chunk (``tasks = ceil(N / BATCH_SIZE)``). At most "
-"``LLM_RAY_MAX_WORKERS`` tasks run concurrently, so choose a size where "
-"``ceil(N / BATCH_SIZE) >= LLM_RAY_MAX_WORKERS`` to saturate the workers; "
-"otherwise some workers sit idle. Smaller batches add scheduling overhead; "
-"larger batches mean one slow agent can stall its whole batch."
+msgid "每个仿真 tick 把 agent id 列表按该大小分片，每片提交一个 Ray Task （``tasks = ceil(N / BATCH_SIZE)`` ）。并发运行的批次数受 Ray CPU 预算限制。 批内智能体已并发执行。小批次可提高长实验的并行度，也会增加启动和调度开销。"
+msgstr "Each tick submits one Ray task per batch (``tasks = ceil(N / BATCH_SIZE)``). The Ray CPU budget limits concurrent batches. Agents within a batch already run concurrently. Smaller batches can increase parallelism on long runs at the cost of startup and scheduling overhead."
 
 #: agentsociety2.config.config.Config.WORKSPACE_READ_MAX_BYTES:1 of
 msgid "agent ``read`` 工具返回字节数的硬上限。"
@@ -6673,14 +6653,8 @@ msgstr ""
 "``agent_ids``, and never keeps resident agent objects in the main process."
 
 #: agentsociety2.society.society.AgentSociety:6 of
-msgid ""
-"``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内顺序执行（每个 "
-"agent 是 LLM-bound，顺序无妨）。"
-msgstr ""
-"On every tick, ``step`` splits agents into batches and submits "
-"``step_agent_batch`` Ray Tasks for parallel execution across workers. Agents"
-" within a batch run sequentially; each agent is LLM-bound, so this is "
-"acceptable."
+msgid "``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内通过 ``asyncio.gather`` 并发执行。"
+msgstr "On every tick, ``step`` submits ``step_agent_batch`` tasks across workers. Agents in each batch run concurrently via ``asyncio.gather``."
 
 #: agentsociety2.society.society.AgentSociety:7 of
 msgid ""

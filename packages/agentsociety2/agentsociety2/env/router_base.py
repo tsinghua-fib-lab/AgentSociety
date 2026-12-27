@@ -28,6 +28,8 @@ Example::
     ctx, answer = await router.ask(ctx, "查询天气信息", readonly=True)
 """
 
+from __future__ import annotations
+
 import asyncio
 import os
 import time
@@ -41,19 +43,19 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Literal,
-    Optional,
     TypeVar,
     overload,
 )
 
 if TYPE_CHECKING:
+    import litellm
+    import litellm.litellm_core_utils.streaming_handler
+    import litellm.types.utils
+
     from agentsociety2.storage import ReplayWriter
 
 import black
 import yaml
-from litellm import AllMessageValues
-from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
-from litellm.types.utils import ModelResponse
 from pydantic import BaseModel, ValidationError
 
 from agentsociety2.agent.json_utils import loads_llm_json
@@ -67,7 +69,7 @@ from agentsociety2.env.function_parser import FunctionParser, FunctionParts
 from agentsociety2.env.pydantic_collector import PydanticModelCollector
 from agentsociety2.logger import get_logger
 
-T = TypeVar("T", bound=BaseModel)
+ValidatedModelT = TypeVar("ValidatedModelT", bound=BaseModel)
 
 
 def _env_skill_catalog_row(skill_md: Path, *, module_name: str) -> str:
@@ -181,7 +183,7 @@ class RouterBase(ABC):
         env_modules: list[EnvBase],
         max_steps: int = 10,
         max_llm_call_retry: int = 10,
-        replay_writer: Optional["ReplayWriter"] = None,
+        replay_writer: ReplayWriter | None = None,
         llm_clients_spec: dict[str, Any] | None = None,
     ):
         """创建路由器实例。
@@ -552,7 +554,7 @@ class RouterBase(ABC):
 
     # ==================== Replay Data Methods ====================
 
-    def set_replay_writer(self, writer: "ReplayWriter") -> None:
+    def set_replay_writer(self, writer: ReplayWriter) -> None:
         """为所有环境模块设置回放写入器。
 
         :param writer: :class:`~agentsociety2.storage.ReplayWriter` 实例。
@@ -580,26 +582,26 @@ class RouterBase(ABC):
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: Literal[False] = False,
         **kwargs: Any,
-    ) -> ModelResponse:
+    ) -> litellm.types.utils.ModelResponse:
         raise NotImplementedError
 
     @overload
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: Literal[True] = True,
         **kwargs: Any,
-    ) -> CustomStreamWrapper:
+    ) -> litellm.litellm_core_utils.streaming_handler.CustomStreamWrapper:
         raise NotImplementedError
 
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: bool = False,
         max_retries: int | None = None,
         base_delay: float = 1.0,
@@ -651,7 +653,7 @@ class RouterBase(ABC):
     async def acompletion_with_system_prompt(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         **kwargs: Any,
     ):
         """发送补全请求并自动在最前追加 router system prompt。
@@ -661,7 +663,7 @@ class RouterBase(ABC):
         :returns: LLM 响应对象。
         """
         system_prompt = self.get_system_prompt()
-        request_messages: list[AllMessageValues] = [
+        request_messages: list[litellm.AllMessageValues] = [
             {"role": "system", "content": system_prompt},
             *messages.copy(),  # type: ignore
         ]
@@ -676,14 +678,14 @@ class RouterBase(ABC):
     async def acompletion_with_pydantic_validation(
         self,
         model: Literal["coder", "summary"],
-        model_type: type[T],
-        messages: list[AllMessageValues],
+        model_type: type[ValidatedModelT],
+        messages: list[litellm.AllMessageValues],
         max_retries: int = 10,
         base_delay: float = 1.0,
         max_delay: float = 60.0,
         error_feedback_prompt: str | None = None,
         **kwargs: Any,
-    ) -> T:
+    ) -> ValidatedModelT:
         """发送补全并校验为指定 Pydantic 模型（失败时自动反馈并重试）。
 
         :param model: ``coder`` 或 ``summary`` 。
@@ -726,7 +728,7 @@ Your corrected response:
             try:
                 # Add system prompt
                 system_prompt = self.get_system_prompt()
-                request_messages: list[AllMessageValues] = [
+                request_messages: list[litellm.AllMessageValues] = [
                     {"role": "system", "content": system_prompt},
                     *conversation_messages.copy(),  # type: ignore
                 ]
@@ -975,7 +977,7 @@ Environment skill catalog:
 
 Generated world description:"""
 
-            dialog: list[AllMessageValues] = [{"role": "user", "content": prompt}]
+            dialog: list[litellm.AllMessageValues] = [{"role": "user", "content": prompt}]
             completion_kwargs: dict[str, Any] = {
                 "model": "summary",
                 "messages": dialog,
@@ -1517,7 +1519,7 @@ Final Answer:"""
         # logger.info(prompt)
         # logger.info("--------------------------------")
 
-        dialog: list[AllMessageValues] = [{"role": "user", "content": prompt}]
+        dialog: list[litellm.AllMessageValues] = [{"role": "user", "content": prompt}]
 
         response = await self.acompletion_with_pydantic_validation(
             model="summary",

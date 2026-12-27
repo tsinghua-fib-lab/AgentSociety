@@ -18,8 +18,6 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-import aiohttp
-
 BEIJING_MAP_URL = "https://cloud.tsinghua.edu.cn/f/f5c777485d2748fa8535/?dl=1"
 
 
@@ -297,6 +295,8 @@ async def download_map_file(target_dir: Path, timeout: int = 300) -> dict:
     data_dir.mkdir(parents=True, exist_ok=True)
     map_file_path = data_dir / "beijing_map.pb"
 
+    import aiohttp
+
     tmp_path = map_file_path.with_name(f".{map_file_path.name}.{os.getpid()}.tmp")
     try:
         async with (
@@ -338,15 +338,10 @@ def create_module_info_files(target_dir: Path) -> dict:
     result = {"success": False, "message": "", "created": [], "errors": []}
 
     try:
-        from agentsociety2.registry import (
-            discover_and_register_builtin_modules,
-            get_registry,
-        )
+        from agentsociety2.registry import get_registry
 
-        # 确保内置模块已加载
+        # Both list methods share the registry's lazy initialization.
         registry = get_registry()
-        if not registry._builtin_loaded:
-            discover_and_register_builtin_modules(registry)
 
         # 创建目录
         agents_dir = target_dir / ".agentsociety" / "agent_classes"

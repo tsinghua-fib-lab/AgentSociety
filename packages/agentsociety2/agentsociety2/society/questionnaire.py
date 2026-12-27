@@ -7,13 +7,15 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
-from agentsociety2.agent import AgentBase
 from agentsociety2.agent.json_utils import loads_llm_json
 from agentsociety2.society.models import QuestionItem
+
+if TYPE_CHECKING:
+    from agentsociety2.agent import AgentBase
 
 __all__ = [
     "AgentQuestionnaireResult",

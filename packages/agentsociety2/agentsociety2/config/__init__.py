@@ -22,8 +22,8 @@
 - ``AGENTSOCIETY_LLM_MODEL``: 默认模型名称
 - ``AGENTSOCIETY_CODER_LLM_*``: Coder 角色配置
 - ``AGENTSOCIETY_EMBEDDING_*``: Embedding 模型配置
-- ``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``: Ray CPU 预算上限提示，默认机器 CPU 核数
-- ``AGENTSOCIETY_LLM_RAY_CONCURRENCY``: 每个本地 LLMClient 的 AIMD 初始并发（默认 16，无硬上下限）
+- ``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``: Ray CPU 预算上限提示，默认由 Ray 检测可用 CPU
+- ``AGENTSOCIETY_LLM_RAY_CONCURRENCY``: 每个本地 LLMClient 的 AIMD 初始并发（默认 16，受共享配额约束）
 - ``AGENTSOCIETY_BATCH_SIZE``: 每个 step_agent_batch Ray Task 处理的 agent 数（默认 256）
 """
 

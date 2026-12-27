@@ -312,6 +312,10 @@ class AgentBase(ABC):
     - :meth:`step`
     """
 
+    # Opt in only when the first tick always needs a model. Ray workers can
+    # then import the client library while the environment actor starts.
+    preload_llm = False
+
     # Subclasses may narrow the tools offered during read-only questions.
     _readonly_tool_allowlist: frozenset[str] | None = None
 

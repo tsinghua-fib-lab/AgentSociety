@@ -19,11 +19,12 @@ import os
 import re
 import sys
 from functools import cache
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
-from litellm.router import Router
+if TYPE_CHECKING:
+    import litellm.router
 
 from agentsociety2.logger import get_logger, setup_litellm_logging
 
@@ -58,30 +59,24 @@ def _env_int(name: str, default: int) -> int:
     :param default: 环境变量缺失时的默认值。
     :returns: 解析后的整数；非法值记录错误并回退默认值。
     """
-    raw = os.getenv(name)
-    if not raw or not raw.strip():
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        _record_config_error(f"{name} must be an integer, got {raw!r}")
-        return default
+    value = _env_optional_int(name)
+    return default if value is None else value
 
 
-def _env_int_or_cpu(name: str) -> int:
-    """读取整型环境变量；未设置或为空时回退到机器逻辑 CPU 核数。
+def _env_optional_int(name: str) -> int | None:
+    """解析可选整数，保留未设置与显式配置的区别。
 
     :param name: 环境变量名。
-    :returns: 解析后的整数；非法值记录错误并回退 CPU 核数。
+    :returns: 整数值，缺失或非法时返回 None。
     """
     raw = os.getenv(name)
     if not raw or not raw.strip():
-        return os.cpu_count() or 1
+        return None
     try:
         return int(raw)
     except ValueError:
         _record_config_error(f"{name} must be an integer, got {raw!r}")
-        return os.cpu_count() or 1
+        return None
 
 
 def _env_str(name: str) -> str | None:
@@ -467,11 +462,13 @@ class Config:
 
     # Ray / local LLM dispatch configuration. Clients build litellm Routers in
     # their own process / event loop.
-    LLM_RAY_MAX_WORKERS: int = _env_int_or_cpu("AGENTSOCIETY_LLM_RAY_MAX_WORKERS")
+    LLM_RAY_MAX_WORKERS: int | None = _env_optional_int(
+        "AGENTSOCIETY_LLM_RAY_MAX_WORKERS"
+    )
     """作为 Ray CPU 预算提示的上限（``ray.init(num_cpus=...)`` ）。
 
     环境变量：``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``
-    默认：机器逻辑 CPU 核数（``os.cpu_count()`` ）。
+    默认：由 Ray 检测可用 CPU，包含容器配额。
 
     限制每个 tick 并发运行的 ``step_agent_batch`` Ray Task 数（每个
     ``BATCH_SIZE`` 大小的 agent 分片一个 task）。可将其调低到物理核数之下，为 driver、env-router actor 以及 trace/replay actor 留出余量。
@@ -483,7 +480,7 @@ class Config:
     环境变量：``AGENTSOCIETY_LLM_RAY_CONCURRENCY``
     默认：16
 
-    每个本地 ``LLMClient`` 的 AIMD 信号量由此初始并发出发进行调优。没有硬性上下限——各进程基于观测到的延迟与限流错误，通过 AIMD（加性增 / 乘性减）自由调整并发。
+    每个本地 ``LLMClient`` 的 AIMD 信号量由此初始并发出发进行调优。各进程按延迟与限流错误调整并发。启用共享配额后，单个客户端的并发也受该配额限制。
     """
 
     CODE_EXEC_TIMEOUT: int = _env_int("AGENTSOCIETY_CODE_EXEC_TIMEOUT", 10)
@@ -522,9 +519,8 @@ class Config:
     默认：256
 
     每个仿真 tick 把 agent id 列表按该大小分片，每片提交一个 Ray Task
-    （``tasks = ceil(N / BATCH_SIZE)`` ）。并发运行的 task 至多
-    ``LLM_RAY_MAX_WORKERS`` 个，因此应选取满足
-    ``ceil(N / BATCH_SIZE) >= LLM_RAY_MAX_WORKERS`` 的取值以喂饱 worker；否则部分 worker 会闲置。分片过小增加调度开销；过大则一个慢 agent 会拖住整个分片。
+    （``tasks = ceil(N / BATCH_SIZE)`` ）。并发运行的批次数受 Ray CPU 预算限制。
+    批内智能体已并发执行。小批次可提高长实验的并行度，也会增加启动和调度开销。
     """
 
     WORKSPACE_READ_MAX_BYTES: int = _env_int(
@@ -616,13 +612,15 @@ class Config:
     """
 
     @classmethod
-    def get_router(cls, model_type: Literal["default", "coder"] = "default") -> Router:
+    def get_router(cls, model_type: Literal["default", "coder"] = "default") -> litellm.router.Router:
         """获取指定用途的 LLM Router（不做全局缓存）。
 
         :param model_type: ``default`` / ``coder`` 。
         :returns: LiteLLM :class:`litellm.router.Router` 实例。
         :raises ValueError: 当所需 API key 未配置时抛出。
         """
+        from litellm.router import Router
+
         _initialize_litellm_logging()
 
         from agentsociety2.config.llm_dispatcher import ThinkingSettings
@@ -749,7 +747,7 @@ class Config:
         )
 
     @classmethod
-    def get_default_router(cls) -> Router:
+    def get_default_router(cls) -> litellm.router.Router:
         """:returns: 默认用途的 LLM Router。"""
         return cls.get_router("default")
 
@@ -776,10 +774,10 @@ class Config:
 
 
 # Keep the current deployment per role across calls at the same temperature.
-_role_routers: dict[str, tuple[tuple[Any, ...], Router]] = {}
+_role_routers: dict[str, tuple[tuple[Any, ...], litellm.router.Router]] = {}
 
 
-def get_llm_router(model_type: str = "default") -> Router:
+def get_llm_router(model_type: str = "default") -> litellm.router.Router:
     """按角色复用 Router，切换请求温度后使用新的部署配置。
 
     :param model_type: ``default`` / ``coder`` 。
@@ -831,7 +829,7 @@ def get_llm_connection(
     return Config.LLM_API_BASE, Config.LLM_API_KEY, Config.LLM_MODEL
 
 
-def get_llm_router_and_model(model_type: str = "default") -> tuple[Router, str]:
+def get_llm_router_and_model(model_type: str = "default") -> tuple[litellm.router.Router, str]:
     """同时获取 Router 与模型名（Router 使用缓存）。
 
     :param model_type: ``default`` / ``coder`` 。

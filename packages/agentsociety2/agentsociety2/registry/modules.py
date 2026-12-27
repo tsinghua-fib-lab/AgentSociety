@@ -119,41 +119,12 @@ def _discover_contrib_env_modules() -> dict[str, type[EnvBase]]:
 
     :returns: ``{class_name: class}`` 映射。
     """
-    modules = {}
+    # The public exports list the environments, including those implemented
+    # in subpackages. Walking their internals also imports unrelated training
+    # code (torch, sklearn, ...) in every Ray process.
+    from agentsociety2.contrib import env
 
-    try:
-        from agentsociety2.contrib import env as env_package
-
-        # Walk through all modules in contrib.env
-        for _importer, modname, _ispkg in pkgutil.walk_packages(
-            env_package.__path__, env_package.__name__ + "."
-        ):
-            if modname.startswith("__"):
-                continue
-
-            try:
-                module = importlib.import_module(modname)
-
-                # Find EnvBase subclasses in this module
-                for name, obj in vars(module).items():
-                    if (
-                        isinstance(obj, type)
-                        and issubclass(obj, EnvBase)
-                        and obj is not EnvBase
-                        and obj.__module__ == modname
-                    ):
-                        # Use class name directly as the key
-                        if name and name not in modules:
-                            modules[name] = obj
-                            logger.debug(f"Discovered env module: {name}")
-
-            except Exception as e:
-                logger.debug(f"Failed to import {modname}: {e}")
-
-    except ImportError as e:
-        logger.warning(f"Failed to import contrib.env: {e}")
-
-    return modules
+    return {name: getattr(env, name) for name in env.__all__}
 
 
 def _discover_contrib_agents() -> dict[str, type[AgentBase]]:

@@ -206,14 +206,14 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
 .. code-block:: bash
 
    # Ray CPU 预算（ray.init 的 num_cpus）：封顶每 tick 同时运行的 step_agent_batch
-   # Ray Task 数。默认取机器 CPU 核数；调低可为 driver / env actor / trace 留出空间。
+   # Ray Task 数。默认由 Ray 检测可用 CPU 和容器配额。可调低以留出资源。
    # export AGENTSOCIETY_LLM_RAY_MAX_WORKERS=8
 
-   # 每个本地 LLMClient 的 AIMD 初始并发；无人工上下限，由 AIMD 依延迟/限流自由自调节。
+   # 每个本地 LLMClient 的 AIMD 初始并发，按延迟和限流情况调整。
    export AGENTSOCIETY_LLM_RAY_CONCURRENCY=16
 
    # 每个 step_agent_batch Ray Task 处理的 agent 数；task 数 = ⌈N / BATCH_SIZE⌉，
-   # 应 ≥ 同时运行的 worker 数才能打满 CPU（CLI --batch-size 可覆盖）。
+   # 短实验先用默认值。比较稳态吞吐时再尝试减小批次（CLI --batch-size）。
    # export AGENTSOCIETY_BATCH_SIZE=256
 
    # AIMD “慢调用”判定
@@ -222,7 +222,7 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
 
 .. note::
 
-   ``AGENTSOCIETY_LLM_RAY_CONCURRENCY`` 只是 AIMD 的起点，没有人工上下限——每进程并发会根据近期响应调整，并在延迟或限流恶化时回退。若网关有严格 QPS 上限可调低起点；实际总并发还取决于同时运行的 Ray task 数（``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``）。
+   ``AGENTSOCIETY_LLM_RAY_CONCURRENCY`` 只是 AIMD 的起点。设置正整数 ``AGENTSOCIETY_SHARED_LLM_QUOTA`` 后，共用同一配额文件的进程会限制同时在途的请求总数，本地并发也不会超过此值。它不限制每秒请求数。总并发还取决于同时运行的 Ray task 数（``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``）。
 
 .. _standalone-backend:
 

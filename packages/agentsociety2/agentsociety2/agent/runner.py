@@ -37,6 +37,7 @@ import logging
 import os
 from collections.abc import Callable
 from datetime import datetime
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -55,6 +56,7 @@ def _ray_remote(fn: _F) -> _F:
 
 
 __all__ = [
+    "check_agent_workspaces",
     "create_agents_batch",
     "questionnaire_agent_batch",
     "step_agent_batch",
@@ -99,6 +101,9 @@ def _resolve_agent_class(
             f"Agent class '{agent_class_name}' not found in registry; "
             "ensure the module is discovered before submitting tasks."
         )
+    if getattr(cls, "preload_llm", False):
+        # Import only. Routers, credentials and event loops stay per task.
+        import_module("litellm")
     return cls
 
 
@@ -342,6 +347,7 @@ def step_agent_batch(
     tick: int,
     t: datetime,
     service_proxy: ServiceProxy,
+    llm_limit: int | None = None,
 ) -> dict[str, Any]:
     """为批内每个 agent id 运行一次 ``step`` 。
 
@@ -358,6 +364,7 @@ def step_agent_batch(
     :param t: 当前仿真时间。
     :param service_proxy: 共享服务句柄(env / llm / trace / replay),
         注入式提供,任务内从不重建。
+    :param llm_limit: 同一批上轮限流后建议的起始并发。
     :returns: ``results`` 下存放每个 agent 的结果::
 
         {"id": int, "ok": True, "summary": str}
@@ -366,6 +373,11 @@ def step_agent_batch(
         只有轻量摘要跨回驱动端,没有 agent 对象。同时携带本任务进程的
         token 使用增量(``token_stats``)回驱动端,以便跨所有批次聚合。
     """
+    from agentsociety2.config.llm_dispatcher import LLMClient
+
+    client = service_proxy.llm.default
+    if isinstance(client, LLMClient):
+        client._batch_limit = llm_limit
     results = asyncio.run(
         _step_agent_batch_async(
             agent_ids,
@@ -378,7 +390,31 @@ def step_agent_batch(
     )
     # Drain this task's LLM clients' token stats (a delta since the last drain)
     # and return them alongside the per-agent results — no actor, no extra RPC.
-    return {"results": results, "token_stats": service_proxy.take_token_stats()}
+    return {
+        "results": results,
+        "token_stats": service_proxy.take_token_stats(),
+        "llm_limit": client._next_batch_limit() if isinstance(client, LLMClient) else None,
+    }
+
+
+def _check_agent_workspaces(
+    agent_ids: list[int], workspace_root: str, agent_class_name: str
+) -> None:
+    """Check a resumed batch on a worker without creating or stepping agents.
+
+    :param agent_ids: IDs from the saved batch.
+    :param workspace_root: Directory containing the agent workspaces.
+    :param agent_class_name: Registered class in the checkpoint.
+    :raises FileNotFoundError: An agent directory is missing on the worker.
+    """
+    _resolve_agent_class(agent_class_name, workspace_root)
+    for agent_id in agent_ids:
+        path = _workspace_for(workspace_root, agent_id)
+        if not path.is_dir():
+            raise FileNotFoundError(f"Cannot resume: missing agent workspace {path}")
+
+
+check_agent_workspaces = _ray_remote(_check_agent_workspaces)
 
 
 @_ray_remote

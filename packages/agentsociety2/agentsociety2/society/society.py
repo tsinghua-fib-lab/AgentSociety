@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentsociety2.agent.runner import (
+    check_agent_workspaces,
     create_agents_batch,
     questionnaire_agent_batch,
     step_agent_batch,
@@ -107,7 +108,7 @@ class AgentSociety:
     AgentSociety 是框架的核心类，负责管理仿真生命周期：
 
     - 持有 ``agent_specs`` （元数据含 id / profile / config）与 ``agent_ids``，绝不在主进程常驻 agent 对象。
-    - ``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内顺序执行（每个 agent 是 LLM-bound，顺序无妨）。
+    - ``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内通过 ``asyncio.gather`` 并发执行。
     - ``ask`` / ``intervene`` / ``run_questionnaire`` 为低频外部查询，按需在主进程
       ``from_workspace`` 重建目标 agent （workspace 在本地磁盘）。状态落盘使用 ``to_workspace`` / ``from_workspace`` （society 级 checkpoint）。
 
@@ -192,6 +193,8 @@ class AgentSociety:
             batch_size if batch_size is not None else Config.BATCH_SIZE
         )
         self._batch_size = max(1, int(resolved_batch_size))
+        # Agent IDs and batch boundaries are fixed for this simulation.
+        self._batch_llm_limits: dict[int, int] = {}
         self._enable_replay = enable_replay
 
         # env 模块类型 + init kwargs：写入 SOCIETY.json，resume 时据此重建 env 模块。
@@ -630,11 +633,19 @@ class AgentSociety:
             except Exception:
                 logger.debug("Failed to set replay writer on env router", exc_info=True)
 
-        # Ensure workspace_root exists before tasks write into it.
-        self._workspace_root.mkdir(parents=True, exist_ok=True)
-
-        # Batch-create agent workspaces (no agent objects in this process).
-        await self._create_agent_workspaces()
+        if self._resumed:
+            # Resolve the saved class on workers while the env actor starts.
+            # Fail before a tick can partially update a damaged workspace.
+            checks = [
+                check_agent_workspaces.remote(
+                    ids, str(self._workspace_root), self._agent_class_name
+                )
+                for ids in _chunked(self._agent_ids, self._batch_size)
+            ]
+            await asyncio.gather(*(self._await_ref(ref) for ref in checks))
+        else:
+            self._workspace_root.mkdir(parents=True, exist_ok=True)
+            await self._create_agent_workspaces()
 
         await self._env_router.init(self._t)
 
@@ -1006,6 +1017,7 @@ class AgentSociety:
                         tick,
                         self._t,
                         proxy,
+                        self._batch_llm_limits.get(ids[0]),
                     )
                 )
         # Await all batches. Each batch returns {"results", "token_stats"};
@@ -1039,6 +1051,10 @@ class AgentSociety:
                     continue
                 if not isinstance(br, dict):
                     continue
+                if br.get("llm_limit") is None:
+                    self._batch_llm_limits.pop(ids[0], None)
+                else:
+                    self._batch_llm_limits[ids[0]] = br["llm_limit"]
                 if br.get("token_stats"):
                     self._token_stats = merge_token_stats(
                         self._token_stats, br["token_stats"]

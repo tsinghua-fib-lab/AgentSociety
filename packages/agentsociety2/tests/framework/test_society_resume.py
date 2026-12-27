@@ -314,3 +314,37 @@ async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
     assert env2.round_number == 1
     assert len(env2.round_history) == 1
     assert env2._step_counter == 2
+
+
+@pytest.mark.asyncio
+async def test_resume_checks_worker_paths_before_any_tick(tmp_path, monkeypatch):
+    from agentsociety2.agent.runner import _check_agent_workspaces
+
+    _write_checkpoint(tmp_path)
+    cursor = (tmp_path / "SOCIETY_STEP.json").read_bytes()
+    router = SimpleNamespace(init=AsyncMock())
+    society = await AgentSociety.from_workspace(
+        tmp_path, env_router=router, service_proxy=SimpleNamespace(replay=None)
+    )
+    monkeypatch.setattr(
+        "agentsociety2.config.llm_dispatcher.init_dispatchers", AsyncMock()
+    )
+    check = AsyncMock(side_effect=_check_agent_workspaces)
+    monkeypatch.setattr(
+        "agentsociety2.society.society.check_agent_workspaces",
+        SimpleNamespace(remote=check),
+    )
+    with pytest.raises(FileNotFoundError, match="agent_0001"):
+        await society.init()
+    router.init.assert_not_awaited()
+    assert not (tmp_path / "agents").exists()
+
+    agent = tmp_path / "agents" / "agent_0001"
+    agent.mkdir(parents=True)
+    state = agent / "AGENT.json"
+    state.write_text('{"step_count": 7}')
+    await society.init()
+    router.init.assert_awaited_once()
+    check.assert_awaited_with([1], str(tmp_path / "agents"), "PersonAgent")
+    assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
+    assert state.read_text() == '{"step_count": 7}'

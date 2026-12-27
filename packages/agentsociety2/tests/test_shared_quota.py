@@ -316,3 +316,124 @@ async def test_connection_retry_backs_off_without_holding_capacity(monkeypatch, 
     assert waits == [1, 1.5]
     assert client._router.acompletion.await_count == 3
     assert Path(d._SHARED_QUOTA_FILE).read_text() == "0"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("quota", "initial", "after_round"), [(0, 8, 9), (3, 3, 3)])
+async def test_local_capacity_respects_shared_quota(
+    monkeypatch, tmp_path, quota, initial, after_round
+):
+    from agentsociety2.config import llm_dispatcher as d
+
+    _patch_env(monkeypatch, tmp_path, quota)
+    monkeypatch.setattr(d.Config, "LLM_RAY_CONCURRENCY", 8)
+    monkeypatch.setattr(d, "_build_router", lambda *args: object())
+    client = d.LLMClient("test", "http://localhost:1", "test")
+    client._ensure_runtime()
+    assert client._sem.limit == initial
+    for _ in range(20):
+        await client._sem.acquire()
+        await client._sem.release()
+    assert client._sem.limit == after_round
+
+
+@pytest.mark.asyncio
+async def test_busy_counter_does_not_wait_for_a_full_quota_poll(monkeypatch, tmp_path):
+    import fcntl
+
+    from agentsociety2.config import llm_dispatcher as d
+
+    _patch_env(monkeypatch, tmp_path, limit=1)
+    monkeypatch.setattr(d, "_SHARED_QUOTA_POLL", 10)
+    with open(d._SHARED_QUOTA_FILE, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        waiter = asyncio.create_task(d._acquire_shared_quota())
+        await asyncio.sleep(0)
+        assert not waiter.done()
+    await asyncio.wait_for(waiter, timeout=1)
+    d._release_shared_quota()
+
+
+@pytest.mark.asyncio
+async def test_short_batches_carry_backpressure_then_recover():
+    from agentsociety2.config.llm_dispatcher import AdaptiveSemaphore
+
+    async def batch(start, demand, rejected, quota=None):
+        sem = AdaptiveSemaphore(initial=start, max_limit=quota)
+        for _ in range(demand):
+            await sem.acquire()
+        for i in range(demand):
+            await sem.release(overloaded=i < rejected)
+        return sem._next_batch_limit(16)
+
+    assert await batch(16, 8, 0) is None
+    assert await batch(16, 8, 4) == 5
+    assert await batch(5, 5, 2) == 3
+    assert await batch(3, 2, 0) == 3
+    assert await batch(3, 3, 0) == 4
+    assert await batch(4, 4, 0, quota=4) is None
+    assert await batch(1, 1, 1) == 1
+    assert await batch(15, 15, 0) is None
+
+
+@pytest.mark.asyncio
+async def test_completed_aimd_round_does_not_decrease_twice():
+    from agentsociety2.config.llm_dispatcher import AdaptiveSemaphore
+
+    sem = AdaptiveSemaphore(initial=10, min_round_size=10)
+    for _ in range(10):
+        await sem.acquire()
+    for i in range(10):
+        await sem.release(overloaded=i < 5)
+    assert sem.limit == sem._next_batch_limit(10) == 7
+
+
+@pytest.mark.asyncio
+async def test_gateway_retry_after_and_explicit_zero_retries(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agentsociety2.config import llm_dispatcher as d
+
+    error = RuntimeError("gateway busy")
+    error.status_code = 429
+    error.response = SimpleNamespace(headers={"Retry-After": "2"})
+    router = AsyncMock()
+    router.acompletion.side_effect = error
+    monkeypatch.setattr(d, "_build_router", lambda *args: router)
+    monkeypatch.setattr(d, "_SHARED_QUOTA_LIMIT", 0)
+    sleep = AsyncMock()
+    monkeypatch.setattr(d.asyncio, "sleep", sleep)
+    client = d.LLMClient("test", "http://localhost:1", "test")
+    with pytest.raises(d.LLMDispatchError) as exc:
+        await client.call(max_retries=0)
+    assert exc.value.rate_limit_like
+    router.acompletion.assert_awaited_once()
+    sleep.assert_not_awaited()
+    with pytest.raises(d.LLMDispatchError):
+        await client.call(max_retries=1)
+    sleep.assert_awaited_once_with(2)
+    assert client._sem.in_flight == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("too_long", [True, False])
+async def test_ray_startup_error_keeps_cause_and_restores_environment(monkeypatch, too_long):
+    from unittest.mock import Mock
+
+    import ray
+    from ray._private import ray_constants
+
+    from agentsociety2.config.llm_dispatcher import init_dispatchers
+
+    error = OSError("AF_UNIX path length cannot exceed 107 bytes" if too_long else "disk full")
+    monkeypatch.setattr(ray, "is_initialized", lambda: False)
+    monkeypatch.setattr(ray, "init", Mock(side_effect=error))
+    monkeypatch.setattr(ray_constants, "RAY_ENABLE_UV_RUN_RUNTIME_ENV", True)
+    monkeypatch.setenv("RAY_ENABLE_UV_RUN_RUNTIME_ENV", "1")
+    with pytest.raises(OSError) as raised:
+        await init_dispatchers()
+    assert raised.value is error
+    assert ("RAY_TMPDIR" in str(getattr(error, "__notes__", []))) == too_long
+    assert os.environ["RAY_ENABLE_UV_RUN_RUNTIME_ENV"] == "1"
+    assert ray_constants.RAY_ENABLE_UV_RUN_RUNTIME_ENV is True

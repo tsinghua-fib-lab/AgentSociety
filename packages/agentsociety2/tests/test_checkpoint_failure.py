@@ -64,13 +64,12 @@ async def test_cli_records_failure_before_stats_and_recreates_artifacts(
         current_time=datetime(2018, 6, 13, 23, 30),
         _step_failure_count=0,
     )
-    monkeypatch.setattr(cli, "AgentSociety", Mock(return_value=soc))
+    monkeypatch.setattr("agentsociety2.society.society.AgentSociety", Mock(return_value=soc))
     monkeypatch.setattr(
-        cli,
-        "get_env_router_actor_class",
+        "agentsociety2.env.env_router_actor.get_env_router_actor_class",
         Mock(return_value=SimpleNamespace(remote=Mock())),
     )
-    monkeypatch.setattr(cli, "EnvRouterProxy", Mock())
+    monkeypatch.setattr("agentsociety2.env.env_router_proxy.EnvRouterProxy", Mock())
     monkeypatch.setattr(
         "agentsociety2.config.llm_dispatcher.init_dispatchers", AsyncMock()
     )
@@ -118,3 +117,30 @@ def test_checkpoint_cursor_without_run_directory():
     )
     society.mark_step_completed(0)
     assert society._completed_step_count == 0
+
+
+@pytest.mark.asyncio
+async def test_tick_backpressure_stays_with_its_batch_and_run(monkeypatch):
+    starts = []
+
+    async def remote(ids, root, cls, tick, time, proxy, limit):
+        starts.append((ids[0], limit))
+        return {"llm_limit": 2 if len(starts) == 1 else None, "results": []}
+
+    task = SimpleNamespace(remote=remote)
+    monkeypatch.setattr(
+        "agentsociety2.society.society.step_agent_batch",
+        SimpleNamespace(options=lambda **kwargs: task),
+    )
+    for steps in (3, 1):
+        society = AgentSociety(
+            agent_specs=[{"id": i} for i in range(8)],
+            agent_class_name="PersonAgent",
+            env_router=SimpleNamespace(set_current_time=Mock(), step=AsyncMock()),
+            start_t=datetime(2026, 1, 1),
+            service_proxy=SimpleNamespace(),
+            batch_size=4,
+        )
+        await society.run(num_steps=steps, tick=1)
+    fresh = [(0, None), (4, None)]
+    assert starts == fresh + [(0, 2), (4, None)] + fresh + fresh

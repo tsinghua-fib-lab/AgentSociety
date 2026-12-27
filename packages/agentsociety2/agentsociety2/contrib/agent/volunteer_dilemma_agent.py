@@ -15,6 +15,8 @@ from agentsociety2.agent.base import AgentBase
 class VolunteerDilemmaAgent(AgentBase):
     """Agent for Volunteer's Dilemma game based on AgentSociety2"""
 
+    preload_llm = True
+
     @classmethod
     def init_description(cls) -> str:
         """

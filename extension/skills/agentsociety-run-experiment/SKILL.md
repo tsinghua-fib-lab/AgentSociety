@@ -116,9 +116,9 @@ $PYTHON_PATH -m agentsociety2.society.cli \
 ### Batch Size & Concurrency (large runs)
 
 - `--batch-size` (env `AGENTSOCIETY_BATCH_SIZE`, default 256): agents per `step_agent_batch` Ray Task.
-- Tasks per tick = ⌈N / batch_size⌉, capped by `AGENTSOCIETY_LLM_RAY_MAX_WORKERS` (default = machine CPU count).
-- Pick `--batch-size` so ⌈N / batch_size⌉ ≈ worker count to saturate CPUs; otherwise workers sit idle.
-- Per-process LLM concurrency self-tunes via AIMD (`AGENTSOCIETY_LLM_RAY_CONCURRENCY`, default 16, no hard cap).
+- Each tick submits ⌈N / batch_size⌉ tasks. Ray detects available CPUs including container quotas unless `AGENTSOCIETY_LLM_RAY_MAX_WORKERS` sets a budget.
+- Agents within a batch already run concurrently. Start short experiments with the default. For longer runs, compare smaller batches using steady ticks, startup time, memory and rate limits. Keep the batch size fixed when reproducing a seeded run.
+- Local clients adapt from `AGENTSOCIETY_LLM_RAY_CONCURRENCY` (default 16). Set `AGENTSOCIETY_SHARED_LLM_QUOTA` to a positive integer to cap in-flight calls across processes sharing a quota file. This does not enforce requests per second.
 
 ## Common Mistakes
 

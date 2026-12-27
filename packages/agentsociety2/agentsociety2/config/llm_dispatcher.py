@@ -22,18 +22,13 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
-from litellm import AllMessageValues
-from litellm.exceptions import (
-    BadRequestError,
-    ContextWindowExceededError,
-    RateLimitError,
-)
-from litellm.types.router import RouterRateLimitError
-from litellm.types.utils import ModelResponse
+if TYPE_CHECKING:
+    import litellm
+    import litellm.types.utils
 
 from agentsociety2.config.config import Config
 from agentsociety2.logger import get_logger
@@ -94,15 +89,14 @@ async def _acquire_shared_quota() -> None:
     deadline = time.monotonic() + _SHARED_QUOTA_WAIT
     while True:
         acquired = False
+        delay = _SHARED_QUOTA_POLL
         fd = os.open(_SHARED_QUOTA_FILE, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                # LOCK_NB 下"锁被他人持有"是预期信号而非异常:本轮
-                # 抢锁失败,sleep 后重试(2026-10-19 修复——此前该
-                # 异常直接炸穿,并发竞争下 ~30% 复现率使配额门不可用)。
-                pass
+                # A brief counter update does not mean the quota is full.
+                delay = min(delay, 0.005)
             else:
                 try:
                     raw = os.read(fd, 64).decode("utf-8", "ignore") or "0"
@@ -119,9 +113,10 @@ async def _acquire_shared_quota() -> None:
             os.close(fd)
         if acquired:
             return
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise TimeoutError(f"shared LLM quota wait exceeded {_SHARED_QUOTA_WAIT}s")
-        await asyncio.sleep(_SHARED_QUOTA_POLL)
+        await asyncio.sleep(min(delay, remaining))
 
 
 def _release_shared_quota() -> None:
@@ -166,7 +161,10 @@ class LLMDispatchError(RuntimeError):
 
 def is_rate_limit_like_error(error: Exception) -> bool:
     """判断异常是否形似限流(429)。"""
-    if isinstance(error, RateLimitError):
+    from litellm.exceptions import RateLimitError
+    from litellm.types.router import RouterRateLimitError
+
+    if isinstance(error, RateLimitError) or getattr(error, "status_code", None) == 429:
         return True
     if RouterRateLimitError is not None and isinstance(error, RouterRateLimitError):
         return True
@@ -186,6 +184,12 @@ def rate_limit_retry_seconds(error: Exception, fallback: float) -> float:
     DeepSeek / OpenAI 兼容网关常返回 ``Try again in N seconds`` 。无视它而只睡
     1–4 秒会把重试烧成必然失败。
     """
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers:
+        seconds = str(headers.get("retry-after") or headers.get("Retry-After", "")).strip()
+        if re.fullmatch(r"\d+(?:\.\d+)?", seconds):
+            return float(seconds)
     match = re.search(r"[Tt]ry again in (\d+(?:\.\d+)?)\s*seconds?", str(error))
     if match:
         return float(match.group(1))
@@ -199,6 +203,8 @@ def is_context_limit_error(error: Exception) -> bool:
     请求)再发一遍,换来一次必然相同的失败。``call`` 对这类错误直接快速失败,
     而不是烧掉 ``max_retries`` 次额外尝试。
     """
+    from litellm.exceptions import ContextWindowExceededError
+
     if isinstance(error, ContextWindowExceededError):
         return True
     # Some gateways wrap the upstream 400 generically; match common provider
@@ -308,6 +314,7 @@ class AdaptiveSemaphore:
         self._baseline_percentile = max(0.0, min(1.0, baseline_percentile))
         self._warmup_samples = max(1, warmup_samples)
         self._in_flight = 0
+        self._peak_in_flight = 0
 
     @property
     def limit(self) -> int:
@@ -328,6 +335,30 @@ class AdaptiveSemaphore:
     async def acquire(self) -> None:
         await self._sem.acquire()
         self._in_flight += 1
+        self._peak_in_flight = max(self._peak_in_flight, self._in_flight)
+
+    def _next_batch_limit(self, initial: int) -> int | None:
+        """Carry backpressure across short Ray tasks without sharing loop state.
+
+        :param initial: Configured start for a fresh task.
+        :returns: Reduced start for the next tick, or None for a fresh start.
+        """
+        # Full sampling rounds already adjusted the live semaphore. Short
+        # tasks end before the first round, so inspect their remaining samples.
+        limit = self._limit
+        if self._round_overloaded > self._round_finished * self._overload_threshold:
+            observed = min(limit, self._peak_in_flight)
+            limit = max(self._min, int(observed * self._decrease_factor))
+        elif (
+            not self._cooldown_remaining
+            and not self._round_slow
+            and not self._round_overloaded
+            and self._peak_in_flight >= limit
+        ):
+            limit += 1
+        if self._max is not None:
+            initial = min(initial, self._max)
+        return limit if limit < initial else None
 
     async def release(self, overloaded: bool = False) -> None:
         self._in_flight = max(0, self._in_flight - 1)
@@ -804,6 +835,10 @@ class LLMClient:
     api_type: str = "openai"
     temperature: float | None = None
 
+    # A worker receives only the previous tick's numeric start. Runtime
+    # objects and statistics stay local to the deserialized client.
+    _batch_limit: int | None = field(default=None, init=False, repr=False, compare=False)
+
     def __post_init__(self) -> None:
         self._router: Any = None
         self._sem: AdaptiveSemaphore | None = None
@@ -842,6 +877,11 @@ class LLMClient:
         self._loop = None
         self._thinking_off_warning = False
 
+    def _next_batch_limit(self) -> int | None:
+        if self._sem is None:
+            return self._batch_limit
+        return self._sem._next_batch_limit(max(1, Config.LLM_RAY_CONCURRENCY))
+
     def _ensure_runtime(self) -> None:
         """为当前事件循环构建(或重建)Router 与信号量。"""
         try:
@@ -854,13 +894,16 @@ class LLMClient:
             self.base_url, self.api_key, self.model_name, self.api_type
         )
         initial = max(1, Config.LLM_RAY_CONCURRENCY)
-        # No hard cap: AIMD probes the real API ceiling freely and backs off
-        # on latency slowdown / rate-limit errors. min=1 lets it shed load
-        # all the way down under sustained pressure.
+        if self._batch_limit is not None:
+            initial = min(initial, self._batch_limit)
+        # More local contenders than the machine-wide quota can only poll
+        # the file lock. Queue them on the local semaphore so a release wakes
+        # the next caller immediately. Other processes still share the lock.
+        quota = _SHARED_QUOTA_LIMIT if _SHARED_QUOTA_LIMIT > 0 else None
         self._sem = AdaptiveSemaphore(
-            initial=initial,
+            initial=min(initial, quota) if quota else initial,
             min_limit=1,
-            max_limit=None,
+            max_limit=quota,
             latency_degrade_factor=Config.LLM_LATENCY_DEGRADE_FACTOR,
             slow_latency_ms=Config.LLM_SLOW_LATENCY_MS,
             round_sample_cap=Config.LLM_ROUND_SAMPLE_CAP,
@@ -907,14 +950,14 @@ class LLMClient:
     async def call(
         self,
         model: str | None = None,
-        messages: list[AllMessageValues] | None = None,
+        messages: list[litellm.AllMessageValues] | None = None,
         stream: bool = False,
         max_retries: int = 3,
         base_delay: float = 1.0,
         max_delay: float = 60.0,
         thinking: str = "inherit",
         **kwargs: Any,
-    ) -> ModelResponse:
+    ) -> litellm.types.utils.ModelResponse:
         """发送补全请求,带按循环的 AIMD 门控与重试。
 
         ``thinking`` 在此消费、绝不转发: ``"inherit"`` (默认)应用本 client 的
@@ -931,7 +974,7 @@ class LLMClient:
             )
         if messages is None:
             messages = []
-        max_retries = max(max_retries, 1)
+        max_retries = max(max_retries, 0)
         effective_model = model or self.model_name
         request_kwargs = self._resolve_thinking_kwargs(thinking, kwargs)
         self._ensure_runtime()
@@ -1038,6 +1081,8 @@ class LLMClient:
                 return response
             except Exception as e:
                 latency_ms = (time.monotonic() - t0) * 1000
+                from litellm.exceptions import BadRequestError
+
                 overloaded = is_rate_limit_like_error(e)
                 sem.record_latency(latency_ms, is_error=overloaded)
                 last_error = e
@@ -1176,6 +1221,13 @@ async def init_dispatchers() -> None:
                 job_config=_build_ray_job_config(),
                 runtime_env=None,
             )
+        except OSError as exc:
+            if "AF_UNIX path length" in str(exc):
+                exc.add_note(
+                    "Ray socket path too long. Set RAY_TMPDIR to a shorter writable "
+                    "directory (for example, /tmp) before starting the experiment."
+                )
+            raise
         finally:
             if old_env is None:
                 os.environ.pop("RAY_ENABLE_UV_RUN_RUNTIME_ENV", None)

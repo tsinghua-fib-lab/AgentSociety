@@ -5,9 +5,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from mem0 import AsyncMemory
-from mem0.memory.main import MemoryConfig
-
 from agentsociety2.agent.base import AgentBase
 
 
@@ -26,6 +23,8 @@ class LLMDonorAgent(AgentBase):
     - initial_mood: float (可选) -> 初始情绪值（-1.0 ~ 1.0）
     - risk_tolerance: float (可选) -> 风险偏好（0.0 ~ 1.0）
     """
+
+    preload_llm = True
 
     # 常量定义
     DEFAULT_POPULATION_SIZE = 5
@@ -148,8 +147,11 @@ This agent participates in a reputation-based donation game where it can choose 
         # 记忆系统（mem0）
         resolved_memory_config = cfg.get("memory_config")
         self._memory_user_id = f"agent_{self._id}"
-        self._memory: AsyncMemory | None = None
+        self._memory = None
         if resolved_memory_config is not None:
+            from mem0 import AsyncMemory
+            from mem0.memory.main import MemoryConfig
+
             memory_config_obj = MemoryConfig.model_validate(resolved_memory_config)
             self._memory = AsyncMemory(config=memory_config_obj)
 

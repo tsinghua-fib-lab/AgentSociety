@@ -369,6 +369,12 @@ msgstr ""
 "request fan-out within that process. Token usage is also accumulated locally"
 " per ``LLMClient`` instance and merged through Ray Task return values."
 
+msgid "默认情况下，注册模块和读取实验状态都不会加载 LiteLLM。若智能体第一轮就需要调用模型，可在类中设置 ``preload_llm = True`` 。Ray 工作进程会在创建或检查工作区时提前导入客户端库，与环境启动重叠。预加载不会发起模型请求，也不会跨任务复用路由器。"
+msgstr "Module discovery and status queries skip LiteLLM by default. Agents that need a model on their first tick can set the class attribute ``preload_llm = True``. Ray workers then import the client library while creating or checking workspaces, in parallel with environment startup. Preloading sends no model requests and shares no routers across tasks."
+
+msgid "同一实验内，每批智能体可以把限流后的起始并发传给下一轮。短批次即使没有积累到完整的 AIMD 采样窗口，也会根据限流比例和实际在途峰值退避。负载达到当前上限且没有新的限流或慢请求时，下一轮逐步恢复。各批次独立调整，重新启动实验时从配置值开始。跨进程总量仍由共享配额控制。"
+msgstr "Within a run, each agent batch can pass a reduced starting concurrency to its next tick. Even a batch shorter than one AIMD sampling window can back off based on its rate-limit ratio and peak in-flight requests. When demand reaches the current limit with no new throttling or slow requests, the next tick gradually recovers. Each batch adapts independently. A restarted run begins with the configured value. The shared quota still controls the total across processes."
+
 #: ../../architecture.rst:137
 msgid "默认配置可直接使用；需要调参时主要关注以下环境变量（详见 :doc:`installation`）："
 msgstr ""
@@ -392,8 +398,8 @@ msgid "``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``"
 msgstr "``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``"
 
 #: ../../architecture.rst:147
-msgid "机器 CPU 核数"
-msgstr "Number of CPU cores on the machine"
+msgid "由 Ray 检测，考虑容器配额"
+msgstr "Detected by Ray, including container quotas"
 
 #: ../../architecture.rst:148
 msgid ""
@@ -412,10 +418,9 @@ msgid "16"
 msgstr "16"
 
 #: ../../architecture.rst:151
-msgid "每个本地 ``LLMClient`` 的 AIMD 初始并发；无人工上下限，自动逼近 API 真实容量。"
+msgid "每个本地 ``LLMClient`` 的 AIMD 初始并发。启用共享配额时，本地并发也受该配额限制。"
 msgstr ""
-"Initial AIMD concurrency for each local ``LLMClient``. There is no manual "
-"upper or lower bound; it automatically approaches the API's actual capacity."
+"Initial AIMD concurrency for each local ``LLMClient``. An enabled shared quota also caps local concurrency."
 
 #: ../../architecture.rst:152
 msgid "``AGENTSOCIETY_BATCH_SIZE``"

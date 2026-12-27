@@ -151,14 +151,6 @@ class VolunteerDilemmaEnv(EnvBase):
 
             self._pending_choices[agent_name] = validated_choice
 
-            # 记录提交日志用于调试
-            import sys
-
-            print(
-                f"[ENV DEBUG] {agent_name} submitted: {validated_choice} (pending: {len(self._pending_choices)}/{self.num_agents})",
-                file=sys.stderr,
-            )
-
             return SubmitChoiceResponse(
                 agent_name=agent_name,
                 choice=validated_choice,

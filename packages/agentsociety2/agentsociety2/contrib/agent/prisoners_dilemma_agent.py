@@ -16,6 +16,8 @@ from agentsociety2.agent.xml_utils import extract_xml_tag_value
 class PrisonersDilemmaAgent(AgentBase):
     """Agent for Prisoner's Dilemma game based on AgentSociety2"""
 
+    preload_llm = True
+
     @classmethod
     def init_description(cls) -> str:
         """

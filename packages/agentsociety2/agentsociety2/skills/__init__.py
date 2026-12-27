@@ -48,12 +48,12 @@
     reader.close()
 """
 
-from agentsociety2.skills import (
-    analysis,
-    experiment,
-    hypothesis,
-    literature,
-)
+from importlib import import_module
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from . import analysis, experiment, hypothesis, literature
 
 __all__ = [
     "analysis",
@@ -61,3 +61,13 @@ __all__ = [
     "hypothesis",
     "literature",
 ]
+
+
+def __getattr__(name: str) -> ModuleType:
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return import_module(f".{name}", __name__)
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
