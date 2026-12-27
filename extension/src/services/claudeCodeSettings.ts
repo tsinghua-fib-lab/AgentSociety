@@ -90,7 +90,13 @@ export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = fals
     }
   });
 
-  if (gateway) { env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY ??= '1'; }
+  if (gateway) {
+    env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY ??= '1';
+    // ANTHROPIC_MODEL takes precedence over a choice saved by Claude's /model.
+    if (typeof existing.model === 'string' && existing.model.trim()) {
+      delete env.ANTHROPIC_MODEL;
+    }
+  }
   const updated: Record<string, unknown> = { ...existing, env };
   const mode = config.permissionMode?.trim();
   if (mode) {

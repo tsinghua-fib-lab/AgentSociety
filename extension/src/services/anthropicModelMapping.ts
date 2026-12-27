@@ -47,7 +47,11 @@ function resolveRoleUpstreamModel(
   if (lower.includes('sonnet')) {
     return upstream.sonnetModel?.trim() || upstream.model?.trim();
   }
-  return upstream.model?.trim();
+  // Claude can send the resolved role target instead of the discovery ID.
+  // Only preserve configured targets, never arbitrary client-supplied IDs.
+  const targets = [upstream.sonnetModel, upstream.opusModel, upstream.fableModel, upstream.haikuModel];
+  return targets.find(model => model && stripOneMContextMarker(model.trim()) === normalizedRequested)
+    ?? upstream.model?.trim();
 }
 
 export function resolveAnthropicGatewayModel(

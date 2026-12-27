@@ -897,6 +897,19 @@ test('Claude connection changes preserve local policy and reject unreadable sett
   assert.equal(saved.env.MY_TOOL, 'keep');
   claude.applyClaudeOfficialSubscription();
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), settings);
+  const gatewayConfig = { apiKey: 'fixture', baseUrl: 'http://localhost', model: 'glm-5.2', haikuModel: 'deepseek-v4-flash' };
+  claude.writeClaudeConfig(gatewayConfig, true);
+  assert.equal(JSON.parse(fs.readFileSync(file)).env.ANTHROPIC_MODEL, gatewayConfig.model);
+  for (const model of ['haiku', 'claude-haiku-4-5', 'deepseek-v4-flash']) {
+    fs.writeFileSync(file, JSON.stringify({ ...settings, model, env: { ANTHROPIC_MODEL: gatewayConfig.model } }));
+    claude.writeClaudeConfig(gatewayConfig, true);
+    const routed = JSON.parse(fs.readFileSync(file));
+    assert.equal(routed.model, model);
+    assert.equal(routed.env.ANTHROPIC_MODEL, undefined);
+    assert.equal(routed.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, gatewayConfig.haikuModel);
+    claude.writeClaudeConfig(gatewayConfig);
+    assert.equal(JSON.parse(fs.readFileSync(file)).env.ANTHROPIC_MODEL, gatewayConfig.model);
+  }
   fs.writeFileSync(file, JSON.stringify({ permissionMode: 'default', permissions: { defaultMode: 'bypassPermissions', deny: ['Read(private)'] } }));
   claude.writeClaudeConfig({ apiKey: 'example', baseUrl: '', permissionMode: 'default' });
   assert.deepEqual(JSON.parse(fs.readFileSync(file)).permissions, { defaultMode: 'default', deny: ['Read(private)'] });

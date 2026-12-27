@@ -724,3 +724,53 @@ test('protocol bridges account for the original charge, cache and request ID exa
     }
   }
 });
+
+test('Claude role IDs and configured targets reach the same upstream and usage record', async t => {
+  const { AiCliGateway } = require('../out/services/aiCliGateway');
+  const { getOrCreateGatewayAuthToken } = require('../out/services/aiCliGatewayUpstream');
+  const sent = [];
+  const records = [];
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { model } = JSON.parse(raw);
+    sent.push(model);
+    const data = req.url.includes('chat/completions')
+      ? { choices: [{ message: { role: 'assistant', content: 'OK' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }
+      : { type: 'message', content: [], usage: { input_tokens: 5, output_tokens: 2 } };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ id: 'message-' + sent.length, model, ...data }));
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => upstream.close());
+  for (const apiKind of ['anthropic', 'openai']) {
+    const gateway = new AiCliGateway();
+    gateway.onUsage(record => records.push(record.model));
+    const config = {
+      baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test', apiKind,
+      codexApiFormat: apiKind === 'openai' ? 'openai_chat' : undefined,
+      model: 'glm-5.2', sonnetModel: 'glm-5.2', haikuModel: 'deepseek-v4-flash',
+    };
+    const status = await gateway.start(config);
+    try {
+      const headers = { 'content-type': 'application/json', 'x-api-key': getOrCreateGatewayAuthToken() };
+      const catalog = await (await fetch(status.baseUrl + '/v1/models', { headers })).json();
+      const haiku = catalog.data.find(row => row.display_name === config.haikuModel);
+      for (const [model, expected] of [
+        [haiku.id, config.haikuModel], ['haiku', config.haikuModel],
+        [config.haikuModel, config.haikuModel], [config.haikuModel + '[1M]', config.haikuModel],
+        ['claude-sonnet-4-6', config.model], ['unconfigured', config.model],
+      ]) {
+        const response = await fetch(status.baseUrl + '/v1/messages', {
+          method: 'POST', headers, body: JSON.stringify({ model, stream: false, max_tokens: 16, messages: [] }),
+        });
+        const body = await response.text();
+        assert.equal(response.status, 200, body);
+        assert.equal(sent.shift(), expected, apiKind + ' upstream for ' + model);
+        assert.equal(records.shift(), expected, apiKind + ' usage for ' + model);
+      }
+    } finally {
+      await gateway.stop();
+    }
+  }
+});
