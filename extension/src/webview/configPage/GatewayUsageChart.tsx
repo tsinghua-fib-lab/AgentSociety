@@ -8,7 +8,7 @@ export type ChartSeries = {
   id: string;
   label: string;
   color: string;
-  values: number[];
+  values: (number | null)[];
 };
 
 export interface GatewayUsageChartProps {
@@ -82,7 +82,7 @@ export function GatewayUsageChart({
   const innerH = height - padT - padB;
   const bucketCount = Math.max(labels.length, 1);
   const xStep = bucketCount > 1 ? innerW / (bucketCount - 1) : 0;
-  const seriesMax = Math.max(...series.flatMap((item) => item.values), 0);
+  const seriesMax = Math.max(...series.flatMap((item) => item.values.filter(value => value !== null)), 0);
   const ymax = niceMax(seriesMax);
   const ticks = series[0]?.id === 'requests' && ymax < 4 ? ymax : 4;
   const labelStep = Math.max(1, Math.ceil((bucketCount - 1) / Math.max(1, Math.floor(innerW / 68))));
@@ -168,15 +168,22 @@ export function GatewayUsageChart({
             );
           })}
           {series.map((item) => {
-            const points = labels.map((_, index) => ({
-              x: bucketCount > 1 ? padL + xStep * index : padL + innerW / 2,
-              y: padT + innerH * (1 - (item.values[index] ?? 0) / ymax),
-            }));
-            const path = smoothPath(points);
-            const areaPath =
-              points.length > 1
-                ? `${path} L ${points[points.length - 1].x} ${padT + innerH} L ${points[0].x} ${padT + innerH} Z`
-                : '';
+            // Unknown costs break the line. A reported zero is still a real point.
+            const segments: { x: number; y: number; index: number }[][] = [];
+            item.values.forEach((value, index) => {
+              if (value === null) { return; }
+              if (!index || item.values[index - 1] === null) { segments.push([]); }
+              segments[segments.length - 1].push({
+                index,
+                x: bucketCount > 1 ? padL + xStep * index : padL + innerW / 2,
+                y: padT + innerH * (1 - value / ymax),
+              });
+            });
+            const paths = segments.map(smoothPath);
+            const areaPath = segments.map((points, i) => points.length > 1
+              ? `${paths[i]} L ${points[points.length - 1].x} ${padT + innerH} L ${points[0].x} ${padT + innerH} Z`
+              : ''
+            ).join(' ');
             return (
               <g key={item.id}>
                 <defs>
@@ -187,7 +194,7 @@ export function GatewayUsageChart({
                 </defs>
                 {areaPath ? <path d={areaPath} fill={`url(#${chartId}-${item.id})`} /> : null}
                 <path
-                  d={path}
+                  d={paths.join(' ')}
                   fill="none"
                   stroke={item.color}
                   strokeWidth={2}
@@ -195,17 +202,17 @@ export function GatewayUsageChart({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                {points.map((point, index) => (
+                {segments.map(points => points.map(point => (
                   <circle
-                    key={`${item.id}-${index}`}
+                    key={point.index}
                     cx={point.x}
                     cy={point.y}
-                    r={hoverIndex === index ? 5 : labels.length <= 12 ? 3 : 0}
+                    r={hoverIndex === point.index ? 5 : labels.length <= 12 || points.length === 1 ? 3 : 0}
                     fill={item.color}
                     stroke={palette.editorBackground}
                     strokeWidth={1.5}
                   />
-                ))}
+                )))}
               </g>
             );
           })}
@@ -232,7 +239,7 @@ export function GatewayUsageChart({
                 <path d="M1 5H24" stroke={item.color} strokeWidth={2} strokeDasharray={seriesDash(item.id)} strokeLinecap="round" />
               </svg>
               <Text>{item.label}</Text>
-              {hoverIndex !== null && <Text strong>{valueFormatter(item.values[hoverIndex])}</Text>}
+              {hoverIndex !== null && <Text strong>{item.values[hoverIndex] === null ? '—' : valueFormatter(item.values[hoverIndex])}</Text>}
             </Space>
           ))}
         </Space>

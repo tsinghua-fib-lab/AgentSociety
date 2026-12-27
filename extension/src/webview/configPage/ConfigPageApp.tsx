@@ -26,7 +26,7 @@ import type {
   ProviderAvailabilityResult,
 } from './claudeCodeTypes';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
-import type { GatewayPrices, ModelPricingMap } from './modelPricing';
+import type { GatewayPrices, ModelPricingMap, PricingEditorState } from './modelPricing';
 import type { VSCodeAPI, ConfigValues, WorkspaceInfo, BackendStatus, ValidationState, ImportedModelOptions, EasyPaperConfigValues } from './types';
 import { AdvancedConfigSection, type AdvancedTopTab } from './AdvancedConfigSection';
 import type { PythonEnvironmentOption } from './PythonEnvironmentPicker';
@@ -245,6 +245,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const usageRequestCounter = React.useRef(0);
   const latestUsageRequest = React.useRef(new Map<string, number>());
   const [providerCheckingUrls, setProviderCheckingUrls] = React.useState<Set<string>>(() => new Set());
+  const [refreshingPricing, setRefreshingPricing] = React.useState(false);
+  const [pricingEditor, setPricingEditor] = React.useState<PricingEditorState>('closed');
   const [gatewayPrices, setGatewayPrices] = React.useState<GatewayPrices>({ custom: {}, remote: {} });
   const [advancedTopTab, setAdvancedTopTab] = React.useState<AdvancedTopTab>('models');
   const [pageTab, setPageTab] = React.useState<ConfigPageTab>('overview');
@@ -793,19 +795,18 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [providerUsageVisible, claudeProviders, handleQueryProviderUsage]);
 
   const handleGetPricing = React.useCallback(() => {
+    setPricingEditor('editing');
     vscode.postMessage({ command: 'gatewayGetPricing' });
   }, [vscode]);
 
   const handleRefreshPricing = React.useCallback(() => {
+    setRefreshingPricing(true);
     vscode.postMessage({ command: 'gatewayRefreshPricing' });
   }, [vscode]);
 
   const handleSavePricing = React.useCallback((pricing: ModelPricingMap) => {
+    setPricingEditor('saving');
     vscode.postMessage({ command: 'gatewaySavePricing', pricing });
-  }, [vscode]);
-
-  const handleClearPricing = React.useCallback(() => {
-    vscode.postMessage({ command: 'gatewayClearPricing' });
   }, [vscode]);
 
   const handleRestartCodex = React.useCallback(() => {
@@ -1278,10 +1279,19 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         vscode.postMessage({ command: 'gatewayGetPricing' });
       } else if (message.command === 'configPageVisibility') {
         setPageVisible((message as { visible?: boolean }).visible !== false);
-      } else if (message.command === 'gatewayPricingData') {
+      } else if (message.command === 'gatewayPricingData' || message.command === 'gatewayPricingSaved') {
+        if (message.refreshed) { setRefreshingPricing(false); }
+        if (message.command === 'gatewayPricingSaved') {
+          if (message.failed) {
+            setPricingEditor('failed');
+            return;
+          }
+          setPricingEditor('closed');
+          notification.success({ message: t('claudeCodeConfig.usagePricingSaved') });
+        }
         if ('budget' in message) { setBudget(message.budget); }
         const priceMsg = message as Partial<GatewayPrices>;
-        setGatewayPrices({ remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources });
+        setGatewayPrices({ remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources, configured: priceMsg.configured });
       } else if (message.command === 'gatewayFailoverStatus') {
         const foMsg = message as { enabled?: boolean };
         setFailoverEnabled(foMsg.enabled ?? false);
@@ -1694,7 +1704,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       <Layout style={{ minHeight: '100vh', background: palette.editorBackground }}>
         <Modal
           title={t('claudeCodeConfig.usageOpen')}
-          open={usageScope !== null} onCancel={() => setUsageScope(null)}
+          open={usageScope !== null} onCancel={() => {
+            if (pricingEditor === 'closed') { setUsageScope(null); }
+          }}
           width={940} footer={null} destroyOnHidden style={{ top: 24 }}
         >
           <GatewayUsagePanel
@@ -1712,7 +1724,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             onRefresh={handleRefreshUsage} onClear={handleClearUsage}
             gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}
             onRefreshPricing={handleRefreshPricing} onSavePricing={handleSavePricing}
-            onClearPricing={handleClearPricing}
+            pricingEditor={pricingEditor} refreshingPricing={refreshingPricing} onClosePricing={() => setPricingEditor('closed')}
           />
         </Modal>
         <Content

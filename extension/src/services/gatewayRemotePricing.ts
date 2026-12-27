@@ -1,6 +1,6 @@
 import * as https from 'https';
 import { createOutboundProxyAgent, type OutboundProxyConfig } from './gatewayOutboundProxy';
-import { lookupPricing, type ModelPrice, type ModelPricingMap } from './gatewayModelPricing';
+import { lookupPricing, pricingNamespace, type ModelPrice, type ModelPricingMap } from './gatewayModelPricing';
 
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const LITELLM_PRICING_URL =
@@ -180,7 +180,12 @@ export function selectObservedRemotePricing(
 ): ModelPricingMap {
   const selected = new Map<string, ModelPrice>();
   for (const modelId of modelIds) {
-    const price = lookupPricing(modelId, remotePricing);
+    const id = modelId.trim().toLowerCase();
+    const publisher = id.includes('/') ? undefined : pricingNamespace(id);
+    // Preserve exact IDs and explicit provider paths. When several resellers
+    // share a bare ID, the publisher's listing is our only reference.
+    const price = lookupPricing(id, remotePricing) ??
+      (publisher && lookupPricing(`${publisher}/${id}`, remotePricing));
     if (price) {
       selected.set(modelId, price);
     }

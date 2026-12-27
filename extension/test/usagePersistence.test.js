@@ -261,6 +261,15 @@ test('pricing preserves provider paths, ambiguity, dated snapshots and explicit 
   assert.deepEqual(pricing.selectObservedRemotePricing(catalog,
     ['model', 'other/model', 'b/model', 'A/model@20261201', 'b/model:free']),
   { 'b/model': b, 'A/model@20261201': a });
+  assert.deepEqual(pricing.selectObservedRemotePricing({ 'vendor/private': a }, ['private']), {});
+  assert.equal(getModelPrice('private', { 'vendor/private': a }), null);
+  assert.equal(getModelPrice('private', { 'private-20261201': a }), null);
+  const flash = 'deepseek-v4.1-flash-1017';
+  const rates = { ['reseller/' + flash]: a, ['deepseek/' + flash]: b };
+  assert.deepEqual(pricing.selectObservedRemotePricing(rates,
+    [flash, 'reseller/' + flash, 'other/' + flash, flash + ':free']),
+  { [flash]: b, ['reseller/' + flash]: a });
+  assert.deepEqual(pricing.selectObservedRemotePricing({ ...rates, [flash]: a }, [flash]), { [flash]: a });
   assert.equal(getModelPrice('model', catalog), null);
   assert.equal(getModelPrice('b/model', catalog), b);
   assert.equal(getModelPrice('third-party/gpt-5.5'), null);
@@ -277,7 +286,7 @@ test('a warm nonempty catalog prices new Codex and Fable models without polling 
   let calls = 0;
   const { manager } = setup({ records: [record('s')], fetch: async () => {
     calls++;
-    return { pricing: { example: rate, code: rate, fable: rate }, sources: ['fixture'] };
+    return { pricing: { example: rate, code: rate, fable: rate }, sources: ['a', 'b'] };
   } });
   assert.deepEqual(await manager.refreshObservedRemotePricing(), { example: rate });
   now += 3600_000;
@@ -318,6 +327,25 @@ test('price sources retain long cache rates on agreement, reject blanks and pres
   assert.equal(rates.same.cacheReadPerMillion, 0);
   assert.equal(rates.different.cacheCreationLongPerMillion, undefined);
   assert.equal(rates.invalid, undefined);
+});
+
+test('partial pricing retries after 15 minutes without clearing manual rates', async t => {
+  let now = 1_900_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0;
+  const manual = { private: { inputPerMillion: 0, outputPerMillion: 1.2 } };
+  const remote = { example: { inputPerMillion: 2, outputPerMillion: 3 } };
+  const { manager } = setup({ records: [record('s')], fetch: async () =>
+    ++calls === 1 ? { pricing: {}, sources: ['a'] } : { pricing: remote, sources: ['a', 'b'] } });
+  await manager.saveCustomPricing(manual);
+  assert.deepEqual(await manager.refreshObservedRemotePricing(), {});
+  now += 15 * 60_000 - 1;
+  await manager.refreshObservedRemotePricing();
+  assert.equal(calls, 1);
+  now++;
+  assert.deepEqual(await manager.refreshObservedRemotePricing(), remote);
+  assert.deepEqual(manager.getCustomPricing(), manual);
+  assert.equal(calls, 2);
 });
 
 test('a complete refresh retires stale rates while partial and failed fetches preserve them', async () => {
@@ -602,4 +630,16 @@ test('a failed provider change restores the direct Codex backup and gateway rout
     assert.equal(state.get(route), true);
     assert.deepEqual(runtime, inventory[0]);
   }
+});
+
+test('manual pricing persists offline across restart, failed writes and reset', async () => {
+  const custom = { 'local/model': { inputPerMillion: 1.25, outputPerMillion: 0 } };
+  const { manager, state } = setup();
+  await manager.saveCustomPricing(custom);
+  const restarted = setup({ state, beforeWrite: async () => { throw Error('storage unavailable'); } }).manager;
+  assert.deepEqual(restarted.getCustomPricing(), custom);
+  await assert.rejects(restarted.saveCustomPricing({}), /storage unavailable/);
+  assert.deepEqual(restarted.getCustomPricing(), custom);
+  await manager.saveCustomPricing({});
+  assert.deepEqual(setup({ state }).manager.getCustomPricing(), {});
 });

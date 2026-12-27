@@ -29,6 +29,9 @@ export function requestCost(record: Pick<TokenUsageRecord, 'model' | 'inputToken
 export function summarizeUsageCost(records: readonly TokenUsageRecord[], pricing: ModelPricingMap) {
   const byDay = new Map<string, number>();
   const byModel = new Map<string, number>();
+  let noUsage = 0;
+  let missingPrice = 0;
+  let missingCachePrice = 0;
   let reported = 0;
   let estimated = 0;
   let total = 0;
@@ -36,6 +39,13 @@ export function summarizeUsageCost(records: readonly TokenUsageRecord[], pricing
   for (const record of records) {
     const cost = requestCost(record, pricing);
     if (!cost) {
+      if (!(record.inputTokens + record.outputTokens + record.cacheReadTokens + record.cacheCreationTokens > 0)) {
+        noUsage++;
+      } else if (getModelPrice(record.model, pricing)) {
+        missingCachePrice++;
+      } else {
+        missingPrice++;
+      }
       continue;
     }
     if (cost.source === 'reported') {
@@ -58,5 +68,5 @@ export function summarizeUsageCost(records: readonly TokenUsageRecord[], pricing
   }
   const missing = records.length - reported - estimated;
   const average = records.length && !missing ? total / records.length : null;
-  return { byDay, byModel, reported, estimated, missing, total, average, cacheSavings };
+  return { byDay, byModel, reported, estimated, missing, noUsage, missingPrice, missingCachePrice, total, average, cacheSavings };
 }

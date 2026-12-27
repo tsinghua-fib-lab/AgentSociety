@@ -52,6 +52,9 @@ test('incomplete prices and absent token data suppress forecasts and fabricated 
   ];
   const costs = summarizeUsageCost([row, ...partial], prices);
   assert.equal(costs.missing, 4);
+  assert.equal(costs.noUsage, 1);
+  assert.equal(costs.missingPrice, 1);
+  assert.equal(costs.missingCachePrice, 2);
   assert.equal(costs.average, null);
   assert.equal(costs.total, 2);
   assert.equal(costs.cacheSavings, 0);

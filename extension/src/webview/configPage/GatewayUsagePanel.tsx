@@ -27,7 +27,7 @@ import { localDateKey, requestCost, summarizeUsageCost } from '../../shared/gate
 import { aggregateUsage, sanitizeUsageRecords } from '../../services/gatewayUsageTracker';
 import { GatewayBudget, type GatewayBudgetProps } from './GatewayBudget';
 import { GatewayPricingEditor } from './GatewayPricingEditor';
-import { formatCost, mergeModelPricing, type GatewayPrices, type ModelPricingMap } from './modelPricing';
+import { formatCost, mergeModelPricing, type GatewayPrices, type ModelPricingMap, type PricingEditorState } from './modelPricing';
 import { GatewayUsageChart } from './GatewayUsageChart';
 import {
   aggregateByProvider,
@@ -67,7 +67,9 @@ export interface GatewayUsagePanelProps extends GatewayBudgetProps {
   onGetPricing: () => void;
   onRefreshPricing: () => void;
   onSavePricing: (pricing: ModelPricingMap) => void;
-  onClearPricing: () => void;
+  pricingEditor: PricingEditorState;
+  refreshingPricing: boolean;
+  onClosePricing: () => void;
   /** Restrict usage to enabled apps. An empty list leaves the history unfiltered. */
   enabledApps?: ReadonlyArray<'claude' | 'codex'>;
 }
@@ -87,14 +89,15 @@ export function GatewayUsagePanel({
   onGetPricing,
   onRefreshPricing,
   onSavePricing,
-  onClearPricing,
+  pricingEditor,
+  refreshingPricing,
+  onClosePricing,
   enabledApps,
 }: GatewayUsagePanelProps) {
   const visibleApps = React.useMemo(
     (): ReadonlyArray<'claude' | 'codex'> => enabledApps ?? ['claude', 'codex'],
     [enabledApps]
   );
-  const [pricingModalOpen, setPricingModalOpen] = React.useState(false);
   const prices = React.useMemo(
     () => mergeModelPricing(gatewayPrices.remote, gatewayPrices.custom), [gatewayPrices]
   );
@@ -148,17 +151,12 @@ export function GatewayUsagePanel({
   const activeAggregation = React.useMemo(
     () => aggregateUsage(filteredRecords, localDateKey), [filteredRecords]
   );
-  const openPricing = () => {
-    onGetPricing();
-    setPricingModalOpen(true);
-  };
 
   const costs = React.useMemo(
     () => summarizeUsageCost(filteredRecords, prices), [filteredRecords, prices]
   );
-  const costByBucket = activeAggregation.timeSeries.map((b) => costs.byDay.get(b.key) ?? 0);
-  const canChartCost = costs.average !== null;
-  const activeMetric = trendMetric === 'cost' && !canChartCost ? 'tokens' : trendMetric;
+  const costByBucket = activeAggregation.timeSeries.map((b) => costs.byDay.get(b.key) ?? null);
+
   const projection = costs.average !== null && planned !== null && planned > 0
     ? costs.average * planned : null;
   const planExcess = budget && !budget.missing && !budget.historyFull && budget.spent < budget.limitUsd && projection
@@ -203,7 +201,7 @@ export function GatewayUsagePanel({
             { label: t('claudeCodeConfig.usageRangeAll'), value: 'all' },
           ]}
         />
-        <Button icon={<SettingOutlined />} onClick={openPricing}>
+        <Button icon={<SettingOutlined />} onClick={onGetPricing} disabled={loading && !records.length}>
           {t('claudeCodeConfig.usagePricingTitle')}
         </Button>
         <Button icon={<ReloadOutlined />} loading={loading} onClick={onRefresh}>
@@ -223,8 +221,8 @@ export function GatewayUsagePanel({
     </div>
   );
 
-  const { labels, series } = buildUsageChartSeries(activeAggregation, activeMetric, t, palette, costByBucket);
-  const hasTrend = labels.length >= 2;
+  const { labels, series } = buildUsageChartSeries(activeAggregation, trendMetric, t, palette, costByBucket);
+  const hasTrend = labels.length > 0;
   const cacheable = activeAggregation.totalInputTokens + activeAggregation.totalCacheReadTokens;
   const tokenParts = [
     {
@@ -503,21 +501,37 @@ export function GatewayUsagePanel({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
                     <Text strong style={{ fontSize: 13 }}>{t('claudeCodeConfig.usageTrendTitle')}</Text>
                     <Segmented
-                      value={activeMetric}
+                      value={trendMetric}
                       onChange={(v) => setTrendMetric(v as UsageTrendMetric)}
                       options={[
                         { label: t('claudeCodeConfig.usageChartRequests'), value: 'requests' },
                         { label: t('claudeCodeConfig.usageChartTokens'), value: 'tokens' },
-                        { label: t('claudeCodeConfig.usageChartCost'), value: 'cost', disabled: !canChartCost },
+                        { label: t('claudeCodeConfig.usageChartCost'), value: 'cost' },
                       ]}
                     />
                   </div>
-                  <GatewayUsageChart
-                    title={t('claudeCodeConfig.usageTrendTitle')}
-                    labels={labels} series={series} palette={palette}
-                    valueFormatter={activeMetric === 'tokens' ? formatTokenCount
-                      : activeMetric === 'cost' ? formatChartCost : undefined}
-                  />
+                  {trendMetric === 'cost' && costs.missing > 0 && (
+                    <Space wrap style={{ marginBottom: 8 }}>
+                      <Text type="secondary">
+                        {[
+                          costs.noUsage && t('claudeCodeConfig.usageMissingTokens', { count: costs.noUsage }),
+                          costs.missingPrice && t('claudeCodeConfig.usageMissingPrice', { count: costs.missingPrice }),
+                          costs.missingCachePrice && t('claudeCodeConfig.usageMissingCache', { count: costs.missingCachePrice }),
+                        ].filter(Boolean).join(' · ')}
+                      </Text>
+                      {(costs.missingPrice > 0 || costs.missingCachePrice > 0) && (
+                        <Button size="small" onClick={onGetPricing} disabled={loading && !records.length}>{t('claudeCodeConfig.usagePricingFix')}</Button>
+                      )}
+                    </Space>
+                  )}
+                  {(trendMetric !== 'cost' || costByBucket.some(value => value !== null)) && (
+                    <GatewayUsageChart
+                      title={t('claudeCodeConfig.usageTrendTitle')}
+                      labels={labels} series={series} palette={palette}
+                      valueFormatter={trendMetric === 'tokens' ? formatTokenCount
+                        : trendMetric === 'cost' ? formatChartCost : undefined}
+                    />
+                  )}
                 </div>
               ) : (
                 <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
@@ -678,11 +692,11 @@ export function GatewayUsagePanel({
         </>
       )}
 
-      {pricingModalOpen && (
+      {pricingEditor !== 'closed' && (
         <GatewayPricingEditor
           t={t} models={models} prices={gatewayPrices}
-          onClose={() => setPricingModalOpen(false)} onSave={onSavePricing}
-          onRefresh={onRefreshPricing} onClear={onClearPricing}
+          state={pricingEditor} refreshing={refreshingPricing} onClose={onClosePricing} onSave={onSavePricing}
+          onRefresh={onRefreshPricing}
         />
       )}
     </div>

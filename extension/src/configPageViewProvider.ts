@@ -1,3 +1,4 @@
+import { isValidPrice, type ModelPricingMap } from './shared/gatewayModelPricing';
 import { DEFAULT_ENV_CONFIG } from './shared/configDefaults';
 import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './services/mcpClient';
 /**
@@ -180,7 +181,7 @@ export class ConfigPageViewProvider {
         role?: 'claude' | 'codex';
         provider?: unknown;
         apiKind?: 'anthropic' | 'openai';
-        pricing?: Record<string, unknown>;
+        pricing?: ModelPricingMap;
         budget?: unknown;
         dismissed?: boolean;
         username?: string;
@@ -350,9 +351,6 @@ export class ConfigPageViewProvider {
             break;
           case 'gatewaySavePricing':
             await this._handleGatewaySavePricing(message.pricing);
-            break;
-          case 'gatewayClearPricing':
-            await this._handleGatewayClearPricing();
             break;
           case 'gatewaySetFailover':
             await this._handleGatewaySetFailover(Boolean(message.enabled));
@@ -920,7 +918,7 @@ export class ConfigPageViewProvider {
       command: 'gatewayUsageData',
       budget: manager.getBudgetStatus(),
       records,
-      prices: { custom: manager.getCustomPricing(), remote: manager.getRemotePricing() },
+      prices: this._gatewayPrices(manager),
       gatewayStatus: manager.getPublicStatus(),
     });
   }
@@ -947,36 +945,39 @@ export class ConfigPageViewProvider {
   private async _handleGatewayGetPricing(force = false): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager) {
-      this._panel.webview.postMessage({ command: 'gatewayPricingData', remote: {}, custom: {} });
+      this._panel.webview.postMessage({ command: 'gatewayPricingData', refreshed: force, sources: [], remote: {}, custom: {} });
       return;
     }
     await manager.refreshObservedRemotePricing(force);
-    this._panel.webview.postMessage({
-      command: 'gatewayPricingData',
-      budget: manager.getBudgetStatus(),
+    this._postGatewayPrices(manager, 'gatewayPricingData', force);
+  }
+
+  private _postGatewayPrices(manager: AiCliGatewayManager, command: 'gatewayPricingData' | 'gatewayPricingSaved', refreshed = false): void {
+    this._panel.webview.postMessage({ command, refreshed, budget: manager.getBudgetStatus(), ...this._gatewayPrices(manager) });
+  }
+
+  private _gatewayPrices(manager: AiCliGatewayManager) {
+    return {
       remote: manager.getRemotePricing(),
       custom: manager.getCustomPricing(),
       sources: manager.getPricingSources(),
-    });
+      configured: manager.getConfiguredPricingModelIds(),
+    };
   }
 
-  private async _handleGatewaySavePricing(pricing: unknown): Promise<void> {
+  private async _handleGatewaySavePricing(pricing?: ModelPricingMap): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager || !pricing || typeof pricing !== 'object') {
-      return;
+    try {
+      if (!manager || !pricing || typeof pricing !== 'object' || Array.isArray(pricing) ||
+          Object.entries(pricing).some(([id, price]) => !id.trim() || !isValidPrice(price))) {
+        throw new Error('Invalid gateway pricing');
+      }
+      // Local saves must not wait for either remote catalog.
+      await manager.saveCustomPricing(pricing);
+      this._postGatewayPrices(manager, 'gatewayPricingSaved');
+    } catch {
+      this._panel.webview.postMessage({ command: 'gatewayPricingSaved', failed: true });
     }
-    const typed = JSON.parse(JSON.stringify(pricing)) as Record<string, { inputPerMillion: number; outputPerMillion: number; cacheReadPerMillion?: number; cacheCreationPerMillion?: number; cacheCreationLongPerMillion?: number }>;
-    await manager.saveCustomPricing(typed);
-    await this._handleGatewayGetPricing();
-  }
-
-  private async _handleGatewayClearPricing(): Promise<void> {
-    const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
-      return;
-    }
-    await manager.clearCustomPricing();
-    await this._handleGatewayGetPricing();
   }
 
   private async _handleGatewaySetFailover(enabled: boolean): Promise<void> {

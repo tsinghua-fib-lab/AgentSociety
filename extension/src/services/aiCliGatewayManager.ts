@@ -105,7 +105,7 @@ const USAGE_STATE_KEY = 'aiCliGateway.usageRecords';
 const CLAUDE_SESSION_CURSOR_STATE_KEY = 'aiCliGateway.claudeSessionUsageCursor';
 const CUSTOM_PRICING_STATE_KEY = 'aiCliGateway.customPricing';
 const REMOTE_PRICING_STATE_KEY = 'aiCliGateway.remotePricing';
-const REMOTE_PRICING_FETCHED_AT_STATE_KEY = 'aiCliGateway.remotePricingFetchedAt';
+const REMOTE_PRICING_EXPIRES_AT_STATE_KEY = 'aiCliGateway.remotePricingExpiresAt';
 const FAILOVER_ENABLED_STATE_KEY = 'aiCliGateway.failoverEnabled';
 const ROUTE_CLAUDE_STATE_KEY = 'aiCliGateway.routeClaude';
 const CLAUDE_CONNECTION_SECRET_KEY = 'aiCliGateway.claudeConnection.secret';
@@ -118,6 +118,7 @@ const OUTBOUND_PROXY_SECRET_KEY = 'aiCliGateway.outboundProxy.secret';
 const RECTIFIER_STATE_KEY = 'aiCliGateway.rectifier';
 const OPTIMIZER_STATE_KEY = 'aiCliGateway.optimizer';
 const REMOTE_PRICING_TTL_MS = 24 * 60 * 60 * 1000;
+const PARTIAL_PRICING_TTL_MS = 15 * 60 * 1000;
 const REMOTE_PRICING_RETRY_MS = 60_000;
 
 export type AiCliGatewayPublicStatus = AiCliGatewayStatus & {
@@ -1541,7 +1542,7 @@ export class AiCliGatewayManager {
     return this.context.globalState.get<ModelPricingMap>(REMOTE_PRICING_STATE_KEY) ?? {};
   }
 
-  private getObservedPricingModelIds(): string[] {
+  getConfiguredPricingModelIds(): string[] {
     const ids = new Set<string>();
     for (const provider of this.getProviders()) {
       for (const modelId of [
@@ -1557,6 +1558,11 @@ export class AiCliGatewayManager {
         }
       }
     }
+    return [...ids];
+  }
+
+  private getObservedPricingModelIds(): string[] {
+    const ids = new Set(this.getConfiguredPricingModelIds());
     for (const record of this.sessionUsage) {
       if (record.model?.trim()) {
         ids.add(record.model.trim());
@@ -1590,10 +1596,10 @@ export class AiCliGatewayManager {
     if (!observed.length && !force) {
       return cached;
     }
-    const fetchedAt = this.context.globalState.get<number>(REMOTE_PRICING_FETCHED_AT_STATE_KEY, 0);
-    const fresh = !force && fetchedAt > 0 && now - fetchedAt < REMOTE_PRICING_TTL_MS;
+    const expiresAt = this.context.globalState.get<number>(REMOTE_PRICING_EXPIRES_AT_STATE_KEY, 0);
+    const fresh = !force && now < expiresAt;
     const missing = fresh ? observed.filter(id => !Object.prototype.hasOwnProperty.call(cached, id)) : observed;
-    if (!missing.length) {
+    if (!missing.length && !force) {
       return cached;
     }
     this.pricingRefresh = this.fetchObservedPricing(missing, cached, fresh ? this.pricingCatalog : undefined)
@@ -1627,9 +1633,11 @@ export class AiCliGatewayManager {
       }
       const selected = selectObservedRemotePricing(remote.pricing, this.getObservedPricingModelIds());
       // A partial response cannot tell whether the missing source dropped a model.
-      const next = remote.sources.length === 2 ? selected : { ...cached, ...selected };
+      const complete = remote.sources.length === 2;
+      const next = complete ? selected : { ...cached, ...selected };
+      const ttl = complete ? REMOTE_PRICING_TTL_MS : PARTIAL_PRICING_TTL_MS;
       await this.context.globalState.update(REMOTE_PRICING_STATE_KEY, next);
-      await this.context.globalState.update(REMOTE_PRICING_FETCHED_AT_STATE_KEY, Date.now());
+      await this.context.globalState.update(REMOTE_PRICING_EXPIRES_AT_STATE_KEY, Date.now() + ttl);
       this.pricingCatalog = remote.pricing;
       this.pricingRetryAt = 0;
       this.log(
@@ -1637,6 +1645,7 @@ export class AiCliGatewayManager {
       );
       return next;
     } catch (error) {
+      this.pricingSources = [];
       this.pricingRetryAt = Date.now() + REMOTE_PRICING_RETRY_MS;
       this.log(`Pricing cache refresh skipped: ${error instanceof Error ? error.message : String(error)}`);
       return cached;
@@ -1646,10 +1655,6 @@ export class AiCliGatewayManager {
   async saveCustomPricing(pricing: ModelPricingMap): Promise<void> {
     await this.context.globalState.update(CUSTOM_PRICING_STATE_KEY, pricing);
     await this.queueUsageWrite(() => this.checkBudget());
-  }
-
-  async clearCustomPricing(): Promise<void> {
-    await this.saveCustomPricing({});
   }
 
   // ============ Failover config ============

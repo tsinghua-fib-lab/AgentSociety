@@ -1,3 +1,4 @@
+import type { ChartSeries as UsageChartSeries } from './GatewayUsageChart';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import {
@@ -12,13 +13,6 @@ import type { TokenUsageRecord, UsageAggregation, UsageProviderStats } from './g
 export type UsageAppFilter = 'all' | 'claude' | 'codex';
 export type UsageRangeFilter = 'today' | '7d' | '30d' | 'all';
 export type UsageTrendMetric = 'requests' | 'tokens' | 'cost';
-
-export type UsageChartSeries = {
-  id: string;
-  label: string;
-  color: string;
-  values: number[];
-};
 
 export function formatTokenCount(n: number): string {
   if (n >= 1_000_000_000) {
@@ -141,7 +135,7 @@ export function buildUsageChartSeries(
   metric: UsageTrendMetric,
   t: TFunction,
   palette: VscodeThemePalette,
-  costValues?: number[]
+  costValues?: (number | null)[]
 ): { labels: string[]; series: UsageChartSeries[] } {
   const labels = aggregation.timeSeries.map((bucket) => bucket.label);
   if (metric === 'requests') {
@@ -163,7 +157,7 @@ export function buildUsageChartSeries(
       series: [
         {
           id: 'cost',
-          label: t('claudeCodeConfig.usageEstCost'),
+          label: t('claudeCodeConfig.usageKnownCost'),
           color: 'var(--as-coral, #d45741)',
           values: costValues,
         },

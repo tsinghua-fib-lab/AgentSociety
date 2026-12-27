@@ -78,15 +78,15 @@ export function normalizePricingModelId(modelId: string): string {
     .replace(/[-@](?:19|20)\d{2}(?:-\d{2}-\d{2}|\d{4})$/, '');
 }
 
-function isValidPrice(price: ModelPrice): boolean {
+export function isValidPrice(price: ModelPrice): boolean {
   return Boolean(price) && Number.isFinite(price.inputPerMillion) && Number.isFinite(price.outputPerMillion) &&
     [price.inputPerMillion, price.outputPerMillion, price.cacheReadPerMillion, price.cacheCreationPerMillion, price.cacheCreationLongPerMillion]
     .every((value) => value === undefined || (Number.isFinite(value) && value >= 0));
 }
 
 // Price maps are immutable snapshots from the extension host or React state.
-// Keep exact IDs separate from aliases so catalog order cannot select a vendor.
-type PriceIndex = Map<string, ModelPrice | null>;
+// Never infer a bare model name from a reseller path or a dated snapshot.
+type PriceIndex = Map<string, ModelPrice>;
 const indexes = new WeakMap<ModelPricingMap, PriceIndex>();
 
 function priceIndex(pricing: ModelPricingMap): PriceIndex {
@@ -95,22 +95,10 @@ function priceIndex(pricing: ModelPricingMap): PriceIndex {
     return previous;
   }
   const index: PriceIndex = new Map();
-  const exact = new Map<string, ModelPrice>();
   for (const [key, price] of Object.entries(pricing)) {
-    if (!isValidPrice(price)) {
-      continue;
+    if (isValidPrice(price)) {
+      index.set(key.trim().toLowerCase(), price);
     }
-    const id = key.trim().toLowerCase();
-    const normalized = normalizePricingModelId(id);
-    const bare = normalized.slice(normalized.lastIndexOf('/') + 1);
-    exact.set(id, price);
-    index.set(normalized, index.has(normalized) ? null : price);
-    if (bare !== normalized) {
-      index.set(bare, index.has(bare) ? null : price);
-    }
-  }
-  for (const [id, price] of exact) {
-    index.set(id, price);
   }
   indexes.set(pricing, index);
   return index;
@@ -120,6 +108,15 @@ export function lookupPricing(modelId: string, pricing: ModelPricingMap): ModelP
   const index = priceIndex(pricing);
   const id = modelId.trim().toLowerCase();
   return index.get(id) ?? index.get(normalizePricingModelId(id)) ?? null;
+}
+
+/** A bare ID can refer to many resellers. Only use a known publisher as a reference. */
+export function pricingNamespace(id: string): string | undefined {
+  if (/^(?:gpt-|o\d)/.test(id)) { return 'openai'; }
+  if (id.startsWith('claude-')) { return 'anthropic'; }
+  if (id.startsWith('gemini-')) { return 'google'; }
+  if (id.startsWith('deepseek-')) { return 'deepseek'; }
+  return undefined;
 }
 
 /** Explicit overrides also win over the remote alias of a dated model. */
@@ -138,8 +135,10 @@ export function getModelPrice(modelId: string, customPricing?: ModelPricingMap):
   }
   const id = normalizePricingModelId(modelId);
   // Only official namespaces may fall back to their unqualified built-in rates.
-  const builtin = id.replace(/^(?:openai\/(?=gpt-|o\d)|anthropic\/(?=claude-)|google\/(?=gemini-)|deepseek\/(?=deepseek-))/, '');
-  return lookupPricing(builtin, BUILTIN_PRICING);
+  const slash = id.indexOf('/');
+  const bare = id.slice(slash + 1);
+  const official = slash >= 0 && id.slice(0, slash) === pricingNamespace(bare);
+  return lookupPricing(official ? bare : id, BUILTIN_PRICING);
 }
 
 function safeTokenCount(value: number): number {

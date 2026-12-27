@@ -1579,3 +1579,83 @@ test('gateway budget works before first use, keeps drafts, warns on plans and ca
   await send({ command: 'gatewayBudgetSaved', budget: null });
   await button(strings.budgetSet).waitFor();
 });
+
+test('gateway pricing shows partial costs, saves overrides on acknowledgement and keeps failed edits', async t => {
+  const page = await openView(t, 'configPage');
+  const { claudeCodeConfig: s } = require('../src/webview/i18n/locales/en-US.json');
+  const send = data => page.evaluate(msg => window.postMessage(msg, '*'), data);
+  await page.setViewportSize({ width: 1080, height: 850 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
+  await send({ command: 'initialConfig', config: {} });
+  await send({ command: 'showGatewayUsage' });
+  const records = ['alpha', 'beta', 'gamma'].map((model, i) => ({
+    model, requestId: model, ts: new Date(Date.now() - (2 - i) * 86400000).toISOString(),
+    app: 'codex', source: 'proxy', inputTokens: i === 1 ? 0 : 1000000,
+    outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
+  }));
+  const remote = { alpha: { inputPerMillion: 2, outputPerMillion: 4 } };
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'gatewayGetUsage'));
+  await send({ command: 'gatewayUsageData', records, prices: { custom: {}, remote } });
+  const usage = page.getByRole('dialog').first();
+  const cost = usage.getByText(s.usageChartCost, { exact: true }).last();
+  await cost.waitFor();
+  assert.equal(await cost.locator('..').locator('input').isDisabled(), false);
+  await cost.click();
+  const chart = usage.getByRole('slider', { name: s.usageTrendTitle });
+  await chart.waitFor();
+  assert.equal(await chart.locator('circle').count(), 1);
+  const edit = page.getByRole('dialog', { name: s.usagePricingTitle, exact: true });
+  const open = () => usage.getByRole('button', { name: s.usagePricingTitle }).first().click();
+  await open();
+  await edit.getByText(s.usagePriceRemote, { exact: true }).waitFor();
+  await edit.getByRole('row').filter({ hasText: 'gamma' }).getByRole('button').click();
+  const inputs = edit.getByRole('spinbutton');
+  await inputs.nth(0).fill('1.25');
+  await inputs.nth(1).fill('0');
+  await edit.getByRole('button', { name: s.usagePricingRefresh }).click();
+  await edit.getByText(s.usagePriceRefreshing).waitFor();
+  await send({ command: 'gatewayPricingData', refreshed: true, sources: [], remote, custom: {} });
+  await edit.getByText(s.usagePriceOffline).waitFor();
+  assert.equal(Number(await inputs.first().inputValue()), 1.25);
+  const save = () => edit.getByRole('button', { name: s.usagePricingSave }).click();
+  await save();
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'gatewaySavePricing'));
+  const custom = await page.evaluate(() => window.requests.find(m => m.command === 'gatewaySavePricing').pricing);
+  assert.deepEqual(JSON.parse(JSON.stringify(custom)), { gamma: { inputPerMillion: 1.25, outputPerMillion: 0 } });
+  await send({ command: 'gatewayPricingSaved', failed: true });
+  await edit.getByText(s.usagePricingFailed).waitFor();
+  assert.equal(Number(await inputs.first().inputValue()), 1.25);
+  await save();
+  await send({ command: 'gatewayPricingSaved', custom, remote });
+  await edit.waitFor({ state: 'hidden' });
+  assert.equal(await chart.locator('circle').count(), 2);
+  await open();
+  assert.equal(Number(await inputs.first().inputValue()), 1.25);
+  await edit.getByRole('button', { name: s.usagePricingReset }).click();
+  await save();
+  await page.waitForFunction(() => window.requests.some(m =>
+    m.command === 'gatewaySavePricing' && Object.keys(m.pricing).length === 0));
+  await send({ command: 'gatewayPricingSaved', custom: {}, remote });
+  await edit.waitFor({ state: 'hidden' });
+  await send({ command: 'gatewayUsageData', records, prices: { custom: {}, remote: {} } });
+  await chart.waitFor({ state: 'hidden' });
+  await usage.getByText(/Missing token usage: 1.*Missing model rates: 2/).waitFor();
+  await usage.getByRole('button', { name: s.usagePricingFix }).click();
+  await edit.getByText(s.usagePriceMissing).first().waitFor();
+  await edit.getByRole('button', { name: s.usagePricingAdd }).click();
+  await edit.getByRole('combobox').fill('  lab/custom:trial  ');
+  await inputs.first().fill('0.00375');
+  await inputs.nth(1).fill('0');
+  await inputs.nth(2).fill('0.001');
+  await save();
+  await page.waitForFunction(() => window.requests.some(m => m.pricing?.['lab/custom:trial']));
+  const rates = await page.evaluate(() => window.requests.filter(m => m.command === 'gatewaySavePricing').at(-1).pricing);
+  assert.equal(rates['lab/custom:trial'].inputPerMillion, 0.00375);
+  assert.equal(rates['lab/custom:trial'].cacheReadPerMillion, 0.001);
+  await send({ command: 'gatewayPricingSaved', custom: rates, remote: {} });
+  await edit.waitFor({ state: 'hidden' });
+  await open();
+  assert.equal(await edit.getByRole('combobox').inputValue(), 'lab/custom:trial');
+  assert.equal(Number(await inputs.first().inputValue()), 0.00375);
+});
