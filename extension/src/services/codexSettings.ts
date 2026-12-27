@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as cp from 'child_process';
 import { parse as parseToml } from 'smol-toml';
-import writeFileAtomic from 'write-file-atomic';
+import { writeCliConfig } from './cliConfigFiles';
 import {
   getOrCreateGatewayAuthToken,
   AI_CLI_GATEWAY_PLACEHOLDER_TOKEN,
@@ -45,14 +45,6 @@ export function resolveCodexConfigPath(): string {
 
 export function resolveCodexAuthPath(): string {
   return path.join(resolveCodexHome(), 'auth.json');
-}
-
-function atomicWriteFile(filePath: string, content: string): void {
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  writeFileAtomic.sync(filePath, content, { encoding: 'utf8', mode: 0o600 });
 }
 
 export type CodexAuthTokens = {
@@ -243,7 +235,7 @@ export function readCodexConfigText(): string {
 export function writeCodexConfigText(text: string): void {
   const normalized = text.endsWith('\n') ? text : `${text}\n`;
   parseCodexConfigText(normalized);
-  atomicWriteFile(resolveCodexConfigPath(), normalized);
+  writeCliConfig(resolveCodexConfigPath(), normalized);
 }
 
 function parseCodexConfigText(text: string): Record<string, unknown> {
@@ -608,22 +600,6 @@ export function releaseCodexGatewayTakeover(
   return 'rebuild';
 }
 
-export function stripCodexGatewayConfig(): void {
-  let text = readCodexConfigText();
-  if (!text) {
-    return;
-  }
-  parseCodexConfigText(text);
-  const activeProvider = readTopLevelTomlString(text, 'model_provider');
-  text = removeProviderBlock(text, CODEX_GATEWAY_PROVIDER_ID);
-  if (activeProvider === CODEX_GATEWAY_PROVIDER_ID) {
-    text = removeTopLevelTomlField(text, 'model_provider');
-    text = removeTopLevelTomlField(text, 'model');
-  }
-  text = removeAgentSocietyCatalogPolicy(text);
-  writeCodexConfigText(text);
-}
-
 export function getCodexRoutingSnapshot(): {
   configPath: string;
   authPath: string;
@@ -650,57 +626,4 @@ export function getCodexRoutingSnapshot(): {
     directConfigured,
     gatewayBaseUrl: gatewayBaseUrl && !isLocalGatewayBaseUrl(gatewayBaseUrl) ? gatewayBaseUrl : undefined,
   };
-}
-
-/**
- * True when ~/.codex/config.toml carries configuration that was NOT written by AgentSociety.
- * Used to guard against clobbering a user's own Codex setup during one-click import.
- *
- * Detection: any `model_provider` / `[model_providers.X]` block whose id is not one of
- * our managed provider ids counts as user-authored. An active AgentSociety provider alone
- * does NOT trigger this (we may have written it in a prior session).
- */
-export function isCodexConfiguredByUser(): boolean {
-  const configPath = resolveCodexConfigPath();
-  if (!fs.existsSync(configPath)) {
-    return false;
-  }
-  const text = fs.readFileSync(configPath, 'utf-8');
-  if (!text.trim()) {
-    return false;
-  }
-  const activeProvider = readTopLevelTomlString(text, 'model_provider');
-  if (activeProvider && !isAgentSocietyProvider(activeProvider)) {
-    return true;
-  }
-  const providerBlockRe = /^\s*\[model_providers\.([^\]\s]+)\]\s*(?:#.*)?$/gm;
-  let match: RegExpExecArray | null;
-  while ((match = providerBlockRe.exec(text)) !== null) {
-    const providerId = match[1]?.trim();
-    if (providerId && !isAgentSocietyProvider(providerId)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Single decision point for defaulting the Codex gateway route on: only when the
- * user never made an explicit choice (state key undefined), has no own Codex
- * setup (no user-authored provider config, no official OAuth login, no API-key
- * auth.json), and there is an eligible provider to route. Any explicit toggle or
- * a value persisted by an older build wins — this probe never overrides it.
- */
-export function shouldEnableCodexRouteByDefault(state: {
-  explicitlySet: boolean;
-  userConfigured: boolean;
-  officialLoginPresent: boolean;
-  hasEligibleProvider: boolean;
-}): boolean {
-  return (
-    !state.explicitlySet &&
-    !state.userConfigured &&
-    !state.officialLoginPresent &&
-    state.hasEligibleProvider
-  );
 }

@@ -81,7 +81,12 @@ class ReputationGameConfig(BaseModel):
     @field_validator("norm_type", mode="before")
     @classmethod
     def validate_norm_type(cls, v):
-        """Convert string to NormType enum if needed."""
+        """将字符串形式的声誉规范转换为枚举。
+
+        :param v: 待校验的规范名称或枚举值。
+        :returns: 匹配的 ``NormType``，非字符串输入原样交给后续校验。
+        :raises ValueError: 字符串与任何已定义的规范都不匹配。
+        """
         if isinstance(v, str):
             try:
                 return NormType(v)
@@ -241,7 +246,10 @@ class ReputationGameEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明声誉捐赠博弈的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护声誉、累计收益和行动日志。
+        """
         return True
 
     _agent_state_columns: ClassVar[list[ColumnDef]] = [
@@ -267,17 +275,18 @@ class ReputationGameEnv(EnvBase):
         self,
         config: ReputationGameConfig | dict | None = None,
     ):
+        """建立种群的声誉表、累计收益和公开行动日志。
+
+        :param config: 博弈配置对象或字典。省略时采用默认配置。
+        :raises ValueError: 配置中的种群规模、捐赠参数或声誉规范无效。
+        :raises TypeError: 传入的非空配置既不是配置对象也不是字典。
+        """
         super().__init__()
 
-        # Handle both dict and ReputationGameConfig instances
         if config is None:
             self._config = ReputationGameConfig()
         elif isinstance(config, dict):
-            try:
-                self._config = ReputationGameConfig(**config)
-            except Exception:
-                # Fallback to default config if validation fails
-                self._config = ReputationGameConfig()
+            self._config = ReputationGameConfig.model_validate(config)
         elif isinstance(config, ReputationGameConfig):
             self._config = config
         else:
@@ -345,9 +354,9 @@ class ReputationGameEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Uses Pydantic's automatic JSON schema generation.
+        """说明如何配置声誉捐赠博弈。
+
+        :returns: 种群、声誉规范和捐赠收益的配置说明。
         """
         # Use Pydantic's automatic schema generation
         config_schema = ReputationGameConfig.model_json_schema()
@@ -393,7 +402,10 @@ class ReputationGameEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述声誉捐赠博弈。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Reputation game environment for donation decisions, reputations, and payoffs."
 
     def _init_state(self):
@@ -883,7 +895,10 @@ class ReputationGameEnv(EnvBase):
 
     # Lifecycle methods
     async def init(self, start_datetime: datetime):
-        """Initialize the environment."""
+        """重建初始声誉和收益，清空公开行动记录。
+
+        :param start_datetime: 仿真开始时间。
+        """
         await super().init(start_datetime)
         async with self._lock:
             self._reputations.clear()
@@ -893,11 +908,10 @@ class ReputationGameEnv(EnvBase):
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """统计累计合作率和声誉分布并记录本步状态。
 
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.t = t

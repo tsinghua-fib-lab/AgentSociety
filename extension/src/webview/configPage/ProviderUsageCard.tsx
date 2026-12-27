@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Button, Progress, Space, Tag, Tooltip, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -64,7 +63,7 @@ export function ProviderUsageCard({ usage, palette, onRefresh }: {
       {errorText ? <Text type="warning" role="status" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>{errorText}</Text> : null}
       {usage?.fetchedAt ? (
         <Tooltip title={t('claudeCodeConfig.accountUsage.sourceHint')}>
-          <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 11 }}>
+          <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 13 }}>
             {t(usage.ok ? 'claudeCodeConfig.accountUsage.updated' : 'claudeCodeConfig.accountUsage.lastSuccess', { value: date(usage.fetchedAt) })}
           </Text>
         </Tooltip>

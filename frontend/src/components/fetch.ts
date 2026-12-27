@@ -20,6 +20,19 @@ export const fetchCustom = async (url: string, options: RequestInit = {}) => {
     return fetch(url, options);
 };
 
+export async function loadData<T>(path: string, signal?: AbortSignal): Promise<T> {
+    const response = await fetchCustom(path, { signal });
+    if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+    const { data } = await response.json();
+    return data;
+}
+
+export async function loadList<T>(path: string, signal?: AbortSignal): Promise<T[]> {
+    const data = await loadData<T[]>(path, signal);
+    if (!Array.isArray(data)) throw new Error(`Invalid list from ${path}`);
+    return data;
+}
+
 export const postDownload = async (url: string) => {
     const form = document.createElement('form');
     form.action = url;

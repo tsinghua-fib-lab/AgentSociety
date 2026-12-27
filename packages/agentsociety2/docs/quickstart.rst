@@ -64,6 +64,8 @@
 检查结果
 --------
 
+上例的 ``society.all_token_stats()`` 按模型返回累计用量。要保存统计，可在 ``await society.close()`` 前改用 ``society.write_llm_stats_json()``，再按 :doc:`results` 核对 ``run_quickstart/LLM_STATS.json``。
+
 * 查看终端输出与 ``run_quickstart/SOCIETY_STEP.json`` 确认推进进度，结合调用记录检查错误。
 * ``run_quickstart/replay/`` 保存 catalog 与时序数据；可用字段取决于实际写入的数据集。
 * ``run_quickstart/agents/`` 保存人物的持久状态，``run_quickstart/trace/`` 保存调用记录。

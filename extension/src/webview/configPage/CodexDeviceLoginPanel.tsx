@@ -107,7 +107,7 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
               <Typography.Paragraph strong>{t('claudeCodeConfig.deviceLoginStepCode')}</Typography.Paragraph>
               <div className="as-device-code">
                 <Input aria-label={t('claudeCodeConfig.deviceLoginCode')} readOnly value={state.userCode} style={{ fontFamily: 'monospace', fontSize: 22, letterSpacing: 3 }} onFocus={(event) => event.target.select()} />
-                <Button icon={<CopyOutlined />} onClick={() => send('copy')} style={{ height: 'auto' }}>{t(copied === 'code' ? 'claudeCodeConfig.deviceLoginCopied' : 'claudeCodeConfig.deviceLoginCopy')}</Button>
+                <Button icon={<CopyOutlined />} onClick={() => send('copy')} style={{ width: 132, height: 'auto' }}>{t(copied === 'code' ? 'claudeCodeConfig.deviceLoginCopied' : 'claudeCodeConfig.deviceLoginCopy')}</Button>
               </div>
             </div>
             <div>
@@ -115,7 +115,7 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
               <Typography.Paragraph type="secondary">{t('claudeCodeConfig.deviceLoginWaiting')}</Typography.Paragraph>
               <Space wrap>
                 <Button size="small" type="link" style={{ paddingLeft: 0 }} onClick={() => send('open')}>{t('claudeCodeConfig.deviceLoginOpen')}</Button>
-                <Button size="small" type="link" onClick={() => send('copyUrl')}>{t(copied === 'url' ? 'claudeCodeConfig.deviceLoginUrlCopied' : 'claudeCodeConfig.deviceLoginCopyUrl')}</Button>
+                <Button size="small" type="link" style={{ width: 134 }} onClick={() => send('copyUrl')}>{t(copied === 'url' ? 'claudeCodeConfig.deviceLoginUrlCopied' : 'claudeCodeConfig.deviceLoginCopyUrl')}</Button>
               </Space>
               <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{state.verificationUrl}</Typography.Text>
             </div>
@@ -148,7 +148,7 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
 }
 
 export function CodexDeviceLoginPanel({ t }: { t: TFunction }) {
-  const { state, pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
+  const { pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
   const loginLabel = t(pending ? 'claudeCodeConfig.deviceLoginContinue' : authenticated ? 'claudeCodeConfig.deviceLoginAgain' : 'claudeCodeConfig.deviceLoginStart');
   return (
     <section aria-label={t('claudeCodeConfig.codexAccountTitle')} style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--vscode-panel-border, #ddd)' }}>
@@ -164,7 +164,7 @@ export function CodexDeviceLoginPanel({ t }: { t: TFunction }) {
         <Space wrap>
           {onRefresh ? <Button size="small" type="text" icon={<ReloadOutlined />} onClick={onRefresh} title={t('claudeCodeConfig.deviceLoginRefresh')} aria-label={t('claudeCodeConfig.deviceLoginRefresh')} /> : null}
           {authenticated && !usingAccount ? <Button size="small" loading={applying} onClick={useAccount}>{t('claudeCodeConfig.deviceLoginUseAccount')}</Button> : null}
-          <Button size="small" type={authenticated ? 'default' : 'primary'} icon={<LoginOutlined />} aria-label={loginLabel}
+          <Button size="small" type={authenticated ? 'default' : 'primary'} icon={<LoginOutlined />} style={{ width: 168 }} title={loginLabel} aria-label={loginLabel}
             onClick={openLogin}>
             {loginLabel}
           </Button>

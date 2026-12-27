@@ -15,11 +15,13 @@ from agentsociety2.agent.base import AgentBase
 class TrustGameAgent(AgentBase):
     """Agent for Trust Game based on AgentSociety2"""
 
+    preload_llm = True
+
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this agent class.
-        Includes parameter descriptions.
+        """提供信任博弈参与者的初始化说明。
+
+        :returns: 供模型参考的参数说明和配置示例。
         """
         description = f"""{cls.__name__}: Agent for Trust Game.
 
@@ -54,7 +56,12 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
 
     @classmethod
     def create(cls, workspace_path: Path, profile: dict, config: dict) -> None:
-        """Create the initial agent workspace."""
+        """初始化信任博弈参与者的工作区，重置步数和决策记录。
+
+        :param workspace_path: 智能体目录，已有的 ``config.json`` 和 ``AGENT.json`` 将被覆盖。
+        :param profile: 参与者资料，未提供名称时根据 ``id`` 生成。
+        :param config: 角色、搭档名称、初始资金、投资倍数与轮数。
+        """
         workspace_path = Path(workspace_path)
         workspace_path.mkdir(parents=True, exist_ok=True)
         (workspace_path / "config.json").write_text(
@@ -83,7 +90,13 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
     async def from_workspace(
         cls, workspace_path: Path, service_proxy: Any
     ) -> "TrustGameAgent":
-        """Reconstruct a ready TrustGameAgent from its workspace."""
+        """读取博弈配置，恢复角色、搭档、当前资金和交易历史。
+
+        :param workspace_path: 保存参与者资料与进度的智能体目录。
+        :param service_proxy: 用于绑定环境和模型服务的代理。
+        :returns: 已恢复进度的信任博弈参与者。
+        :raises ValueError: 配置的角色不是 ``Trustor`` 或 ``Trustee``。
+        """
         agent = cls()
         await agent._restore(workspace_path, service_proxy)
         return agent
@@ -120,7 +133,10 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
             )
 
     async def to_workspace(self, workspace_path: Path) -> None:
-        """Write current dynamic state back to the workspace."""
+        """将当前步数、角色、搭档、当前资金和交易历史写回 ``AGENT.json``。
+
+        :param workspace_path: 已初始化的智能体目录。
+        """
         workspace_path = Path(workspace_path)
         (workspace_path / "AGENT.json").write_text(
             json.dumps(
@@ -141,18 +157,27 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
         )
 
     def set_partner_name(self, partner_name: str):
-        """Set partner name (called by environment)"""
+        """指定本场信任博弈的搭档。
+
+        :param partner_name: 搭档在环境中登记的名称，用于匹配投资与返还。
+        """
         self._partner_name = partner_name
 
     @property
     def role(self) -> str:
-        """Return agent role"""
+        """参与者角色，投资方为 ``Trustor``，受托方为 ``Trustee``。"""
         return self._role
 
     async def ask(
         self, message: str, readonly: bool = True, *, t: datetime | None = None
     ) -> str:
-        """Answer questions"""
+        """以信任博弈参与者的身份回答问题，不提交行动。
+
+        :param message: 要向参与者提出的问题。
+        :param readonly: 接口保留参数，两种取值均不改写博弈记录。
+        :param t: 可选的仿真时间，当前不参与回答生成。
+        :returns: 模型的回答，调用失败时返回错误信息。
+        """
         prompt = f"{self._profile}\n\n{message}"
         try:
             response = await self.acompletion(
@@ -169,7 +194,14 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
             return f"[错误] {error_message}"
 
     async def step(self, tick: int, t: datetime) -> str:
-        """Submit a real decision in the current investment/return phase."""
+        """按角色和待处理投资决定是否提交投资或返还金额。
+
+        :param tick: 本步时间跨度（秒），每次调用最多提交一次决策。
+        :param t: 本步开始时的仿真时间。
+        :returns: 已提交的金额，或等待搭档投资或返还的提示。
+        :raises ValueError: 未指定搭档或待处理投资无效。
+        :raises RuntimeError: 未绑定环境或环境操作失败。
+        """
         if self._env is None:
             raise RuntimeError("Trust game environment is not initialized")
         history, answer = await self.ask_env(
@@ -303,7 +335,10 @@ Both roles aim to maximize cumulative coins while considering trust and reciproc
         return return_amount, explanation
 
     def update_history(self, round_summary: dict):
-        """Update agent's history with current round summary"""
+        """将一轮交易追加到本地历史。
+
+        :param round_summary: 当前角色视角下的投资、返还与收益记录。
+        """
         self.history.append(round_summary)
 
     def _build_profile_string(self) -> str:

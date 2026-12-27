@@ -43,7 +43,6 @@ Codex 会在启动时读取供应商与模型目录等设置。修改供应商�
 |------|------|
 | 仿真回放 | 在侧边栏右键实验目录 |
 | 论文 / 分析结果 | `paper/`、`presentation/`、`synthesis/` |
-| 使用指南 | 命令面板：`AI Social Scientist: 使用指南` |
 | 术语附录 | 本快速入门最后一步 |
 
 文档：[agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/) · 论文：[arXiv:2607.11895](https://arxiv.org/abs/2607.11895) · 反馈：[GitHub Issues](https://github.com/tsinghua-fib-lab/agentsociety/issues)

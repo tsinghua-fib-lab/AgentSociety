@@ -340,13 +340,8 @@ msgid "cat hypothesis_1/experiment_1/run/SOCIETY_STEP.json   # step_count / comp
 msgstr "cat hypothesis_1/experiment_1/run/SOCIETY_STEP.json   # step_count / completed_step_count"
 
 #: ../../cli.rst:155
-msgid ""
-"只有覆盖了 ``to_workspace()`` 和 ``restore()`` 的 env 模块才能在 resume 时恢复动态状态（见 :doc:`env_modules`）。未覆盖的模块 "
-"resume 后会回到 fresh 态。"
-msgstr ""
-"Only env modules that override ``to_workspace()`` and ``restore()`` can restore dynamic state "
-"during resume; see :doc:`env_modules`. Modules that do not override them start in a fresh state "
-"after resume."
+msgid "续跑前请确认智能体目录与标准存档中的 ID 一致，并保留同一检查点的环境快照。实现了 ``to_workspace()`` 的环境必须能用 ``restore()`` 恢复状态。缺少快照时，续跑默认停止。请先检查实验目录和备份。无状态环境无需快照。见 :doc:`env_modules`。"
+msgstr "Before resuming, check that each agent directory matches the ID in its standard checkpoint and keep the environment snapshots from the same checkpoint. Environments that implement ``to_workspace()`` must restore their state with ``restore()``. A missing snapshot stops the run by default. Check the run directory and backups before proceeding. Stateless environments need no snapshot. See :doc:`env_modules`."
 
 #: ../../cli.rst:158
 msgid "配置文件"

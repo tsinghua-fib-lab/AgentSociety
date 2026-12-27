@@ -1,3 +1,4 @@
+import { viewerStyles, clipboardScript } from './viewerUi';
 /**
  * Paper review round / reviewer / meta webview — dense, verdict-first UX.
  */
@@ -176,7 +177,7 @@ export class PaperReviewViewer {
     badge?: string;
     body: string;
   }): string {
-    const pathLiteral = JSON.stringify(opts.filePath);
+    const pathLiteral = JSON.stringify(opts.filePath).replace(/</g, '\\u003c');
     return `<!DOCTYPE html>
 <html lang="${opts.isZh ? 'zh-CN' : 'en'}">
 <head>
@@ -205,16 +206,16 @@ export class PaperReviewViewer {
   .head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
   .head-main { min-width:0; flex:1; }
   h1 { font-size: 17px; margin: 0 0 2px; font-weight: 650; }
-  .sub { color: var(--muted); font-size: 11.5px; word-break: break-all; }
+  .sub { color: var(--muted); font-size: 13px; word-break: break-all; }
   .badge {
     display:inline-block; margin-top:6px; padding:1px 8px; border-radius:999px;
-    border:1px solid var(--border); font-size:11px; color: var(--muted);
+    border:1px solid var(--border); font-size: 13px; color: var(--muted);
   }
   .toolbar { display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap; }
   button, .link-btn {
     background: var(--btn-bg); color: var(--btn-fg);
     border: 1px solid var(--border); border-radius: 4px;
-    padding: 3px 9px; cursor: pointer; font-size: 12px;
+    padding: 3px 9px; cursor: pointer; font-size: 13px;
   }
   button:hover, .link-btn:hover { border-color: var(--accent); color: var(--accent); }
   .verdict {
@@ -226,16 +227,16 @@ export class PaperReviewViewer {
     min-width: 72px; text-align:center; padding-right:14px;
     border-right:1px solid var(--border);
   }
-  .verdict-score .num { font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing:-0.03em; }
-  .verdict-score .hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .verdict-score .num { font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing:-0.03em; }
+  .verdict-score .hint { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .verdict-main { flex:1; min-width: 200px; }
-  .verdict-rec { font-size: 18px; font-weight: 650; margin: 0 0 6px; }
-  .verdict-label { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .verdict-rec { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+  .verdict-label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
   .chip {
     display:inline-flex; align-items:center; gap:4px;
     padding:2px 8px; border-radius:999px; border:1px solid var(--border);
-    font-size: 11.5px; background: transparent;
+    font-size: 13px; background: transparent;
   }
   .chip strong { font-weight: 600; }
   .chip.warn { border-color: #d48806; color: #d48806; }
@@ -264,7 +265,7 @@ export class PaperReviewViewer {
   }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
   th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--border); vertical-align:middle; }
-  th { color: var(--muted); font-weight:500; font-size:11.5px; }
+  th { color: var(--muted); font-weight:500; font-size:13px; }
   tr.clickable { cursor:pointer; }
   tr.clickable:hover td { background: rgba(127,127,127,.08); }
   .pill {
@@ -274,11 +275,11 @@ export class PaperReviewViewer {
   }
   .tag {
     display:inline-block; padding:1px 7px; border-radius:999px;
-    font-size:11px; border:1px solid var(--border); margin:0 4px 4px 0;
+    font-size: 13px; border:1px solid var(--border); margin:0 4px 4px 0;
   }
   .muted { color: var(--muted); }
   .note {
-    font-size: 11.5px; color: var(--muted); margin: 0 0 10px;
+    font-size: 13px; color: var(--muted); margin: 0 0 10px;
     padding: 6px 10px; border-left: 3px solid var(--border);
   }
   .sec-nav { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
@@ -287,7 +288,15 @@ export class PaperReviewViewer {
     border:1px solid var(--border); border-radius:999px; padding:2px 8px;
   }
   .sec-nav a:hover { border-color: var(--accent); }
-</style>
+  ${viewerStyles}
+    .head, .header, .header-actions, .toolbar, .meta-row { flex-wrap: wrap; gap: 8px; }
+    .head-main, .header h1 { min-width: 0; }
+    pre { max-width: 100%; overflow: auto; }
+    @media (max-width: 600px) {
+      .verdict, .stats-grid, .metrics-grid { grid-template-columns: minmax(0, 1fr); }
+      table { display: block; overflow: auto; }
+    }
+  </style>
 </head>
 <body>
   <div class="head">
@@ -297,7 +306,7 @@ export class PaperReviewViewer {
       ${opts.badge ? `<span class="badge">${this.esc(opts.badge)}</span>` : ''}
     </div>
     <div class="toolbar">
-      <button type="button" onclick="copyPath()">${opts.isZh ? '复制路径' : 'Copy path'}</button>
+      <button type="button" onclick="copyText(this, FILE_PATH)">${opts.isZh ? '复制路径' : 'Copy path'}</button>
       <button type="button" onclick="openEditor()">${opts.isZh ? '打开源文件' : 'Open source'}</button>
     </div>
   </div>
@@ -305,9 +314,11 @@ export class PaperReviewViewer {
 <script>
   const FILE_PATH = ${pathLiteral};
   const vscodeApi = acquireVsCodeApi();
-  function copyPath() { navigator.clipboard.writeText(FILE_PATH); }
+  ${clipboardScript(opts.isZh)}
   function openEditor() { vscodeApi.postMessage({ type: 'openEditor', path: FILE_PATH }); }
-  function openReview(p) { vscodeApi.postMessage({ type: 'openReview', path: p }); }
+  document.querySelectorAll('[data-review]').forEach(item => {
+    item.onclick = () => vscodeApi.postMessage({ type: 'openReview', path: item.dataset.review });
+  });
 </script>
 </body>
 </html>`;
@@ -446,9 +457,8 @@ export class PaperReviewViewer {
           r.venue || round.venue,
           r.recommendation
         );
-        const pathLit = JSON.stringify(r.filePath);
-        return `<tr class="clickable" onclick='openReview(${pathLit})'>
-          <td><strong>${this.esc(r.reviewerId)}</strong></td>
+        return `<tr class="clickable" data-review="${this.esc(r.filePath)}">
+          <td><button type="button" class="link-btn">${this.esc(r.reviewerId)}</button></td>
           <td><span class="pill" style="background:${this.toneColor(t)}">${this.esc(n)}</span></td>
           <td>${this.esc(recommendationLabel(r.recommendation, isZh))}</td>
           <td class="muted">${this.esc(formatScoreShort(r.confidence))}</td>
@@ -566,7 +576,7 @@ export class PaperReviewViewer {
     const roundDir = path.dirname(reviewer.filePath);
     const body = `
     <p class="note">${isZh ? '这是三位独立审稿之一，非正式最终裁决。' : 'One of three independent reviews — not the final ensemble decision.'}
-button type="button" class="link-btn" style="margin-left:8px" onclick='openReview(${JSON.stringify(roundDir)})'>${isZh ? '查看轮次汇总' : 'Round summary'}</button></p>
+<button type="button" class="link-btn" style="margin-left:8px" data-review="${this.esc(roundDir)}">${isZh ? '查看轮次汇总' : 'Round summary'}</button></p>
     <div class="verdict">
       <div class="verdict-score">
         <div class="num" style="color:${this.toneColor(tone)}">${this.esc(n)}</div>

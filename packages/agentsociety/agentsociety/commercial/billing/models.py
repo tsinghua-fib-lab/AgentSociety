@@ -7,7 +7,7 @@ from typing import Optional
 import uuid
 from decimal import Decimal
 from enum import Enum
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy import Index
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -91,8 +91,7 @@ class ApiAccount(BaseModel):
     updated_at: AwareDatetime
     """更新时间"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApiBill(BaseModel):
@@ -115,5 +114,4 @@ class ApiBill(BaseModel):
     created_at: AwareDatetime
     """创建时间"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

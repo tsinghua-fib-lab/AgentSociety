@@ -504,7 +504,7 @@ def test_reused_public_router_tracks_role_and_does_not_cache_answers(monkeypatch
     from agentsociety2.config import config
 
     monkeypatch.setattr(config, "_role_routers", {})
-    monkeypatch.setattr(config, "Router", lambda **options: options)
+    monkeypatch.setattr("litellm.router.Router", lambda **options: options)
     monkeypatch.setattr(config.Config, "LLM_API_KEY", "fixture-default")
     monkeypatch.setattr(config.Config, "CODER_LLM_API_KEY", "fixture-coder")
     monkeypatch.setenv("AGENTSOCIETY_LLM_THINKING", "off")

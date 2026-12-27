@@ -21,7 +21,7 @@ AgentSociety 2 需要 Python 3.11.5–3.13。
 
    pip install "agentsociety2[dev]"
 
-对于文档依赖：
+构建文档需要 Python 3.13。在 Python 3.11 和 3.12 上，``docs`` 和 ``all`` 都会跳过文档工具。
 
 .. code-block:: bash
 
@@ -67,7 +67,7 @@ AgentSociety 2 需要 Python 3.11.5–3.13。
 配置
 -------------
 
-运行会调用模型的示例前，需要配置服务地址与 API Key。模型名可显式设置；未设置时使用框架默认值。下面使用占位密钥，请替换为自己的配置。
+导入 SDK 和离线读取回放无需密钥。仿真 CLI 和独立后端在启动时校验配置。请在导入 SDK 前设置 ``AGENTSOCIETY_LLM_API_KEY``；下面的地址和模型名是默认值，使用其他服务时请一并替换。
 
 **默认模型配置**
 
@@ -146,20 +146,6 @@ AgentSociety 2 需要 Python 3.11.5–3.13。
    # Default: ./agentsociety_data
    export AGENTSOCIETY_HOME_DIR="/path/to/your/data"
 
-**后端服务**
-
-独立 FastAPI 后端（``python -m agentsociety2.backend.run``）的配置：
-
-.. code-block:: bash
-
-   export BACKEND_HOST="127.0.0.1"     # 监听地址
-   export BACKEND_PORT="8001"          # 监听端口
-   export WORKSPACE_PATH="/absolute/path/to/research-workspace"
-   # 外部部署时显式设置可信 Host（逗号分隔）；后端本身不提供身份认证
-   # export BACKEND_TRUSTED_HOSTS="example.com"
-   # 跨域网页访问需要显式列出可信 Origin（逗号分隔的完整 URL）
-   # export BACKEND_ALLOWED_ORIGINS="https://example.com"
-
 **生成代码执行**
 
 ``CodeGenRouter`` 生成代码的执行后端与资源上限：
@@ -174,13 +160,6 @@ AgentSociety 2 需要 Python 3.11.5–3.13。
    # export AGENTSOCIETY_CODE_EXEC_WORKERS=4         # 共享数值工作进程数上限
 
 详见 :doc:`codegen_execution`。
-
-**工作区路径**
-
-.. code-block:: bash
-
-   # 后端服务工作区根目录（custom/ 文件夹所在位置），用于限制后端可访问的路径
-   export WORKSPACE_PATH="/path/to/workspace"
 
 **文献检索服务**
 
@@ -227,14 +206,14 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
 .. code-block:: bash
 
    # Ray CPU 预算（ray.init 的 num_cpus）：封顶每 tick 同时运行的 step_agent_batch
-   # Ray Task 数。默认取机器 CPU 核数；调低可为 driver / env actor / trace 留出空间。
+   # Ray Task 数。默认由 Ray 检测可用 CPU 和容器配额。可调低以留出资源。
    # export AGENTSOCIETY_LLM_RAY_MAX_WORKERS=8
 
-   # 每个本地 LLMClient 的 AIMD 初始并发；无人工上下限，由 AIMD 依延迟/限流自由自调节。
+   # 每个本地 LLMClient 的 AIMD 初始并发，按延迟和限流情况调整。
    export AGENTSOCIETY_LLM_RAY_CONCURRENCY=16
 
    # 每个 step_agent_batch Ray Task 处理的 agent 数；task 数 = ⌈N / BATCH_SIZE⌉，
-   # 应 ≥ 同时运行的 worker 数才能打满 CPU（CLI --batch-size 可覆盖）。
+   # 短实验先用默认值。比较稳态吞吐时再尝试减小批次（CLI --batch-size）。
    # export AGENTSOCIETY_BATCH_SIZE=256
 
    # AIMD “慢调用”判定
@@ -243,7 +222,7 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
 
 .. note::
 
-   ``AGENTSOCIETY_LLM_RAY_CONCURRENCY`` 只是 AIMD 的起点，没有人工上下限——每进程并发会根据近期响应调整，并在延迟或限流恶化时回退。若网关有严格 QPS 上限可调低起点；实际总并发还取决于同时运行的 Ray task 数（``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``）。
+   ``AGENTSOCIETY_LLM_RAY_CONCURRENCY`` 只是 AIMD 的起点。设置正整数 ``AGENTSOCIETY_SHARED_LLM_QUOTA`` 后，共用同一配额文件的进程会限制同时在途的请求总数，本地并发也不会超过此值。它不限制每秒请求数。总并发还取决于同时运行的 Ray task 数（``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``）。
 
 .. _standalone-backend:
 
@@ -259,7 +238,7 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
    export BACKEND_PORT="8001"
    python -m agentsociety2.backend.run --log-level info
 
-在另一个终端运行 ``curl http://127.0.0.1:8001/health`` 检查服务，再用浏览器打开 ``http://127.0.0.1:8001/docs`` 查看当前接口。前台进程用 ``Ctrl+C`` 停止。
+在另一终端按 :doc:`api/http` 检查服务并查询可用模块。用 ``Ctrl+C`` 停止前台进程。
 
 ``WORKSPACE_PATH`` 必须指向存在的研究根目录；请求中的 ``workspace_path`` 也必须解析到同一目录。切换项目后应重新配置或启动该项目的后端，不能只更换请求参数。
 
@@ -280,7 +259,7 @@ LLM 调度由可序列化的 ``LLMClient`` 完成。每个 Ray task、env router
      - Claude / Codex 的可选供应商路由
      - 配置页显示的本地 Gateway 端口
 
-三者分别运行；打开网页 IDE、启动后端或启用 Gateway 都不会自动执行实验。对外托管后端时，需要由部署层提供身份认证，并显式配置可信 Host 和浏览器 Origin。请求模型见 :doc:`api/backend`。
+三者分别运行，启动服务不会自动执行实验。远程访问需设置 ``BACKEND_TOKEN``，并通过 HTTPS 传递凭据。按部署需要，用 ``BACKEND_TRUSTED_HOSTS`` 添加可信主机名，用 ``BACKEND_ALLOWED_ORIGINS`` 添加浏览器来源（含协议和端口），多个值以逗号分隔。认证与代理配置见 :doc:`api/http`。
 
 支持的 LLM 提供商
 ------------------------

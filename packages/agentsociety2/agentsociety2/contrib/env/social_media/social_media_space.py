@@ -143,12 +143,9 @@ class SocialMediaSpace(EnvBase):
 
     @classmethod
     def skill_dirs(cls) -> list[Path]:
-        """Return directories containing agent skills provided by SocialMediaSpace.
+        """查找随环境提供的社交媒体交互技能。
 
-        Scans ``<module_dir>/agent_skills/`` for skill subdirectories each holding
-        a ``SKILL.md`` (e.g. ``agent_skills/social-media/SKILL.md``). The env
-        router picks these up and exposes them in the agent skill catalog so that
-        agents learn how to interact with this social media environment.
+        :returns: 技能目录列表，未安装对应目录时为空。
         """
         skills_dir = Path(__file__).parent / "agent_skills"
         return [skills_dir] if skills_dir.is_dir() else []
@@ -487,9 +484,9 @@ class SocialMediaSpace(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Used by workspace init to generate .agentsociety/env_modules/social_media.json.
+        """说明如何配置社交媒体互动。
+
+        :returns: 初始用户、内容与互动关系的配置说明。
         """
         person_schema = SocialMediaPerson.model_json_schema()
         post_schema = Post.model_json_schema()
@@ -550,7 +547,10 @@ Example payloads (ISO datetimes, keys may be int or string in JSON; constructor 
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述社交媒体互动。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return (
             "Social media environment for posts, comments, likes, follows, and feeds."
         )
@@ -666,8 +666,9 @@ Example payloads (ISO datetimes, keys may be int or string in JSON; constructor 
         )
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module. Uses in-memory initial data (persons, posts, ...) if provided; otherwise starts with empty state. Persistence is handled by external DB.
+        """载入初始数据，为缺少账户的允许用户建档，并按需注册回放事件表。
+
+        :param start_datetime: 仿真开始时间。
         """
         self.t = start_datetime
         has_initial = any(
@@ -697,11 +698,10 @@ Example payloads (ISO datetimes, keys may be int or string in JSON; constructor 
             await self._register_event_table()
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step
+        """写出待处理事件，逐人记录粉丝数、关注数和发帖数。
 
-        :param tick: Number of ticks of this simulation step
-        :param t: Current datetime after this step
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         self.t = t
 
@@ -722,7 +722,7 @@ Example payloads (ISO datetimes, keys may be int or string in JSON; constructor 
         self._step_counter += 1
 
     async def close(self):
-        """Close the environment module. Data persistence is handled by external DB."""
+        """等待后台回放任务结束并写出剩余事件。"""
         # 等待所有后台 replay 任务完成，避免进程退出时静默丢写。
         if self._pending_tasks:
             await asyncio.gather(*list(self._pending_tasks), return_exceptions=True)
@@ -731,6 +731,10 @@ Example payloads (ISO datetimes, keys may be int or string in JSON; constructor 
         get_logger().info("SocialMediaSpace closed")
 
     def set_replay_writer(self, writer) -> None:
+        """绑定回放写入器，并安排注册社交事件表。
+
+        :param writer: 接收回放事件的写入器，传入 ``None`` 解除绑定。
+        """
         super().set_replay_writer(writer)
         if writer is not None:
             self._schedule_replay_task(self._register_event_table())

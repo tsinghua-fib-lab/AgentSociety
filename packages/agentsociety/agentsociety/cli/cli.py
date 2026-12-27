@@ -110,7 +110,6 @@ def ui(config: Optional[str], config_base64: Optional[str]):
         c = WebUIConfig.model_validate(config_data)
         set_logger_level(c.logging_level.upper())
         get_logger().info("Launching AgentSociety WebUI")
-        get_logger().debug(f"WebUI config: {c}")
 
         db_dsn = c.env.db.get_dsn(Path(c.env.home_dir) / "sqlite.db")
 

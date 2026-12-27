@@ -72,6 +72,11 @@ def _collect_import_aliases(tree: ast.AST) -> tuple[set[str], set[str], set[str]
 
 
 def validate_chart_script(code: str) -> ValidationResult:
+    """静态解析绘图脚本，检查绘图后端、字体、标签和导出调用。
+
+    :param code: 要检查的 Python 绘图源码。
+    :returns: 语法或图表规范问题及修复建议。
+    """
     issues = []
     try:
         tree = ast.parse(code)
@@ -293,6 +298,13 @@ def validate_chart_file(
     max_charts: int,
     current_count: int,
 ) -> ValidationResult:
+    """核验图表文件的存在性、命名、PNG 大小及数量限制。
+
+    :param chart_path: 待登记的图表文件。
+    :param max_charts: 图表数量上限，非正值表示不限制。
+    :param current_count: 登记该文件之前已有的图表数。
+    :returns: 图表是否符合登记条件及发现的问题。
+    """
     issues = []
     if not chart_path.exists():
         issues.append(

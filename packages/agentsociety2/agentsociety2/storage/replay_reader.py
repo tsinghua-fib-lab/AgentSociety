@@ -73,14 +73,24 @@ def _json_safe(value: Any) -> Any:
 class ReplayReader:
     """通过 DuckDB 读取回放 ``_schema.json`` 与分片 JSONL 行数据。"""
 
-    def __init__(self, replay_dir: str | Path, *, threads: int | None = None) -> None:
+    def __init__(
+        self,
+        replay_dir: str | Path,
+        *,
+        threads: int | None = None,
+        max_rows: int | None = None,
+    ) -> None:
         """绑定已有的回放目录，查询时再创建 DuckDB 内存连接。
 
         :param replay_dir: 含有 ``_schema.json`` 的回放目录。
         :param threads: 查询可使用的 DuckDB 线程数，省略时使用引擎默认值。
+        :param max_rows: 按各表默认顺序截取的快照行数上限，省略时实时查询全部记录。
         :raises FileNotFoundError: 目录或元数据文件不存在。
-        :raises ValueError: 路径包含空字节或父目录跳转。
+        :raises ValueError: 路径包含空字节或父目录跳转，或行数上限不是正整数。
         """
+        if max_rows is not None and (type(max_rows) is not int or max_rows < 1):
+            raise ValueError("max_rows must be a positive integer")
+        self._max_rows = max_rows
         self._threads = threads
         _path = Path(replay_dir)
         # Reject path traversal and null bytes
@@ -125,7 +135,7 @@ class ReplayReader:
             # 目录与已注册视图都依赖 schema；schema 变化后必须重新构建，
             # 否则长生命周期 reader 看不到新增 dataset/列。
             self._catalog = None
-            self._registered_tables.clear()
+            self.close()
         return self._schema
 
     def _schema_mtime(self) -> datetime:
@@ -233,16 +243,27 @@ class ReplayReader:
             for path in self.replay_dir.glob(f"{table_name}.*.jsonl")
         )
         if has_rows:
-            conn.execute(
-                f"""
-                CREATE OR REPLACE VIEW {quoted_table} AS
+            query = f"""
                 SELECT * FROM read_json_auto(
                     {_quote_literal(pattern)},
                     format='newline_delimited',
                     union_by_name=true
                 )
-                """
-            )
+            """
+            if self._max_rows is None:
+                conn.execute(f"CREATE OR REPLACE VIEW {quoted_table} AS {query}")
+            else:
+                order = self._validate_order_columns(dataset, None)
+                # 分片间可能有相同的步号，显式保留原始行序作为最后的排序依据。
+                keys = [_quote_identifier(column) for column in order]
+                keys.append("row_number() OVER ()")
+                # 空分片之前只注册了空视图，首次写入后要改建限行快照。
+                conn.execute(f"DROP VIEW IF EXISTS {quoted_table}")
+                query += " ORDER BY " + ", ".join(keys)
+                conn.execute(
+                    f"CREATE TEMP TABLE {quoted_table} AS {query} LIMIT ?",
+                    [self._max_rows],
+                )
         else:
             projections = []
             for column in dataset.get("columns", []):
@@ -391,6 +412,8 @@ class ReplayReader:
             sql += " ORDER BY " + ", ".join(
                 f"{_quote_identifier(column)} {direction}" for column in order_columns
             )
+            if self._max_rows is not None:
+                sql += ", row_number() OVER ()"
         return sql
 
     def fetch_dataset_rows(
@@ -663,7 +686,18 @@ class ReplayReader:
         :raises ValueError: 列名不属于该数据集，或该列未声明为数值类型。
         :raises duckdb.ConversionException: 非空值无法转换为声明的数值类型。
         """
-        column_def = self._get_column_map(dataset).get(column)
+        expression = self._numeric_expression(
+            dataset, column, self._get_column_map(dataset)
+        )
+        table = _quote_identifier(self._ensure_view(dataset))
+        sql = f"SELECT avg({expression}) FROM {table}"
+        return self._connection().execute(sql).fetchone()[0]
+
+    @staticmethod
+    def _numeric_expression(
+        dataset: dict[str, Any], column: str, definitions: dict[str, dict[str, Any]]
+    ) -> str:
+        column_def = definitions.get(column)
         if column_def is None:
             raise ValueError(
                 f"Unknown column for dataset '{dataset['dataset_id']}': {column}"
@@ -673,12 +707,41 @@ class ReplayReader:
             raise ValueError(
                 f"Column '{column}' in dataset '{dataset['dataset_id']}' is not numeric"
             )
-
-        table_name = _quote_identifier(self._ensure_view(dataset))
-        column_sql = _quote_identifier(column)
         # read_json_auto 可能将全为 NULL 的列推断为 JSON。
-        sql = f"SELECT avg(CAST({column_sql} AS {column_type})) FROM {table_name}"
-        return self._connection().execute(sql).fetchone()[0]
+        return f"CAST({_quote_identifier(column)} AS {column_type})"
+
+    def numeric_summary(
+        self, dataset: dict[str, Any], columns: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """一次扫描汇总多列，行数包括空值所在的行。
+
+        :param dataset: 数据集定义。
+        :param columns: 待统计的数值列名。
+        :returns: 按列名索引的最小值、最大值、均值和行数。
+        """
+        if not columns:
+            return {}
+        expressions = ["count(*)"]
+        definitions = self._get_column_map(dataset)
+        for column in columns:
+            value = self._numeric_expression(dataset, column, definitions)
+            name = _quote_identifier(column)
+            expressions.extend((f"min({name})", f"max({name})", f"avg({value})"))
+        table = _quote_identifier(self._ensure_view(dataset))
+        row = (
+            self._connection()
+            .execute(f"SELECT {', '.join(expressions)} FROM {table}")
+            .fetchone()
+        )
+        return {
+            column: {
+                "min": row[i],
+                "max": row[i + 1],
+                "avg": row[i + 2],
+                "count": row[0],
+            }
+            for column, i in zip(columns, range(1, len(row), 3), strict=True)
+        }
 
     def min_value(self, dataset: dict[str, Any], column: str) -> Any:
         """返回一列的最小非空值，无记录时返回 ``None``。

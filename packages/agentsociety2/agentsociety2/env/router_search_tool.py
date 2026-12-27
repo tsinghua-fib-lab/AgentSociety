@@ -34,6 +34,12 @@ class SearchToolRouter(RouterBase):
         max_steps: int = 10,
         max_llm_call_retry: int = 10,
     ):
+        """创建按描述检索工具的路由器。
+
+        :param env_modules: 环境模块列表。
+        :param max_steps: 路由器的最大执行步数。
+        :param max_llm_call_retry: 首次 LLM 调用之外的最大重试次数，设为 0 时不重试。
+        """
         super().__init__(
             env_modules=env_modules,
             max_steps=max_steps,

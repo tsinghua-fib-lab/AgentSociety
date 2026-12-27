@@ -219,6 +219,13 @@ def validate_report_quality(
     workspace: Path | None = None,
     hypothesis_id: str | None = None,
 ) -> ValidationResult:
+    """检查双语报告的内容、图文对应和摘要质量，指定假设时核验验证性结论。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :param workspace: 工作区根目录，与假设标识一并提供时核对报告结论。
+    :param hypothesis_id: 需核对验证性结论的假设标识。
+    :returns: 报告质量是否达标及具体修改建议。
+    """
     issues: list = []
     report_zh = presentation_dir / "report_zh.md"
     report_en = presentation_dir / "report_en.md"

@@ -22,6 +22,12 @@ class MFModel(nn.Module):
     """
 
     def __init__(self, n_users: int, n_items: int, n_factors: int):
+        """分别为用户和物品建立矩阵分解的隐向量表。
+
+        :param n_users: 用户数。
+        :param n_items: 物品数。
+        :param n_factors: 每个隐向量的因子数。
+        """
         super().__init__()
         self.user_embedding = nn.Embedding(n_users, n_factors)
         self.item_embedding = nn.Embedding(n_items, n_factors)

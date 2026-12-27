@@ -1,13 +1,9 @@
-import * as React from 'react';
-import * as ReactDOM from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import { InitConfigApp } from './InitConfigApp';
+import type { VSCodeAPI } from './types';
+import 'antd/dist/reset.css';
+import '../i18n';
 
-declare function acquireVsCodeApi(): any;
+declare function acquireVsCodeApi(): VSCodeAPI;
 
-const vscode = acquireVsCodeApi();
-
-// 从全局变量获取初始配置
-const initialConfig = (window as any).initialConfig;
-
-const root = ReactDOM.createRoot(document.getElementById('root')!);
-root.render(<InitConfigApp vscode={vscode} initialConfig={initialConfig} />);
+createRoot(document.getElementById('root')!).render(<InitConfigApp vscode={acquireVsCodeApi()} />);

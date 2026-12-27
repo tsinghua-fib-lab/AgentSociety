@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://agentsociety2.readthedocs.io/">
+  <a href="https://agentsociety2.readthedocs.io/en/latest/">
     <img src="https://img.shields.io/badge/docs-v2%20(recommended)-brightgreen" alt="Documentation v2">
   </a>
   <a href="https://agentsociety.readthedocs.io/">
@@ -80,7 +80,7 @@ pip install agentsociety2
 
 ![AgentSociety 2 integrated dual-role research environment](extension/resources/walkthrough/images/agentsociety2-dual-role.png)
 
-**Documentation:** [agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/)
+**Documentation:** [agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/en/latest/)
 
 **Source:** [packages/agentsociety2/](./packages/agentsociety2/)
 
@@ -134,40 +134,14 @@ AgentSociety/
 
 ### AgentSociety 2
 
-Before running the example, configure the LLM environment variables:
+After installing the SDK, run the [offline replay example](./packages/agentsociety2/examples/offline/replay_round_trip.py) from the repository root. It writes and reads one record in a temporary directory without model credentials.
 
 ```bash
-export AGENTSOCIETY_LLM_API_KEY="your-api-key"
-export AGENTSOCIETY_LLM_API_BASE="https://api.openai.com/v1"
-export AGENTSOCIETY_LLM_MODEL="gpt-5.5"
+python packages/agentsociety2/examples/offline/replay_round_trip.py
+# Replay round trip passed.
 ```
 
-```python
-import asyncio
-from datetime import datetime
-from pathlib import Path
-from agentsociety2.env import CodeGenRouter
-from agentsociety2.contrib.env import SimpleSocialSpace
-from agentsociety2.society import AgentSociety
-
-async def main():
-    # Agents are declared as metadata (specs); AgentSociety creates their workspaces in init().
-    agent_specs = [{"id": 1, "profile": {"name": "Alice"}, "config": {}}]
-    env = CodeGenRouter(env_modules=[SimpleSocialSpace(agent_id_name_pairs=[(1, "Alice")])])
-    society = AgentSociety(
-        agent_specs=agent_specs,
-        agent_class_name="PersonAgent",
-        env_router=env,
-        start_t=datetime.now(),
-        run_dir=Path("run"),
-    )
-    await society.init()
-    response = await society.ask("What's your name?")
-    print(response)
-    await society.close()
-
-asyncio.run(main())
-```
+Follow the [quick start](https://agentsociety2.readthedocs.io/en/latest/quickstart.html) to configure a model and run two simulation steps. Then [check token usage and replay data](https://agentsociety2.readthedocs.io/en/latest/results.html). To query experiments from another application, [start the standalone backend and open Swagger](https://agentsociety2.readthedocs.io/en/latest/api/http.html).
 
 ### AgentSociety 1.x
 
@@ -180,7 +154,7 @@ from agentsociety.simulation import AgentSociety
 ## Requirements
 
 - Python 3.11.5 – 3.13
-- An LLM API key (OpenAI, Anthropic, or any litellm-supported provider)
+- A model API key for simulations and the standalone backend.
 
 ## Contributors
 

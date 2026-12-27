@@ -1,36 +1,32 @@
 import * as React from 'react';
-import { Space, Tag, Typography } from 'antd';
 import {
   ApiOutlined,
-  CheckCircleOutlined,
-  KeyOutlined,
+  CloudServerOutlined,
+  ClusterOutlined,
   RightOutlined,
   LoadingOutlined,
-  StopOutlined,
 } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type { AiCliGatewayStatus } from './claudeCodeTypes';
 import { GatewayUsageTrendCard } from './GatewayUsageTrendCard';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
-import { formatTokenCount, resolveGatewayUsageView } from './gatewayUsageView';
 import type { BackendStatus, ValidationState } from './types';
-
-const { Text, Title } = Typography;
 
 type Props = {
   t: TFunction;
   palette: VscodeThemePalette;
-  isDark: boolean;
   hasWorkspace: boolean;
   hasLlmKey: boolean;
   llmModel: string;
   defaultValidation: ValidationState;
   backendStatus: BackendStatus;
+  autoStartControl: React.ReactNode;
   gatewayStatus: AiCliGatewayStatus;
   gatewayUsageRecords: TokenUsageRecord[];
   showUsageChart: boolean;
   usageLoading?: boolean;
+  onUsage: () => void;
   onOpenSimulation: () => void;
   onOpenBackendUrl?: (url: string) => void;
   onStartBackend?: () => void;
@@ -55,24 +51,23 @@ function formatDuration(ms: number): string {
 export function ConfigStatusDashboard({
   t,
   palette,
-  isDark,
   hasWorkspace,
   hasLlmKey,
   llmModel,
   defaultValidation,
   backendStatus,
+  autoStartControl,
   gatewayStatus,
   gatewayUsageRecords,
   showUsageChart,
   usageLoading = false,
+  onUsage,
   onOpenSimulation,
   onOpenBackendUrl,
   onStartBackend,
   onOpenCli,
   backendStarting = false,
 }: Props) {
-  const panelBg = palette.surfaceMuted;
-
   const llmLine = React.useMemo(() => {
     if (!hasWorkspace) {
       return { title: t('configPage.metrics.noWorkspace'), sub: undefined, accent: palette.descriptionForeground };
@@ -108,23 +103,18 @@ export function ConfigStatusDashboard({
     }
     if (gatewayStatus.running) {
       const uptime =
-        gatewayStatus.stats?.uptimeMs != null
+        typeof gatewayStatus.stats?.uptimeMs === 'number'
           ? t('configPage.metrics.uptime', { duration: formatDuration(gatewayStatus.stats.uptimeMs) })
           : null;
       const requests =
-        gatewayStatus.stats?.totalRequests != null
+        typeof gatewayStatus.stats?.totalRequests === 'number'
           ? t('configPage.metrics.requests', { count: gatewayStatus.stats.totalRequests })
-          : null;
-      const usageView = resolveGatewayUsageView(gatewayUsageRecords, { range: '7d', app: 'all' });
-      const tokens =
-        usageView && (usageView.totalInputTokens > 0 || usageView.totalOutputTokens > 0)
-          ? `${t('claudeCodeConfig.usageColInput')} ${formatTokenCount(usageView.totalInputTokens)} · ${t('claudeCodeConfig.usageColOutput')} ${formatTokenCount(usageView.totalOutputTokens)}`
           : null;
       return {
         title: t('configPage.readiness.gatewayOn', { port: gatewayStatus.port ?? '' }),
-        sub: [uptime, requests, tokens].filter(Boolean).join(' · '),
+        sub: [uptime, requests].filter(Boolean).join(' · '),
         accent: palette.successForeground,
-        icon: <CheckCircleOutlined />,
+        icon: <ApiOutlined />,
       };
     }
     return {
@@ -133,20 +123,12 @@ export function ConfigStatusDashboard({
       accent: palette.warningForeground,
       icon: <ApiOutlined />,
     };
-  }, [gatewayStatus, gatewayUsageRecords, palette, t]);
+  }, [gatewayStatus, palette, t]);
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
-          gap: 14,
-        }}
-      >
+    <div className="as-dashboard">
+      <section className="as-status-list" aria-label={t('configPage.dashboard.services')}>
         <StatusTile
-          palette={palette}
-          background={panelBg}
           label={t('configPage.readiness.metricGateway')}
           title={gatewayLine.title}
           subtitle={gatewayLine.sub}
@@ -155,8 +137,7 @@ export function ConfigStatusDashboard({
           onClick={onOpenCli}
         />
         <StatusTile
-          palette={palette}
-          background={panelBg}
+          action={backendStatus.isRunning ? t('configPage.openBackend') : t('configPage.startBackend')}
           label={t('configPage.overview.backend')}
           title={
             backendStatus.isRunning
@@ -166,18 +147,10 @@ export function ConfigStatusDashboard({
           subtitle={
             backendStatus.isRunning
               ? backendStatus.url
-              : backendStarting ? t('configPage.starting') : (backendStatus.error ?? t('configPage.overview.backendStoppedHint'))
+              : backendStarting ? t('configPage.starting') : backendStatus.error
           }
           accent={backendStatus.isRunning ? palette.successForeground : palette.descriptionForeground}
-          icon={
-            backendStarting ? (
-              <LoadingOutlined spin />
-            ) : backendStatus.isRunning ? (
-              <CheckCircleOutlined />
-            ) : (
-              <StopOutlined />
-            )
-          }
+          icon={backendStarting ? <LoadingOutlined spin /> : <CloudServerOutlined />}
           onClick={
             backendStatus.isRunning && backendStatus.url
               ? () => onOpenBackendUrl?.(backendStatus.url!)
@@ -187,98 +160,56 @@ export function ConfigStatusDashboard({
           }
         />
         <StatusTile
-          palette={palette}
-          background={panelBg}
           label={t('configPage.readiness.metricModel')}
           title={llmLine.title}
           subtitle={llmLine.sub}
           accent={llmLine.accent}
-          icon={<KeyOutlined />}
+          icon={<ClusterOutlined />}
           onClick={onOpenSimulation}
-          footer={
-            hasLlmKey && defaultValidation.valid === true ? (
-              <Tag icon={<CheckCircleOutlined />} color="success" style={{ margin: 0 }}>
-                {t('configPage.metrics.validationPass')}
-              </Tag>
-            ) : null
-          }
         />
-      </div>
+      </section>
+      {autoStartControl}
 
       {showUsageChart && gatewayStatus.enabled ? (
         <GatewayUsageTrendCard
           t={t}
           palette={palette}
-          background={panelBg}
+          onUsage={onUsage}
           records={gatewayUsageRecords}
           loading={usageLoading}
-          range="7d"
           title={t('configPage.dashboard.claudeUsageTitle')}
-          subtitle={t('configPage.dashboard.claudeUsageSubtitle')}
         />
       ) : null}
-    </Space>
+    </div>
   );
 }
 
 function StatusTile({
-  palette,
-  background,
   label,
   title,
   subtitle,
   accent,
   icon,
   onClick,
-  footer,
+  action,
 }: {
-  palette: VscodeThemePalette;
-  background: string;
   label: string;
   title: string;
   subtitle?: string;
   accent: string;
   icon: React.ReactNode;
   onClick?: () => void;
-  footer?: React.ReactNode;
+  action?: string;
 }) {
   return (
-    <div
-      className={onClick ? 'as-interactive-card' : undefined}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={(event) => {
-        if (onClick && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-          event.preventDefault();
-          onClick();
-        }
-      }}
-      style={{
-        borderRadius: 16,
-        border: `1px solid ${palette.panelBorder}`,
-        background,
-        padding: '18px 20px',
-        cursor: onClick ? 'pointer' : undefined,
-        minHeight: 120,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <span style={{ color: accent, fontSize: 18 }}>{icon}</span>
-        <Text type="secondary" style={{ fontSize: 12, fontWeight: 500 }}>
-          {label}
-        </Text>
-        {onClick ? <RightOutlined aria-hidden style={{ marginLeft: 'auto', color: palette.descriptionForeground, fontSize: 12 }} /> : null}
-      </div>
-      <Title level={4} style={{ margin: 0, color: accent, fontSize: 20, lineHeight: 1.25, wordBreak: 'break-all' }}>
-        {title}
-      </Title>
-      {subtitle ? (
-        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-          {subtitle}
-        </Text>
-      ) : null}
-      {footer ? <div style={{ marginTop: 10 }}>{footer}</div> : null}
-    </div>
+    <button type="button" className="as-status-row" disabled={!onClick} onClick={onClick}>
+      <span className="as-status-label">
+        <span className="as-service-icon" aria-hidden>{icon}</span>
+        {label}
+        {onClick && <span className="as-status-action">{action} <RightOutlined aria-hidden /></span>}
+      </span>
+      <strong title={title}><span className="as-status-dot" style={{ backgroundColor: accent }} />{title}</strong>
+      {subtitle && <span className="as-status-subtitle" title={subtitle}>{subtitle}</span>}
+    </button>
   );
 }

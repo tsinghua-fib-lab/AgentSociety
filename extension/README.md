@@ -2,7 +2,7 @@
 
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.95%2B-blue)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.9.0-informational)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.0-informational)](package.json)
 
 VS Code / Cursor 扩展：面向社会科学研究的 LLM 工作台，对接 [AgentSociety2](https://github.com/tsinghua-fib-lab/agentsociety) 模拟框架，并统一管理 Claude Code / Codex 的本地路由与供应商。
 
@@ -88,7 +88,8 @@ hypothesis_1/experiment_1/
 
 - **研究工作区**：项目树、文献索引、假设与实验目录、技能管理
 - **分享工作区**：选择研究问题、实验、数据、报告和技能生成分享包；导入时新建项目目录且不覆盖已有内容（不含密钥、`.env`、本地 IDE 状态）
-- **配置向导**：仿真 LLM（含可选 thinking 开关与推理力度）、工作区 `.env`、后端、文献 MCP、CLI 网关；支持从 agentsociety2.fiblab.net 导入 Web 端配置（含网关供应商）
+- **配置向导** 从「快速入门」打开，按步骤核对地址和密钥、测试模型、保存到项目，再填写研究主题并检查后端。最后的「选配」可逐项引导设置 Python、文献检索、代码生成、向量模型、EasyPaper 和 Claude / Codex。已有项目也能从第一步展开「设置其他功能」。
+- **插件配色**可在配置页「⋯ → 切换插件配色」中预览。上下键切换，回车应用，Esc 取消。
 - **文献库**：用 DOI 或 arXiv 编号查找题录，给已有笔记关联本地 PDF，阅读馆藏章节或 PDF 页，按所选文献导出 BibTeX
 - **技能市场**：统一技能卡片；Agent 技能与 Claude 技能安装、版本管理，支持 GitHub / GitLab / Gitee 技能源；MCP 市场支持外部注册源浏览、MCP 导入（Claude / Codex / 文件 / 粘贴）与授权入口管理
 - **本地 AI Gateway**：Anthropic Messages / OpenAI Chat / Responses 协议转换、用量统计、故障转移、请求整流
@@ -96,7 +97,8 @@ hypothesis_1/experiment_1/
 - **EasyPaper**：为多智能体论文生成系统配置 LLM / VLM，生成工作区 `easypaper_config.yaml`
 - **回放与分析**：实验回放 Webview、分析 harness 状态、论文评审与论文产物查看器
 - **内置研究技能**：文献检索、假设、实验配置与运行、分析，以及论文评审（`agentsociety-paper-review`）与研究管线（`agentsociety-research-pipeline`）等技能
-- **查看器与语言**：JSON / YAML / Steps / PID 状态 / 文献索引 / CSV 表格等专用查看器；界面中英文切换
+- **数据预览** 在项目树单击 JSON、JSONL、YAML、CSV 或 TSV 文件，也可在资源管理器右键选择“预览数据文件”。表格支持分页、排序和跨页复制搜索结果。
+- **专用查看器** 支持实验步骤、运行状态、文献索引和论文评审，界面可切换中英文。
 
 ## 安装
 
@@ -145,7 +147,7 @@ npm run build            # 或 npm run dev（watch）
 
 1. **打开工作区文件夹**（不要只打开单个文件；Coder 上请打开项目根目录，而不是整个 `$HOME`）
 2. 命令面板运行 **「AI Social Scientist: 打开配置」**
-3. 按向导完成：仿真 LLM（可设 thinking）→ 保存 `.env` → 启动后端 →（可选）文献 / CLI 网关
+3. 打开 **配置向导**，选择连接方式并验证模型，保存到 `.env`。新项目可以接着填写研究主题、启动后端。
 4. 也可运行 **「AI Social Scientist: 打开快速入门」** 查看入门指南（标题与正文随界面语言切换）
 5. 需要把项目交给同事时，用侧边栏 **导出工作区** 选择关键研究内容；对方用 **导入工作区** 选择上级目录并新建项目，打开后再填写自己的密钥
 6. 在配置页的 **文献 MCP** 填写网关地址和密钥，点击 **验证配置** 查看连接状态。按主题找论文可使用[文献检索技能](skills/agentsociety-literature-search/SKILL.md)；阅读章节、管理 PDF 和导出引用请打开侧边栏 **文献库**。
@@ -190,6 +192,22 @@ Claude / Codex 的供应商与 API Key 保存在扩展全局状态与 SecretStor
 
 Gateway 关闭或扩展卸载时会恢复可用的直连配置；若路由状态仍为开启，下次扩展激活会自动启动 Gateway 并重新应用本地路由。Gateway 覆盖 Anthropic Messages、OpenAI Chat Completions、OpenAI Responses；详情见配置页「格式转换」提示。
 
+Claude 的模型菜单可能同时显示 **Custom Haiku model** 和 **From gateway**。前者来自本地角色配置，后者来自网关模型列表。两个入口可以指向同一上游模型。切换某个角色不会改变其他角色，也不会重算历史请求。核对新请求时，请在 **用量与预算** 的请求明细中查看模型名称。
+
+### 用量与预算
+
+打开配置首页的 **用量与预算**，或在命令面板运行 **AI Social Scientist: 查看网关用量与预算**。选择日期、应用、供应商和模型后，费用、趋势和请求日志会一起更新。趋势图支持鼠标指向和键盘左右键。保留最近 10,000 条请求明细，日志显示最近 200 条匹配请求。当月预算数据单独保留，明细滚动清理后仍计入已用金额。清空会影响所有筛选范围。
+
+费用优先采用上游上报的美元金额，包括零费用。未上报时按手动定价、已缓存的远程参考价和内置价格估算。打开 **模型定价**，添加模型并填写每百万 Token 的美元单价。未知的缓存费率留空，只有明确免费时才填 0。参考价来自 OpenRouter 和 LiteLLM，手动定价单独保存。
+
+选择 **设置预算提醒**，按日或按月填写美元预算。插件按所在时区的自然日或自然月，合计 Claude 和 Codex 的本地已知费用。达到 80% 和 100% 时各提醒一次，单次跨过两档只提醒已达预算。点击通知可查看用量。网关请求入账后即可提醒，直连 Claude 的记录在同步会话后计入。提醒不会暂停请求。
+
+筛选条件只影响明细和计划估算。清空记录会重置预算进度并保留设置。缺少费用数据，或旧版在升级前已清除本期部分记录时，页面会提示统计可能不全并隐藏剩余额度。要取消提醒，选择 **调整预算 → 关闭提醒**。
+
+**计划调用** 按所选范围内可计价请求的平均费用乘以计划次数估算。比如 10 次请求中有 8 次可计价，共 2 美元，计划再调用 100 次的估算费用为 25 美元。未计价请求不参与平均，上游明确返回的零费用计入平均。若没有可计价记录，可按提示补充单价或等待用量数据。只有样本和本期预算记录完整时才提示预计超出的金额。
+
+订阅额度和余额请在供应商设置中单独查询，最终收费以供应商账单为准。
+
 ## 开发命令
 
 | 场景                 | 命令                    |
@@ -202,7 +220,7 @@ Gateway 关闭或扩展卸载时会恢复可用的直连配置；若路由状态
 | 打包 VSIX            | `npm run package`       |
 | 检查后打包           | `npm run package:check` |
 | Lint                 | `npm run lint`          |
-| 扩展冒烟单测（网关 / 分享 / 技能源 / 后端 / 命令契约 / 安全） | `npm run test:gateway`  |
+| 类型检查与全部 Node 单测 | `npm run test:gateway`  |
 
 更完整的模块说明见 [开发指南](docs/DEVELOPMENT.md)。发版与变更记录见 [CHANGELOG](CHANGELOG.md)。
 

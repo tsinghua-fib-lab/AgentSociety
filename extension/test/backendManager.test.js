@@ -61,7 +61,7 @@ function harness({ env = '', inheritedEnv = {}, fetchImpl, spawn, vscodeOverride
     appendSharedOutputLine() {},
   };
   const i18n = load('i18n.ts', { vscode });
-  const envModule = load('envManager.ts', { vscode, fs: fakeFs, './shared/outputChannels': outputChannels });
+  const envModule = load('envManager.ts', { './shared/configDefaults': require('../out/shared/configDefaults'), vscode, fs: fakeFs, './shared/outputChannels': outputChannels });
   const runtimeConfig = load('runtimeConfig.ts', { vscode, './envManager': envModule });
   const shared = { '../envManager': envModule, '../runtimeConfig': runtimeConfig, '../i18n': i18n };
   const process = { env: inheritedEnv };
@@ -249,6 +249,7 @@ test('replay requests stay authenticated in the host without exposing the token 
   vscode.ViewColumn = { One: 1 };
   vscode.Uri = { file: (file) => file };
   vscode.window.createWebviewPanel = () => ({
+    onDidChangeViewState() { return { dispose() {} }; },
     onDidDispose() {},
     webview: {
       cspSource: 'fixture-webview',
@@ -257,7 +258,7 @@ test('replay requests stay authenticated in the host without exposing the token 
       postMessage: (message) => { messages.push(message); },
     },
   });
-  const { ReplayWebviewProvider } = load('replayWebviewProvider.ts', { vscode, './i18n': load('i18n.ts', { vscode }), './services/backendService': transport });
+  const { ReplayWebviewProvider } = load('replayWebviewProvider.ts', { vscode, './webviewTheme': load('webviewTheme.ts', { vscode, './i18n': {} }), './i18n': load('i18n.ts', { vscode }), './services/backendService': transport });
   ReplayWebviewProvider.create({ extensionUri: { fsPath: '/fixture/extension' } }, backend, WORKSPACE, '1', '2');
 
   for (const command of ['ready', 'fetchExperimentInfo']) {

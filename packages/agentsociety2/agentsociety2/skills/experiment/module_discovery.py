@@ -8,12 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 from agentsociety2.logger import get_logger
-from agentsociety2.registry import (
-    get_agent_module_class,
-    get_registered_agent_modules,
-    get_registered_env_modules,
-    resolve_env_module_key,
-)
 
 logger = get_logger()
 
@@ -23,6 +17,8 @@ def get_available_env_modules() -> dict[str, str]:
 
     :returns: ``module_type`` 到描述的映射字典
     """
+    from agentsociety2.registry import get_registered_env_modules
+
     try:
         env_modules_info = {}
         for module_type, module_class in get_registered_env_modules():
@@ -47,6 +43,8 @@ def get_available_agent_modules() -> dict[str, str]:
 
     :returns: ``agent_type`` 到描述的映射字典
     """
+    from agentsociety2.registry import get_registered_agent_modules
+
     try:
         agents_info = {}
         for agent_type, agent_class in get_registered_agent_modules():
@@ -103,6 +101,8 @@ def validate_module_selection(
 
     :returns: ``(is_valid, 错误消息列表)`` 元组
     """
+    from agentsociety2.registry import get_agent_module_class, resolve_env_module_key
+
     errors = []
 
     available_agents = get_available_agent_modules()

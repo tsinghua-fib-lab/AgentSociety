@@ -33,6 +33,11 @@ class CustomModuleScanner:
     def __init__(
         self, workspace_path: str | Path, *, validate_workspace_root: bool = True
     ):
+        """定位要扫描的工作区和自定义模块目录。
+
+        :param workspace_path: 工作区根目录。
+        :param validate_workspace_root: 是否要求路径与后端配置的工作区一致。
+        """
         if validate_workspace_root:
             self.workspace_path = resolve_workspace_root(str(workspace_path))
         else:

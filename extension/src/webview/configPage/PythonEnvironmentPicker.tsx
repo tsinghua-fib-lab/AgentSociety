@@ -51,7 +51,7 @@ export function PythonEnvironmentPicker({
     t(`configPage.python.sources.${source}`, { defaultValue: source });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div data-guide="environment" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
         <Text type="secondary" style={{ fontSize: 12 }}>
           {t('configPage.python.scanHint')}
@@ -59,6 +59,7 @@ export function PythonEnvironmentPicker({
         <Button
           size="small"
           icon={<ReloadOutlined />}
+          data-guide="scan"
           loading={scanning}
           onClick={onScan}
         >
@@ -88,17 +89,17 @@ export function PythonEnvironmentPicker({
                     )}
                     <Tag style={{ margin: 0 }}>{sourceLabel(item.source)}</Tag>
                     {item.pythonVersion ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>
+                      <Text type="secondary" style={{ fontSize: 13 }}>
                         Python {item.pythonVersion}
                       </Text>
                     ) : null}
                     {item.as2Version ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>
+                      <Text type="secondary" style={{ fontSize: 13 }}>
                         agentsociety2 {item.as2Version}
                       </Text>
                     ) : null}
                   </Space>
-                  <Text code style={{ fontSize: 11, wordBreak: 'break-all' }}>
+                  <Text code style={{ fontSize: 13, wordBreak: 'break-all' }}>
                     {item.path}
                   </Text>
                 </div>
@@ -113,6 +114,7 @@ export function PythonEnvironmentPicker({
       )}
 
       <Form.Item
+        layout="vertical"
         name="pythonPath"
         label={t('configPage.python.pathManual')}
         style={{ marginBottom: 0 }}

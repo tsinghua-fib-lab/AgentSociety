@@ -28,6 +28,8 @@ Example::
     ctx, answer = await router.ask(ctx, "查询天气信息", readonly=True)
 """
 
+from __future__ import annotations
+
 import asyncio
 import os
 import time
@@ -41,19 +43,19 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Literal,
-    Optional,
     TypeVar,
     overload,
 )
 
 if TYPE_CHECKING:
+    import litellm
+    import litellm.litellm_core_utils.streaming_handler
+    import litellm.types.utils
+
     from agentsociety2.storage import ReplayWriter
 
 import black
 import yaml
-from litellm import AllMessageValues
-from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
-from litellm.types.utils import ModelResponse
 from pydantic import BaseModel, ValidationError
 
 from agentsociety2.agent.json_utils import loads_llm_json
@@ -67,7 +69,7 @@ from agentsociety2.env.function_parser import FunctionParser, FunctionParts
 from agentsociety2.env.pydantic_collector import PydanticModelCollector
 from agentsociety2.logger import get_logger
 
-T = TypeVar("T", bound=BaseModel)
+ValidatedModelT = TypeVar("ValidatedModelT", bound=BaseModel)
 
 
 def _env_skill_catalog_row(skill_md: Path, *, module_name: str) -> str:
@@ -181,14 +183,14 @@ class RouterBase(ABC):
         env_modules: list[EnvBase],
         max_steps: int = 10,
         max_llm_call_retry: int = 10,
-        replay_writer: Optional["ReplayWriter"] = None,
+        replay_writer: ReplayWriter | None = None,
         llm_clients_spec: dict[str, Any] | None = None,
     ):
         """创建路由器实例。
 
         :param env_modules: 环境模块列表。
         :param max_steps: 最大执行步数（由具体 router 实现解释）。
-        :param max_llm_call_retry: LLM 调用最大重试次数下限（至少为 1）。
+        :param max_llm_call_retry: 首次 LLM 调用之外的最大重试次数，设为 0 时不重试。
         :param replay_writer: 可选回放写入器；若提供会自动注入到各 env module。
         :param llm_clients_spec: 可选。注入的 :class:`LLMClient` 句柄映射，
             例如 ``{"coder": "LLMClient", "default": "LLMClient"}`` 。提供时
@@ -214,7 +216,7 @@ class RouterBase(ABC):
 
         self.env_modules = env_modules
         self.max_steps = max_steps
-        self.max_llm_call_retry = max(max_llm_call_retry, 1)
+        self.max_llm_call_retry = max(max_llm_call_retry, 0)
         self._replay_writer = replay_writer
         self.run_dir: Path | None = None  # 由 cli.py 设置
         # 各 env 模块 workspace 的根（``<run_dir>/env`` ）。
@@ -362,10 +364,11 @@ class RouterBase(ABC):
         """
         raise NotImplementedError
 
-    async def init(self, start_datetime: datetime) -> bool:
+    async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
         """初始化路由器与环境模块。
 
         :param start_datetime: 仿真起始时间。
+        :param resume: 续跑时要求已实现持久化的环境成功恢复快照。
         :returns: 是否有 env 模块恢复了 checkpoint（即 resume）。
         """
         self.t = start_datetime
@@ -374,7 +377,7 @@ class RouterBase(ABC):
         # restore 必须在 ``init()`` 之后：部分模块的 ``init()`` 会重置状态
         # （如 PrisonersDilemmaEnv 清空 round_history），后置才能让 checkpoint 覆盖。
         # fresh 启动时无快照，``restore()`` 返回 False。
-        return await self.from_workspaces()
+        return await self.from_workspaces(resume=resume)
 
     async def step(self, tick: int, t: datetime):
         """推进环境模块一个仿真步。
@@ -383,7 +386,7 @@ class RouterBase(ABC):
         单个模块挂死不会拖住整个 tick 和 actor 串行队列。
 
         :param tick: 本步时间跨度（秒）。
-        :param t: 本步结束后的仿真时间。
+        :param t: 本步开始时的仿真时间。
         """
         self.t = t
 
@@ -440,22 +443,33 @@ class RouterBase(ABC):
             ws = self._env_workspace_root / module_type
             module._bind_workspace(ws)
 
-    async def from_workspaces(self) -> bool:
+    async def from_workspaces(self, *, resume: bool = False) -> bool:
         """恢复各已绑定模块的状态（存在快照时）。
 
         默认严格模式：任一模块 ``restore()`` 抛错则中止整个 resume（所有模块先尝试恢复、汇总失败后统一抛错，便于一次看清全部损坏点）。静默降级——失败模块以初始状态继续跑——会让模块状态与 ``SOCIETY_STEP.json`` 记录的步数脱钩，损坏只会在下游指标才暴露。设置 ``AGENTSOCIETY_ENV_RESTORE_ALLOW_FRESH=1``
         可恢复旧的降级行为：失败模块 fresh 启动并 ERROR 汇总告警，其余模块照常恢复。
 
+        :param resume: 续跑时将有状态环境缺失快照视为恢复失败。
         :returns: 是否有任一模块加载了快照（即 resume）。
         :raises RuntimeError: 严格模式下存在恢复失败的模块。
         """
         any_restored = False
         failed: dict[str, Exception] = {}
         for module in self.env_modules:
-            if module._workspace_root is None:
-                continue
             try:
-                restored = await module.restore(module._workspace_root)
+                restored = (
+                    await module.restore(module._workspace_root)
+                    if module._workspace_root is not None
+                    else False
+                )
+                if (
+                    resume
+                    and not restored
+                    and type(module).to_workspace is not EnvBase.to_workspace
+                ):
+                    raise FileNotFoundError(
+                        f"Missing environment checkpoint: {module._workspace_root}"
+                    )
             except Exception as exc:
                 get_logger().error(
                     "Env module %s restore failed: %s",
@@ -552,7 +566,7 @@ class RouterBase(ABC):
 
     # ==================== Replay Data Methods ====================
 
-    def set_replay_writer(self, writer: "ReplayWriter") -> None:
+    def set_replay_writer(self, writer: ReplayWriter) -> None:
         """为所有环境模块设置回放写入器。
 
         :param writer: :class:`~agentsociety2.storage.ReplayWriter` 实例。
@@ -580,26 +594,26 @@ class RouterBase(ABC):
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: Literal[False] = False,
         **kwargs: Any,
-    ) -> ModelResponse:
+    ) -> litellm.types.utils.ModelResponse:
         raise NotImplementedError
 
     @overload
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: Literal[True] = True,
         **kwargs: Any,
-    ) -> CustomStreamWrapper:
+    ) -> litellm.litellm_core_utils.streaming_handler.CustomStreamWrapper:
         raise NotImplementedError
 
     async def acompletion(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         stream: bool = False,
         max_retries: int | None = None,
         base_delay: float = 1.0,
@@ -611,16 +625,16 @@ class RouterBase(ABC):
         :param model: ``coder`` 或 ``summary`` 。
         :param messages: 消息列表（不自动追加 system prompt；若需要请用 :meth:`acompletion_with_system_prompt` ）。
         :param stream: 是否流式返回。
-        :param max_retries: 可选。最大重试次数；为空则使用 ``self.max_llm_call_retry`` 。
+        :param max_retries: 本次调用的最大重试次数，设为 0 时不重试，省略时使用 ``self.max_llm_call_retry``。
         :param base_delay: 429 类错误的指数退避基准延迟。
         :param max_delay: 指数退避最大延迟。
         :returns: LLM 响应对象（stream=False 时为 :class:`litellm.types.utils.ModelResponse` ）。
-        :raises ValueError: 超过重试次数仍失败时抛出。
+        :raises LLMDispatchError: 请求无法重试，或耗尽重试次数。
         """
         if max_retries is None:
             max_retries = self.max_llm_call_retry
         else:
-            max_retries = max(max_retries, 1)
+            max_retries = max(max_retries, 0)
 
         dispatcher = (
             self._coder_dispatcher if model == "coder" else self._summary_dispatcher
@@ -651,7 +665,7 @@ class RouterBase(ABC):
     async def acompletion_with_system_prompt(
         self,
         model: Literal["coder", "summary"],
-        messages: list[AllMessageValues],
+        messages: list[litellm.AllMessageValues],
         **kwargs: Any,
     ):
         """发送补全请求并自动在最前追加 router system prompt。
@@ -661,7 +675,7 @@ class RouterBase(ABC):
         :returns: LLM 响应对象。
         """
         system_prompt = self.get_system_prompt()
-        request_messages: list[AllMessageValues] = [
+        request_messages: list[litellm.AllMessageValues] = [
             {"role": "system", "content": system_prompt},
             *messages.copy(),  # type: ignore
         ]
@@ -676,14 +690,14 @@ class RouterBase(ABC):
     async def acompletion_with_pydantic_validation(
         self,
         model: Literal["coder", "summary"],
-        model_type: type[T],
-        messages: list[AllMessageValues],
+        model_type: type[ValidatedModelT],
+        messages: list[litellm.AllMessageValues],
         max_retries: int = 10,
         base_delay: float = 1.0,
         max_delay: float = 60.0,
         error_feedback_prompt: str | None = None,
         **kwargs: Any,
-    ) -> T:
+    ) -> ValidatedModelT:
         """发送补全并校验为指定 Pydantic 模型（失败时自动反馈并重试）。
 
         :param model: ``coder`` 或 ``summary`` 。
@@ -726,7 +740,7 @@ Your corrected response:
             try:
                 # Add system prompt
                 system_prompt = self.get_system_prompt()
-                request_messages: list[AllMessageValues] = [
+                request_messages: list[litellm.AllMessageValues] = [
                     {"role": "system", "content": system_prompt},
                     *conversation_messages.copy(),  # type: ignore
                 ]
@@ -975,7 +989,9 @@ Environment skill catalog:
 
 Generated world description:"""
 
-            dialog: list[AllMessageValues] = [{"role": "user", "content": prompt}]
+            dialog: list[litellm.AllMessageValues] = [
+                {"role": "user", "content": prompt}
+            ]
             completion_kwargs: dict[str, Any] = {
                 "model": "summary",
                 "messages": dialog,
@@ -1517,7 +1533,7 @@ Final Answer:"""
         # logger.info(prompt)
         # logger.info("--------------------------------")
 
-        dialog: list[AllMessageValues] = [{"role": "user", "content": prompt}]
+        dialog: list[litellm.AllMessageValues] = [{"role": "user", "content": prompt}]
 
         response = await self.acompletion_with_pydantic_validation(
             model="summary",

@@ -106,27 +106,39 @@ class CurrentEvent(BaseModel):
 
     @property
     def type(self) -> str:
-        """Alias for event_type to support both .type and .event_type access"""
+        """活动类别，对应 ``event_type``。"""
         return self.event_type
 
     @property
     def name(self) -> str:
-        """Alias for event_name to support both .name and .event_name access"""
+        """活动名称，对应 ``event_name``。"""
         return self.event_name
 
     def get_elapsed_seconds(self, current_time: datetime) -> float:
-        """Get elapsed time in seconds"""
+        """计算活动开始以来经过的时间。
+
+        :param current_time: 用于计算进度的仿真时间。
+        :returns: 与开始时间相差的秒数。
+        """
         return (current_time - self.start_time).total_seconds()
 
     def get_remaining_seconds(self, current_time: datetime) -> float | None:
-        """Get remaining time in seconds until expected end time (if set)"""
+        """计算正在进行的活动还需多久结束。
+
+        :param current_time: 用于计算进度的仿真时间。
+        :returns: 非负剩余秒数，未设结束时间或活动未在进行时返回 ``None``。
+        """
         if self.expected_end_time is None or self.status != "in_progress":
             return None
         remaining = self.expected_end_time - current_time
         return max(0, remaining.total_seconds())
 
     def get_progress_percentage(self, current_time: datetime) -> float | None:
-        """Get progress percentage (0-100) based on expected end time"""
+        """按计划持续时间估算活动进度。
+
+        :param current_time: 用于计算进度的仿真时间。
+        :returns: 进度百分比，最高为 100。未设结束时间时返回 ``None``，计划时长非正时返回 0。
+        """
         if self.expected_end_time is None:
             return None
         total_duration = (self.expected_end_time - self.start_time).total_seconds()
@@ -149,12 +161,12 @@ class StartEventResponse(BaseModel):
 
     @property
     def type(self) -> str:
-        """Alias for event_type to support both .type and .event_type access"""
+        """活动类别，对应 ``event_type``。"""
         return self.event_type
 
     @property
     def name(self) -> str:
-        """Alias for event_name to support both .name and .event_name access"""
+        """活动名称，对应 ``event_name``。"""
         return self.event_name
 
 
@@ -177,12 +189,12 @@ class GetEventResponse(BaseModel):
 
     @property
     def type(self) -> str:
-        """Alias for event_type to support both .type and .event_type access"""
+        """活动类别，对应 ``event_type``。"""
         return self.event_type
 
     @property
     def name(self) -> str:
-        """Alias for event_name to support both .name and .event_name access"""
+        """活动名称，对应 ``event_name``。"""
         return self.event_name
 
 
@@ -218,7 +230,11 @@ class EventSpace(EnvBase):
         allowed_event_types: list[str] = DEFAULT_ALLOWED_EVENT_TYPES,
         event_types_description: str = DEFAULT_EVENT_TYPES_CONFIG,
     ):
-        """Initialize the EventSpace"""
+        """限定可登记的活动类型。
+
+        :param allowed_event_types: 启动活动时允许使用的类型名称。
+        :param event_types_description: 描述各活动类型及其用法的文本。
+        """
         super().__init__()
         self._allowed_event_types = allowed_event_types
         self._event_types_description = event_types_description
@@ -276,21 +292,27 @@ class EventSpace(EnvBase):
 
     @classmethod
     def skill_dirs(cls) -> list[Path]:
+        """查找随环境提供的活动管理技能。
+
+        :returns: 技能目录列表，未安装对应目录时为空。
+        """
         skills_dir = Path(__file__).parent / "agent_skills"
         return [skills_dir] if skills_dir.is_dir() else []
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述个人活动追踪。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return (
             "Event tracking environment for recording and querying person activities."
         )
 
     async def init(self, start_datetime: datetime) -> Any:
-        """
-        Initialize the EventSpace.
+        """清空正在进行和最近结束的活动。
 
-        :param start_datetime: The simulation start time
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         self._agent_events.clear()
@@ -588,11 +610,10 @@ class EventSpace(EnvBase):
         )
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step (update event timestamps).
+        """清除上一时刻的结束记录，保存当前活动及其进度。
 
-        :param tick: The number of ticks (1 tick = 1 second)
-        :param t: The current datetime after this step
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         self.t = t
         self._recent_stopped_events.clear()
@@ -608,9 +629,7 @@ class EventSpace(EnvBase):
         self._step_counter += 1
 
     async def close(self):
-        """
-        Close the EventSpace and perform cleanup.
-        """
+        """在日志中记录关闭时仍有活动的人数。"""
         get_logger().info(
             f"EventSpace closed. Total persons with events: {len(self._agent_events)}"
         )

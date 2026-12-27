@@ -1,4 +1,5 @@
 export default {
+    missing: "请先创建缺少的配置（{{items}}）。",
     createTitle: "创建实验",
     startButton: "开始实验",
     nameLabel: "实验名称",
@@ -22,20 +23,15 @@ export default {
     selectWorkflow: "选择工作流",
     selectWorkflowPlaceholder: "请选择工作流",
     workflowRequired: "请选择工作流",
-    statusLabel: "状态",
-    statusStarting: "正在启动",
-    statusFailed: "启动失败",
-    statusError: "发生错误",
-    statusPreparing: "正在准备",
-    statusStartingDesc: "实验正在启动中，请稍候...",
     statusInitializingDesc: "实验正在初始化中，请稍候...",
     statusFailedDesc: "实验启动失败，请检查配置后重试",
     statusPreparingDesc: "实验正在准备中，请稍候...",
     messages: {
         startFailed: "启动实验失败: {{error}}",
-        startSuccess: "实验启动成功",
+        startSuccess: "实验已提交",
         initSuccess: "实验初始化成功",
         statusCheckFailed: "检查实验状态失败",
-        loadFailed: "加载实验失败"
+        startupTimeout: "启动等待超时。请先到控制台确认实验状态，避免重复启动。",
+        stopped: "实验已在启动期间停止。"
     }
 }; 

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ._base import Base, TABLE_PREFIX
@@ -44,5 +44,4 @@ class ApiSurvey(BaseModel):
     updated_at: AwareDatetime
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

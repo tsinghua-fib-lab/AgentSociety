@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-const tsFiles = ["src/**/*.ts"];
+const tsFiles = ["src/**/*.{ts,tsx}"];
 
 export default [
   {

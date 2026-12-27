@@ -1,6 +1,6 @@
 ## Enter the Workspace
 
-On Coder / code-server, use this checklist the first time you open a workspace or right after a restart.
+[Open a folder](command:workbench.action.files.openFolder) for this project. If a colleague sent you a ZIP file, [import the workspace](command:aiSocialScientist.importWorkspaceZip).
 
 ### Workspace is still starting
 

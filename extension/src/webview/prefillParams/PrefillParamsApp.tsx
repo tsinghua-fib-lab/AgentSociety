@@ -1,15 +1,18 @@
+import { PageHeading } from '../PageHeading';
 import * as React from 'react';
+import { useSaveShortcut } from '../useSaveShortcut';
 import {
   Alert,
   Button,
   ConfigProvider,
   Empty,
   Input,
+  Modal,
   Segmented,
   Space,
   Spin,
   Tag,
-  Tooltip,
+  Tabs,
   Typography,
   message,
 } from 'antd';
@@ -18,13 +21,11 @@ import {
   AppstoreOutlined,
   CheckCircleOutlined,
   ClearOutlined,
-  CloseCircleOutlined,
+  ReadOutlined,
   CodeOutlined,
   CopyOutlined,
-  DatabaseOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
-  LoadingOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
   SaveOutlined,
@@ -44,16 +45,11 @@ import type {
 } from './types';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { useVscodeTheme } from '../theme';
-import { PageSection, TabToolbar } from '../skillMarketplace/components';
-import {
-  SKILL_UI,
-  heroShellStyle,
-  iconBadgeStyle,
-  sectionShellStyle,
-  surfaceCardStyle,
-} from '../skillMarketplace/uiTokens';
+import { SKILL_UI, iconBadgeStyle } from '../skillMarketplace/uiTokens';
+import { configExample, describe } from './catalog';
 import 'antd/dist/reset.css';
 import '../i18n';
+import './prefillParams.css';
 
 const { Text, Title } = Typography;
 const { TextArea } = Input;
@@ -66,21 +62,13 @@ function moduleKey(item: Pick<ClassItem, 'kind' | 'type'>): string {
   return `${item.kind}-${item.type}`;
 }
 
-function shortDescription(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= 80) {
-    return flat;
-  }
-  return `${flat.slice(0, 80)}…`;
-}
-
 function buildInitSnippet(item: ClassItem, params: Record<string, unknown>): string {
   if (item.kind === 'env_module') {
     return JSON.stringify({ module_type: item.type, kwargs: params }, null, 2);
   }
   return JSON.stringify(
     {
-      agent_id: 0,
+      agent_id: params.id ?? 0,
       agent_type: item.type,
       kwargs: { id: 0, ...params },
     },
@@ -113,31 +101,6 @@ function isBackendOfflineError(text: string): boolean {
   );
 }
 
-function statPill(
-  label: string,
-  value: number,
-  palette: ReturnType<typeof useVscodeTheme>['palette'],
-  accent?: string
-): React.ReactNode {
-  return (
-    <div
-      style={{
-        ...surfaceCardStyle(palette),
-        padding: '10px 12px',
-        borderRadius: SKILL_UI.radius.sm,
-        minWidth: 96,
-      }}
-    >
-      <Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 2 }}>
-        {label}
-      </Text>
-      <Text strong style={{ fontSize: 18, color: accent ?? palette.editorForeground, lineHeight: 1 }}>
-        {value}
-      </Text>
-    </div>
-  );
-}
-
 export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) => {
   const { t } = useTranslation();
   const { isDark, palette, themeConfig } = useVscodeTheme();
@@ -155,19 +118,8 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   const [editorText, setEditorText] = React.useState('{}');
   const [editorDirty, setEditorDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const [narrow, setNarrow] = React.useState(false);
-
-  React.useEffect(() => {
-    const mq = window.matchMedia('(max-width: 860px)');
-    const apply = () => setNarrow(mq.matches);
-    apply();
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
-  }, []);
-
-  React.useEffect(() => {
-    vscode.postMessage({ command: 'requestData' });
-  }, [vscode]);
+  const detailRef = React.useRef<HTMLElement>(null);
+  const [section, setSection] = React.useState('params');
 
   React.useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -290,7 +242,11 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [vscode, t]);
+  }, [t]);
+
+  React.useEffect(() => {
+    vscode.postMessage({ command: 'requestData' });
+  }, [vscode]);
 
   const filteredClasses = React.useMemo(() => {
     const lower = searchText.trim().toLowerCase();
@@ -308,14 +264,16 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
         return true;
       }
       return (
+        describe(item, t).name.toLowerCase().includes(lower) ||
         item.type.toLowerCase().includes(lower) ||
         item.info.class_name.toLowerCase().includes(lower) ||
-        item.info.description.toLowerCase().includes(lower)
+        (item.info.description || '').toLowerCase().includes(lower)
       );
     });
-  }, [classes, activeTab, listFilter, searchText]);
+  }, [classes, activeTab, listFilter, searchText, t]);
 
   React.useEffect(() => {
+    if (editorDirty || saving) { return; }
     if (filteredClasses.length === 0) {
       setSelectedKey(null);
       return;
@@ -323,11 +281,11 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     if (!selectedKey || !filteredClasses.some((item) => moduleKey(item) === selectedKey)) {
       setSelectedKey(moduleKey(filteredClasses[0]));
     }
-  }, [filteredClasses, selectedKey]);
+  }, [filteredClasses, selectedKey, editorDirty, saving]);
 
   const selectedClass = React.useMemo(
-    () => filteredClasses.find((item) => moduleKey(item) === selectedKey) ?? null,
-    [filteredClasses, selectedKey]
+    () => classes.find((item) => moduleKey(item) === selectedKey) ?? null,
+    [classes, selectedKey]
   );
 
   React.useEffect(() => {
@@ -337,17 +295,30 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
       return;
     }
     setEditorText(JSON.stringify(selectedClass.params ?? {}, null, 2));
+    setSection('params');
+    detailRef.current?.scrollTo(0, 0);
     setEditorDirty(false);
   }, [selectedClass?.kind, selectedClass?.type]);
 
-  const handleRefresh = () => {
+  const [modal, dialog] = Modal.useModal();
+  const discardThen = (action: () => void) => {
+    if (saving) { return; }
+    if (!editorDirty) { return action(); }
+    modal.confirm({
+      title: t('prefillParams.unsavedConfirm'),
+      okText: t('initConfig.confirm'), cancelText: t('initConfig.cancel'),
+      onOk: () => { setEditorDirty(false); action(); },
+    });
+  };
+
+  const handleRefresh = () => discardThen(() => {
     setLoading(true);
     setError(null);
     setBackendOffline(false);
     setClasses([]);
     setSelectedKey(null);
     vscode.postMessage({ command: 'refresh' });
-  };
+  });
 
   const handleStartBackend = () => {
     setStartingBackend(true);
@@ -359,10 +330,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   };
 
   const handleSelect = (item: ClassItem) => {
-    if (editorDirty && !window.confirm(t('prefillParams.unsavedConfirm'))) {
-      return;
-    }
-    setSelectedKey(moduleKey(item));
+    if (moduleKey(item) !== selectedKey) { discardThen(() => setSelectedKey(moduleKey(item))); }
   };
 
   const handleSave = () => {
@@ -383,20 +351,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     });
   };
 
-  const handleClear = () => {
-    if (!selectedClass) {
-      return;
-    }
-    setEditorText('{}');
-    setEditorDirty(true);
-    setSaving(true);
-    vscode.postMessage({
-      command: 'saveClassPrefill',
-      kind: selectedClass.kind,
-      type: selectedClass.type,
-      params: {},
-    });
-  };
+  useSaveShortcut(editorDirty && !saving && !!selectedClass, handleSave);
 
   const handleCopySnippet = async () => {
     if (!selectedClass) {
@@ -446,75 +401,23 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   const envCount = classes.filter((c) => c.kind === 'env_module').length;
   const agentCount = classes.filter((c) => c.kind === 'agent').length;
-  const prefillCount = classes.filter(
-    (c) => c.info.has_prefill || Object.keys(c.params).length > 0
-  ).length;
-  const customCount = classes.filter((c) => c.info.is_custom).length;
-  const prefillInTab = classes.filter(
-    (c) =>
-      c.kind === activeTab &&
-      (c.info.has_prefill || Object.keys(c.params).length > 0)
-  ).length;
-  const customInTab = classes.filter((c) => c.kind === activeTab && c.info.is_custom).length;
-
+  const doc = selectedClass?.info.init_description;
+  const sample = React.useMemo(() => configExample(doc), [doc]);
   const selectedTestKey = selectedClass ? moduleKey(selectedClass) : '';
   const selectedTestStatus = selectedTestKey ? testStatuses[selectedTestKey] || 'idle' : 'idle';
   const selectedTestResult = selectedTestKey ? testResults[selectedTestKey] || '' : '';
 
-  const shell = (
-    children: React.ReactNode,
-    opts?: { mode?: 'page' | 'split' }
-  ) => {
-    const mode = opts?.mode ?? 'page';
-    return (
-      <ConfigProvider theme={themeConfig}>
-        <div
-          style={{
-            height: '100vh',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            background: palette.editorBackground,
-          }}
-        >
-          <div
-            className="as-page-content"
-            style={{
-              flex: 1,
-              minHeight: 0,
-              overflowY: mode === 'page' ? 'auto' : 'hidden',
-              overflowX: 'hidden',
-              padding: `${SKILL_UI.space.lg}px ${SKILL_UI.space.md}px ${SKILL_UI.space.xl}px`,
-              display: mode === 'split' ? 'flex' : undefined,
-              flexDirection: mode === 'split' ? 'column' : undefined,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: SKILL_UI.maxWidth,
-                margin: '0 auto',
-                width: '100%',
-                ...(mode === 'split'
-                  ? {
-                      flex: 1,
-                      minHeight: 0,
-                      display: 'flex',
-                      flexDirection: 'column',
-                    }
-                  : null),
-              }}
-            >
-              {children}
-            </div>
-          </div>
-        </div>
-      </ConfigProvider>
-    );
-  };
+  const shell = (children: React.ReactNode) => (
+    <ConfigProvider theme={themeConfig}>
+      <main className="as-page-content module-page">
+        <div className="module-shell">{children}</div>
+      </main>
+    </ConfigProvider>
+  );
 
   if (loading) {
     return shell(
-      <div style={{ ...heroShellStyle(palette), textAlign: 'center', padding: '48px 24px' }}>
+      <div style={{ textAlign: 'center', padding: '48px 24px' }}>
         <Spin size="large" />
         <div style={{ marginTop: 12 }}>
           <Text type="secondary">{t('prefillParams.loading')}</Text>
@@ -525,7 +428,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   if (error) {
     return shell(
-      <div style={heroShellStyle(palette)}>
+      <div style={{ paddingBlock: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: SKILL_UI.space.lg }}>
           <span style={iconBadgeStyle(backendOffline ? palette.warningForeground : palette.errorForeground)}>
             <ApiOutlined style={{ fontSize: 18 }} />
@@ -536,7 +439,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                 ? t('prefillParams.backend.offlineTitle')
                 : t('prefillParams.error')}
             </Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               {backendOffline ? t('prefillParams.backend.offlineBody') : error}
             </Text>
           </div>
@@ -568,378 +471,156 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     );
   }
 
-  return shell(
-    <>
-      <div style={{ flexShrink: 0 }}>
-        <div style={heroShellStyle(palette)}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
-              marginBottom: SKILL_UI.space.lg,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-              <span style={iconBadgeStyle(palette.linkForeground)}>
-                <DatabaseOutlined style={{ fontSize: 18 }} />
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <Title level={4} style={{ margin: 0 }}>{t('prefillParams.groupTitle')}</Title>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('prefillParams.introHintBody')}
-                </Text>
-              </div>
-            </div>
-            <Space wrap size={8}>
-              <Button
-                size="small"
-                icon={<FileTextOutlined />}
-                onClick={() => vscode.postMessage({ command: 'openPrefillParamsJson' })}
-              >
+  const selected = selectedClass && describe(selectedClass, t);
+  const parsed = parseParamsJson(editorText);
+  const previewExample = sample && editorText === '{}' && !editorDirty;
+  const resetSearch = () => { setSearchText(''); setListFilter('all'); };
+  const edit = (text: string) => {
+    setEditorText(text);
+    setEditorDirty((text.trim() || '{}') !== JSON.stringify(selectedClass?.params ?? {}, null, 2));
+  };
+
+  return (
+    <ConfigProvider theme={themeConfig}>
+      {dialog}
+      <main className="as-page-content module-page">
+        <div className="module-shell">
+          <header className="module-header">
+            <PageHeading title={t('prefillParams.groupTitle')} />
+            <Segmented value={activeTab} disabled={saving}
+              onChange={value => discardThen(() => {
+                resetSearch();
+                setActiveTab(value as ClassKind);
+                setSelectedKey(null);
+              })}
+              options={[
+                { value: 'env_module', icon: <AppstoreOutlined />, label: t('prefillParams.classInfo.envModule') + '  ' + envCount },
+                { value: 'agent', icon: <TeamOutlined />, label: t('prefillParams.classInfo.agent') + '  ' + agentCount },
+              ]} />
+            <div className="module-tools">
+              <Button type="text" icon={<FileTextOutlined />} aria-label={t('prefillParams.openConfigFile')} title=".agentsociety/prefill_params.json"
+                onClick={() => vscode.postMessage({ command: 'openPrefillParamsJson' })}>
                 {t('prefillParams.openConfigFile')}
               </Button>
-              <Button size="small" icon={<ReloadOutlined />} onClick={handleRefresh}>
-                {t('prefillParams.refresh')}
-              </Button>
-            </Space>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: SKILL_UI.space.md }}>
-            {statPill(t('prefillParams.classInfo.envModule'), envCount, palette, palette.linkForeground)}
-            {statPill(t('prefillParams.classInfo.agent'), agentCount, palette, palette.successForeground)}
-            {statPill(t('prefillParams.filter.prefill'), prefillCount, palette)}
-            {statPill(t('prefillParams.classInfo.custom'), customCount, palette)}
-          </div>
-        </div>
-
-        <TabToolbar
-          left={
-            <Space wrap size={SKILL_UI.space.sm}>
-              <Segmented
-                value={activeTab}
-                onChange={(value) => {
-                  if (editorDirty && !window.confirm(t('prefillParams.unsavedConfirm'))) {
-                    return;
-                  }
-                  setActiveTab(value as ClassKind);
-                  setSelectedKey(null);
-                }}
-                options={[
-                  {
-                    value: 'env_module',
-                    label: (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <AppstoreOutlined />
-                        {t('prefillParams.classInfo.envModule')}
-                      </span>
-                    ),
-                  },
-                  {
-                    value: 'agent',
-                    label: (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <TeamOutlined />
-                        {t('prefillParams.classInfo.agent')}
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-              <Segmented
-                value={listFilter}
-                onChange={(value) => setListFilter(value as ListFilter)}
-                options={[
-                  { value: 'all', label: t('prefillParams.filter.all') },
-                  { value: 'prefill', label: `${t('prefillParams.filter.prefill')} (${prefillInTab})` },
-                  { value: 'custom', label: `${t('prefillParams.filter.custom')} (${customInTab})` },
-                ]}
-              />
-            </Space>
-          }
-          right={
-            <Input
-              allowClear
-              prefix={<SearchOutlined style={{ color: palette.descriptionForeground }} />}
-              placeholder={t('prefillParams.searchPlaceholder')}
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              style={{ width: narrow ? '100%' : 240 }}
-            />
-          }
-        />
-      </div>
-
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: narrow ? '1fr' : 'minmax(260px, 320px) minmax(0, 1fr)',
-          gridTemplateRows: narrow ? 'minmax(180px, 34%) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-          gap: SKILL_UI.space.lg,
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <PageSection
-            palette={palette}
-            icon={<AppstoreOutlined />}
-            title={
-              activeTab === 'env_module'
-                ? t('prefillParams.classInfo.envModule')
-                : t('prefillParams.classInfo.agent')
-            }
-            subtitle={t('prefillParams.catalogHint')}
-            style={{
-              marginBottom: 0,
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
-              {filteredClasses.length === 0 ? (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('prefillParams.noClasses')} />
-              ) : (
-                filteredClasses.map((item) => {
+              <Button icon={<ReloadOutlined />} aria-label={t('prefillParams.refresh')}
+                title={t('prefillParams.refresh')} onClick={handleRefresh} disabled={saving} />
+            </div>
+          </header>
+          <div className="module-workspace">
+            <aside className="module-picker">
+              <Input prefix={<SearchOutlined />} value={searchText} allowClear
+                placeholder={t('prefillParams.searchPlaceholder')} aria-label={t('prefillParams.searchPlaceholder')}
+                onChange={e => setSearchText(e.target.value)} onPressEnter={() => filteredClasses[0] && handleSelect(filteredClasses[0])}
+                onKeyDown={event => { if (event.key === 'Escape') { resetSearch(); } }} />
+              <div className="module-filters">
+                {(['all', 'prefill', 'custom'] as const).map(filter => (
+                  <button type="button" key={filter} aria-pressed={listFilter === filter} onClick={() => setListFilter(filter)}>
+                    {t('prefillParams.filter.' + filter)}
+                  </button>
+                ))}
+              </div>
+              <div className="module-options" key={activeTab}>
+                {!filteredClasses.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('prefillParams.noClasses')}>
+                  {(searchText || listFilter !== 'all') && <Button onClick={resetSearch}>{t('prefillParams.resetSearch')}</Button>}
+                </Empty>}
+                {filteredClasses.map(item => {
                   const key = moduleKey(item);
-                  const selected = selectedKey === key;
-                  const hasPrefill =
-                    item.info.has_prefill || Object.keys(item.params).length > 0;
+                  const entry = describe(item, t);
+                  const hasParams = item.info.has_prefill || Object.keys(item.params).length > 0;
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => handleSelect(item)}
-                      style={{
-                        ...surfaceCardStyle(palette, {
-                          accent: selected ? palette.linkForeground : undefined,
-                        }),
-                        display: 'block',
-                        width: '100%',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        marginBottom: SKILL_UI.space.sm,
-                        padding: '12px 14px',
-                        background: selected
-                          ? palette.activeSelectionBackground
-                          : palette.surfaceMuted,
-                        borderColor: selected ? palette.focusBorder : palette.panelBorder,
-                        color: palette.editorForeground,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                        <Text strong style={{ fontSize: 13, flex: 1, minWidth: 0 }} ellipsis>
-                          {item.type}
-                        </Text>
-                        {hasPrefill ? (
-                          <Tag color="success" style={{ margin: 0 }}>
-                            {t('prefillParams.filter.prefill')}
-                          </Tag>
-                        ) : null}
-                        {item.info.is_custom ? (
-                          <Tag color="blue" style={{ margin: 0 }}>
-                            {t('prefillParams.classInfo.custom')}
-                          </Tag>
-                        ) : null}
-                      </div>
-                      <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.45 }}>
-                        {shortDescription(item.info.description || item.info.class_name)}
-                      </Text>
+                    <button type="button" key={key} className="module-option" aria-pressed={selectedKey === key}
+                      disabled={saving} title={item.type} onClick={() => handleSelect(item)}>
+                      <span className="module-symbol" style={{ color: 'var(--as-' + entry.tone + ')' }}>{entry.icon}</span>
+                      <span className="module-name">
+                        <strong>{entry.name}</strong>
+                        <span>{entry.name === item.type ? entry.summary : item.type}</span>
+                      </span>
+                      {hasParams && <CheckCircleOutlined className="module-saved" title={t('prefillParams.classInfo.hasPrefill')} />}
                     </button>
                   );
-                })
-              )}
-            </div>
-          </PageSection>
-        </div>
-
-        <div
-          style={{
-            minHeight: 0,
-            overflowY: 'auto',
-            overflowX: 'hidden',
-            paddingBottom: SKILL_UI.space.md,
-          }}
-        >
-          {!selectedClass ? (
-            <div style={{ ...sectionShellStyle(palette), marginBottom: 0 }}>
-              <Empty description={t('prefillParams.selectClass')} style={{ margin: '40px 0' }} />
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: SKILL_UI.space.lg }}>
-              <PageSection
-                palette={palette}
-                icon={<CodeOutlined />}
-                title={selectedClass.type}
-                subtitle={selectedClass.info.class_name}
-                extra={
-                  <Space wrap size="small">
-                    <Tag>
-                      {selectedClass.info.is_custom
-                        ? t('prefillParams.classInfo.custom')
-                        : t('prefillParams.classInfo.builtin')}
-                    </Tag>
-                    {(selectedClass.info.has_prefill ||
-                      Object.keys(selectedClass.params).length > 0) && (
-                      <Tag color="success">{t('prefillParams.classInfo.hasPrefill')}</Tag>
+                })}
+              </div>
+            </aside>
+            <section className="module-detail" ref={detailRef}>
+              {!selectedClass || !selected ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('prefillParams.selectClass')} />
+              ) : (
+                <>
+                  <div className="module-overview" style={{ '--module-tone': 'var(--as-' + selected.tone + ')' } as React.CSSProperties}>
+                    <div className="module-identity">
+                      <span className="module-symbol">{selected.icon}</span>
+                      <div className="module-name">
+                        <h2 title={selected.name}>{selected.name}</h2>
+                        <span title={selectedClass.info.class_name}>{selectedClass.info.class_name}</span>
+                      </div>
+                      <Tag>{t(selectedClass.info.is_custom ? 'prefillParams.classInfo.custom' : 'prefillParams.classInfo.builtin')}</Tag>
+                    </div>
+                    <p>{selected.summary}</p>
+                    {selectedClass.info.is_custom && (
+                      <Space wrap>
+                        <Button size="small" icon={<FolderOpenOutlined />} onClick={handleOpenSource}>{t('prefillParams.openSource')}</Button>
+                        <Button size="small" icon={<PlayCircleOutlined />} loading={selectedTestStatus === 'testing'}
+                          onClick={handleTest}>{t('prefillParams.classInfo.test')}</Button>
+                      </Space>
                     )}
-                    {editorDirty ? <Tag color="warning">{t('prefillParams.dirty')}</Tag> : null}
-                    <Tooltip title={t('prefillParams.copy.hint')}>
-                      <Button size="small" icon={<CopyOutlined />} onClick={() => void handleCopySnippet()}>
-                        {t('prefillParams.copy.button')}
-                      </Button>
-                    </Tooltip>
-                    {selectedClass.info.is_custom ? (
-                      <>
-                        <Button size="small" icon={<FolderOpenOutlined />} onClick={handleOpenSource}>
-                          {t('prefillParams.openSource')}
-                        </Button>
-                        <Button
-                          size="small"
-                          icon={
-                            selectedTestStatus === 'testing' ? (
-                              <LoadingOutlined />
-                            ) : selectedTestStatus === 'success' ? (
-                              <CheckCircleOutlined />
-                            ) : selectedTestStatus === 'error' ? (
-                              <CloseCircleOutlined />
-                            ) : (
-                              <PlayCircleOutlined />
-                            )
-                          }
-                          loading={selectedTestStatus === 'testing'}
-                          onClick={handleTest}
-                        >
-                          {t('prefillParams.classInfo.test')}
-                        </Button>
-                      </>
-                    ) : null}
-                  </Space>
-                }
-                style={{ marginBottom: 0 }}
-              >
-                <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
-                  {t('prefillParams.classInfo.description')}
-                </Text>
-                <div
-                  style={{
-                    ...surfaceCardStyle(palette, { muted: true }),
-                    padding: 12,
-                  }}
-                >
-                  <MarkdownRenderer
-                    content={
-                      selectedClass.info.init_description?.trim() ||
-                      selectedClass.info.description ||
-                      ''
-                    }
-                    isDark={isDark}
-                  />
-                </div>
-              </PageSection>
-
-              <PageSection
-                palette={palette}
-                icon={<SaveOutlined />}
-                title={t('prefillParams.classInfo.prefillParams')}
-                subtitle={t('prefillParams.editorHint')}
-                extra={
-                  <Space size="small" wrap>
-                    <Button size="small" icon={<ClearOutlined />} onClick={handleClear} disabled={saving}>
-                      {t('prefillParams.clear')}
-                    </Button>
-                    <Button
-                      type="primary"
-                      size="small"
-                      icon={<SaveOutlined />}
-                      loading={saving}
-                      disabled={!editorDirty}
-                      onClick={handleSave}
-                    >
-                      {t('prefillParams.save.button')}
-                    </Button>
-                  </Space>
-                }
-                style={{ marginBottom: 0 }}
-              >
-                <TextArea
-                  value={editorText}
-                  onChange={(e) => {
-                    setEditorText(e.target.value);
-                    setEditorDirty(true);
-                  }}
-                  autoSize={{ minRows: 8, maxRows: 20 }}
-                  spellCheck={false}
-                  style={{
-                    fontFamily:
-                      'var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace)',
-                    fontSize: 12,
-                    lineHeight: 1.5,
-                    background: palette.inputBackground,
-                    color: palette.inputForeground,
-                    borderColor: palette.inputBorder,
-                  }}
-                />
-              </PageSection>
-
-              <PageSection
-                palette={palette}
-                icon={<CodeOutlined />}
-                title={t('prefillParams.snippet.title')}
-                subtitle={t('prefillParams.snippet.hint')}
-                style={{ marginBottom: 0 }}
-              >
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 12,
-                    borderRadius: SKILL_UI.radius.sm,
-                    background: palette.codeBlockBackground,
-                    border: `1px solid ${palette.panelBorder}`,
-                    fontSize: 11,
-                    lineHeight: 1.45,
-                    overflow: 'auto',
-                    maxHeight: 200,
-                  }}
-                >
-                  {(() => {
-                    const parsed = parseParamsJson(editorText);
-                    return buildInitSnippet(
-                      selectedClass,
-                      parsed.ok ? parsed.value : selectedClass.params
-                    );
-                  })()}
-                </pre>
-              </PageSection>
-
-              {selectedClass.info.is_custom &&
-              selectedTestStatus !== 'idle' &&
-              selectedTestResult ? (
-                <Alert
-                  type={selectedTestStatus === 'success' ? 'success' : 'error'}
-                  showIcon
-                  message={
-                    selectedTestStatus === 'success'
-                      ? t('prefillParams.test.success')
-                      : t('prefillParams.test.failed')
-                  }
-                  description={
-                    <Text style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>{selectedTestResult}</Text>
-                  }
-                />
-              ) : null}
-            </div>
-          )}
+                  </div>
+                  {selectedClass.info.is_custom && (selectedTestStatus === 'success' || selectedTestStatus === 'error') && (
+                    <Alert type={selectedTestStatus} showIcon
+                      message={t(selectedTestStatus === 'success' ? 'prefillParams.test.success' : 'prefillParams.test.failed')}
+                      description={selectedTestResult && <pre>{selectedTestResult}</pre>} />
+                  )}
+                  <Tabs className="module-tabs" activeKey={section} onChange={setSection} destroyOnHidden
+                    items={[
+                      {
+                        key: 'params', label: t('prefillParams.edit'), icon: <CodeOutlined />,
+                        children: (
+                          <div className="module-editor">
+                            <div className="module-edit-head">
+                              <span>{t('prefillParams.editorHint')}</span>
+                              {sample && <Button type="link" disabled={saving || !parsed.ok || Object.keys(parsed.value).length > 0}
+                                onClick={() => edit(sample)}>{t('prefillParams.example')}</Button>}
+                            </div>
+                            <TextArea readOnly={saving} aria-label={t('initConfig.parameters')} value={previewExample ? '' : editorText}
+                              placeholder={previewExample ? t('prefillParams.examplePlaceholder') + '\n' + sample : undefined}
+                              onChange={event => edit(event.target.value)} status={!parsed.ok ? 'error' : undefined}
+                              spellCheck={false} autoSize={{ minRows: 8, maxRows: 18 }} />
+                            <div className="module-footer">
+                              <span role="status" className={!parsed.ok ? 'module-invalid' : undefined}>
+                                {!parsed.ok ? t('prefillParams.save.invalidJson') : editorDirty ? t('prefillParams.dirty') : ''}
+                              </span>
+                              <Button icon={<ClearOutlined />} onClick={() => edit('{}')} disabled={saving || editorText === '{}'}>
+                                {t('prefillParams.clear')}
+                              </Button>
+                              <Button type="primary" icon={<SaveOutlined />} loading={saving} aria-keyshortcuts="Control+S Meta+S"
+                                disabled={!editorDirty || !parsed.ok} onClick={handleSave}>{t('prefillParams.save.button')}</Button>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'docs', label: t('prefillParams.docs'), icon: <ReadOutlined />,
+                        children: <MarkdownRenderer isDark={isDark}
+                          content={selectedClass.info.init_description?.trim() || selectedClass.info.description || selectedClass.info.class_name} />,
+                      },
+                      {
+                        key: 'preview', label: t('prefillParams.preview'), icon: <CopyOutlined />,
+                        children: parsed.ok ? (
+                          <>
+                            <div className="module-edit-head">
+                              <code>init_config.json</code>
+                              <Button icon={<CopyOutlined />} onClick={handleCopySnippet}>{t('prefillParams.copy.button')}</Button>
+                            </div>
+                            <pre>{buildInitSnippet(selectedClass, parsed.value)}</pre>
+                          </>
+                        ) : <Alert type="warning" showIcon message={t('prefillParams.save.invalidJson')} />,
+                      },
+                    ]} />
+                </>
+              )}
+            </section>
+          </div>
         </div>
-      </div>
-    </>,
-    { mode: 'split' }
+      </main>
+    </ConfigProvider>
   );
-
 };

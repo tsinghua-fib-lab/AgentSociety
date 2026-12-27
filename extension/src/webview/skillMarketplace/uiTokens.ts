@@ -10,13 +10,12 @@ export const SKILL_UI = {
   },
   space: {
     xs: 6,
-    sm: UI.radius.control,
-    md: UI.radius.card,
-    lg: UI.radius.panel,
+    sm: UI.space.sm,
+    md: UI.space.md,
+    lg: UI.space.lg,
     xl: 20,
   },
-  maxWidth: 1180,
-  cardMinWidth: 340,
+  maxWidth: 1032,
 } as const;
 
 export function surfaceCardStyle(palette: VscodeThemePalette, opts?: {
@@ -40,35 +39,16 @@ export function sectionShellStyle(palette: VscodeThemePalette): CSSProperties {
     background: palette.surfaceMuted,
   };
 }
-
-export function heroShellStyle(palette: VscodeThemePalette): CSSProperties {
-  return {
-    marginBottom: SKILL_UI.space.xl,
-    padding: '22px 24px',
-    borderRadius: SKILL_UI.radius.lg,
-    border: `1px solid ${palette.panelBorder}`,
-    background: palette.surfaceMuted,
-  };
-}
-
 export function iconBadgeStyle(accent: string): CSSProperties {
   return {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 40,
-    height: 40,
+    width: 32,
+    height: 32,
     borderRadius: SKILL_UI.radius.md,
     flexShrink: 0,
     background: `color-mix(in srgb, ${accent} 12%, transparent)`,
     color: accent,
-  };
-}
-
-export function skillGridStyle(): CSSProperties {
-  return {
-    display: 'grid',
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${SKILL_UI.cardMinWidth}px), 1fr))`,
-    gap: SKILL_UI.space.md,
   };
 }

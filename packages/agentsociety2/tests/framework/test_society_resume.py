@@ -15,31 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agentsociety2.contrib.env.prisoners_dilemma import PrisonersDilemmaEnv
-from agentsociety2.env.router_base import RouterBase
 from agentsociety2.society.society import SOCIETY_SCHEMA_VERSION, AgentSociety
-
-
-class _StubRouter(RouterBase):
-    """用于 society-resume 测试的最小 RouterBase。"""
-
-    async def ask(
-        self,
-        ctx: dict,
-        instruction: str,
-        readonly: bool = False,
-        template_mode: bool = False,
-        trace_id: str | None = None,
-        parent_span_id: str | None = None,
-    ):
-        return ctx, ""
-
-
-def _stub_router(env_modules):
-    return _StubRouter(
-        env_modules=env_modules,
-        llm_clients_spec={"coder": object(), "default": object()},
-    )
-
 
 # ---------------------------------------------------------------------------
 # to_workspace / from_workspace 机制
@@ -261,14 +237,14 @@ async def test_intervention_must_save_environment_before_advancing_cursor(
 
 
 @pytest.mark.asyncio
-async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
+async def test_society_env_resume_end_to_end(make_env_router, tmp_path: Path) -> None:
     root = tmp_path / "env"
     module_type = "prisoners_dilemma"
     start = datetime(2025, 1, 1)
 
     # 阶段 1：跑 2 步并持久化。
     env1 = PrisonersDilemmaEnv()
-    router1 = _stub_router([env1])
+    router1 = make_env_router([env1])
     router1.run_dir = tmp_path
     router1.bind_env_workspaces(root, [module_type])
     await router1.init(start)
@@ -299,7 +275,7 @@ async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
 
     # 阶段 2：用全新对象 resume。
     env2 = PrisonersDilemmaEnv()
-    router2 = _stub_router([env2])
+    router2 = make_env_router([env2])
     router2.run_dir = tmp_path
     router2.bind_env_workspaces(root, [module_type])
 
@@ -314,3 +290,84 @@ async def test_society_env_resume_end_to_end(tmp_path: Path) -> None:
     assert env2.round_number == 1
     assert len(env2.round_history) == 1
     assert env2._step_counter == 2
+
+
+@pytest.mark.asyncio
+async def test_resume_checks_worker_paths_before_any_tick(tmp_path, monkeypatch):
+    from agentsociety2.agent.runner import _check_agent_workspaces
+
+    _write_checkpoint(tmp_path)
+    cursor = (tmp_path / "SOCIETY_STEP.json").read_bytes()
+    router = SimpleNamespace(init=AsyncMock())
+    society = await AgentSociety.from_workspace(
+        tmp_path, env_router=router, service_proxy=SimpleNamespace(replay=None)
+    )
+    monkeypatch.setattr(
+        "agentsociety2.config.llm_dispatcher.init_dispatchers", AsyncMock()
+    )
+    check = AsyncMock(side_effect=_check_agent_workspaces)
+    monkeypatch.setattr(
+        "agentsociety2.society.society.check_agent_workspaces",
+        SimpleNamespace(remote=check),
+    )
+    with pytest.raises(FileNotFoundError, match="agent_0001"):
+        await society.init()
+    router.init.assert_not_awaited()
+    assert not (tmp_path / "agents").exists()
+
+    agent = tmp_path / "agents" / "agent_0001"
+    agent.mkdir(parents=True)
+    state = agent / "AGENT.json"
+    state.write_text('{"step_count": 7}')
+    with pytest.raises(FileNotFoundError, match="config.json"):
+        await society.init()
+    config = agent / "config.json"
+    for broken in ("{", "[]"):
+        config.write_text(broken)
+        with pytest.raises(ValueError, match="config.json"):
+            await society.init()
+    config.write_text("{}")
+    router.init.assert_not_awaited()
+    assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
+    for invalid in ('{"step_count": 7}', '{"agent_id": 1, "id": 2}'):
+        state.write_text(invalid)
+        with pytest.raises(ValueError, match="checkpoint id"):
+            await society.init()
+    state.write_text('{"agent_id": 1, "step_count": 7}')
+    await society.init()
+    router.init.assert_awaited_once_with(society.current_time, resume=True)
+    check.assert_awaited_with([1], str(tmp_path / "agents"), "PersonAgent")
+    assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
+    assert state.read_text() == '{"agent_id": 1, "step_count": 7}'
+
+
+@pytest.mark.asyncio
+async def test_preflight_respects_an_agent_with_its_own_workspace_loader(tmp_path):
+    from agentsociety2.agent.runner import _check_agent_workspaces
+    from agentsociety2.contrib.agent.public_goods_agent import PublicGoodsAgent
+
+    directory = tmp_path / "agent_0001"
+    directory.mkdir()
+    (directory / "AGENT.json").write_text('{"id": 1, "step_count": 6}')
+    _check_agent_workspaces([1], str(tmp_path), "PublicGoodsAgent")
+    proxy = SimpleNamespace(env=None, llm=SimpleNamespace(default=None))
+    restored = await PublicGoodsAgent.from_workspace(directory, proxy)
+    assert restored._step_count == 6
+
+
+@pytest.mark.asyncio
+async def test_worker_uses_outer_identity_without_mutating_input(tmp_path):
+    from agentsociety2.agent.runner import _create_agents_batch_async
+
+    specs = [{"id": i, "profile": {"name": str(i)}, "config": {}} for i in (1, 2)]
+    specs[1]["profile"]["id"] = 1
+    with pytest.raises(ValueError, match="profile.id"):
+        await _create_agents_batch_async(specs, str(tmp_path), "PersonAgent")
+    assert not list(tmp_path.iterdir())
+    del specs[1]["profile"]["id"]
+    await _create_agents_batch_async(specs, str(tmp_path), "PersonAgent")
+    for spec in specs:
+        aid = spec["id"]
+        state = json.loads((tmp_path / f"agent_{aid:04d}/AGENT.json").read_text())
+        assert state["agent_id"] == state["id"] == state["profile"]["id"] == aid
+        assert "id" not in spec["profile"]

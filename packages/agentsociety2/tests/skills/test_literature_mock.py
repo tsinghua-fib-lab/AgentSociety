@@ -248,9 +248,11 @@ class TestSearchLiteratureAndSave:
                 query="test query",
                 workspace_path=tmp_path,
                 router=MockRouter(),
+                download_full_text=False,
             )
 
             assert result["success"] is True
+            assert result["full_text_stats"] == {}
             assert result["total"] == 1
             assert "saved_files" in result
             assert len(result["saved_files"]) == 1

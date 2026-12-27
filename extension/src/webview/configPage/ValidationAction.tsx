@@ -32,7 +32,7 @@ export const ValidationAction: React.FC<ValidationActionProps> = ({
 
   if (state.validating) {
     return (
-      <Button size={size} type={buttonType} loading disabled style={{ marginTop: 4 }}>
+      <Button data-guide="validate" className="as-validate" size={size} type={buttonType} loading disabled>
         {t('configPage.validating')}
       </Button>
     );
@@ -40,29 +40,28 @@ export const ValidationAction: React.FC<ValidationActionProps> = ({
 
   if (state.valid === true) {
     return (
-      <Button
+      <Button data-guide="validate" className="as-validate"
         size={size}
         icon={<CheckCircleOutlined />}
         onClick={onValidate}
         style={{
-          marginTop: 4,
           color: palette.successForeground,
           borderColor: palette.successForeground,
           background: `${palette.successForeground}14`,
         }}
       >
-        ✓ {t('configPage.validationSuccess')}
+        {t('configPage.validationSuccess')}
       </Button>
     );
   }
 
   if (state.valid === false && state.error) {
     return (
-      <div style={{ marginTop: 4 }}>
-        <Text type="danger" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+      <div className="as-validation-message" role="alert">
+        <Text type="danger" style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
           {state.error}
         </Text>
-        <Button size={size} type={buttonType} icon={<CheckCircleOutlined />} onClick={onValidate}>
+        <Button data-guide="validate" className="as-validate" size={size} type={buttonType} icon={<CheckCircleOutlined />} onClick={onValidate}>
           {t('configPage.revalidate')}
         </Button>
       </div>
@@ -71,35 +70,24 @@ export const ValidationAction: React.FC<ValidationActionProps> = ({
 
   if (disabledReason) {
     return (
-      <div style={{ marginTop: 4 }}>
-        <Text style={{ fontSize: 12, display: 'block', marginBottom: 8, color: palette.warningForeground }}>
-          {disabledReason}
-        </Text>
-        <Tooltip title={disabledReason}>
-          <Button
-            size={size}
-            type={buttonType}
-            icon={<CheckCircleOutlined />}
-            disabled
-          >
+      <Tooltip title={disabledReason} trigger={['hover', 'focus']}>
+        <span className="as-blocked-action" tabIndex={0} aria-label={disabledReason}>
+          <Button data-guide="validate" className="as-validate" size={size} type={buttonType} icon={<CheckCircleOutlined />} disabled>
             {label}
           </Button>
-        </Tooltip>
-      </div>
+        </span>
+      </Tooltip>
     );
   }
 
   return (
-    <Tooltip title="">
-      <Button
-        size={size}
-        type={buttonType}
-        icon={<CheckCircleOutlined />}
-        onClick={onValidate}
-        style={{ marginTop: 4 }}
-      >
-        {label}
-      </Button>
-    </Tooltip>
+    <Button data-guide="validate" className="as-validate"
+      size={size}
+      type={buttonType}
+      icon={<CheckCircleOutlined />}
+      onClick={onValidate}
+    >
+      {label}
+    </Button>
   );
 };

@@ -6,7 +6,7 @@ custom tools while maintaining backward compatibility with the existing API.
 """
 
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from fastembed import SparseTextEmbedding
 
 from ..environment.environment import Environment
@@ -37,9 +37,7 @@ class CustomTool(BaseModel):
     tool: Any = Field(..., description="The actual tool object")
     description: str = Field(..., description="Description of what the tool does")
     
-    class Config:
-        """Pydantic configuration for CustomTool."""
-        arbitrary_types_allowed = True  # Allow any type for the tool field
+    model_config = ConfigDict(arbitrary_types_allowed=True)
     
     def __call__(self, *args, **kwargs):
         """
@@ -177,9 +175,7 @@ class AgentToolbox(BaseModel):
     # Custom tools storage
     custom_tools: Dict[str, CustomTool] = Field(default_factory=dict, exclude=True)
     
-    class Config:
-        """Pydantic configuration for AgentToolbox."""
-        arbitrary_types_allowed = True  # Allow custom types for core tools
+    model_config = ConfigDict(arbitrary_types_allowed=True)
     
     def add_tool(self, tool: CustomTool) -> None:
         """

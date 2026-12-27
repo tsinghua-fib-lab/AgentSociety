@@ -75,6 +75,27 @@ STANDARD_WORKSPACE_DIRS = ("state", "memory")
 _SHORT_CLOCK_RE = re.compile(r"^(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)$")
 
 
+def read_agent_state(workspace_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """严格读取智能体检查点，供恢复预检与实际加载共用。
+
+    :param workspace_path: 单个智能体的工作目录。
+    :returns: 静态配置与已保存的运行状态。
+    :raises ValueError: 文件损坏或顶层不是 JSON 对象。
+    """
+
+    def read_object(name: str) -> dict[str, Any]:
+        path = workspace_path / name
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"Invalid agent checkpoint: {path}") from exc
+        if not isinstance(value, dict):
+            raise ValueError(f"Expected a JSON object in {path}")
+        return value
+
+    return read_object("config.json"), read_object(AGENT_JSON_PATH)
+
+
 def _brief_memories_summary(memories: Any) -> str:
     """由内联 finish memories 推导一行 step 结果。
 
@@ -98,6 +119,20 @@ def _brief_memories_summary(memories: Any) -> str:
 #: calls. Reasoning models can put a lot of prose there; the echo exists for
 #: conversational fidelity, not to re-read it.
 _ASSISTANT_ECHO_MAX_CHARS = 4000
+
+
+def _try_llm_json(text: str) -> Any:
+    """尝试从候选片段读取模型输出，非 JSON 内容交给下一种文本格式处理。
+
+    :param text: 模型回答或文本工具调用的参数片段。
+    :returns: 解析结果，无法识别时返回 ``None``。
+    """
+    from agentsociety2.agent.json_utils import loads_llm_json
+
+    try:
+        return loads_llm_json(text)
+    except ValueError:
+        return None
 
 
 def _tool_call_payload(call_id: str, name: str, arguments: str) -> dict[str, Any]:
@@ -312,6 +347,10 @@ class AgentBase(ABC):
     - :meth:`step`
     """
 
+    # Opt in only when the first tick always needs a model. Ray workers can
+    # then import the client library while the environment actor starts.
+    preload_llm = False
+
     # Subclasses may narrow the tools offered during read-only questions.
     _readonly_tool_allowlist: frozenset[str] | None = None
 
@@ -481,20 +520,13 @@ class AgentBase(ABC):
         ``_name``/``_config``;调用 ``_bind_services`` + ``_bind_workspace``;
         恢复 visible/activated skills 与计数器。
 
-        子类可覆写本方法,在 ``await super().restore(...)`` 之后**同时**恢复
-        person 专属状态。
+        子类可在 ``_restore_extra_state`` 中使用已读取的元数据恢复专属状态。
 
         :param workspace_path: agent workspace 根目录。
         :param service_proxy: 共享服务容器。
         """
         workspace_path = Path(workspace_path)
-        config = json.loads(
-            (workspace_path / "config.json").read_text(encoding="utf-8")
-        )
-        meta = json.loads(
-            (workspace_path / AGENT_JSON_PATH).read_text(encoding="utf-8")
-        )
-        self._config = dict(config or {})
+        self._config, meta = read_agent_state(workspace_path)
         self._id = int(meta.get("agent_id", meta.get("id", 0)))
         self._profile = meta.get("profile", {})
         self._name = meta.get("name") or self._derive_name(self._profile, self._id)
@@ -586,6 +618,15 @@ class AgentBase(ABC):
                     exc,
                 )
 
+        self._restore_extra_state(workspace_path, meta)
+
+    def _restore_extra_state(self, workspace_path: Path, meta: dict[str, Any]) -> None:
+        """供子类在通用状态恢复后读取专属字段。
+
+        :param workspace_path: 智能体工作区目录。
+        :param meta: 本次恢复已读取的 ``AGENT.json`` 内容。
+        """
+
     # ------------------------------------------------------------------
     # Abstract methods (subclasses must implement these three;
     # create / from_workspace have concrete base implementations above)
@@ -609,7 +650,12 @@ class AgentBase(ABC):
 
     @abstractmethod
     async def step(self, tick: int, t: datetime) -> str:
-        """运行一个仿真 step。"""
+        """执行一个智能体仿真步。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        :returns: 本步的执行摘要。
+        """
         raise NotImplementedError
 
     # ------------------------------------------------------------------
@@ -2608,17 +2654,7 @@ The constructor ``__init__`` is arg-less.
         :param content: 原始 ``message.content`` 文本。
         :returns: 抽取出的答案字符串;无可确信匹配时为 ``""`` 。
         """
-        from agentsociety2.agent.json_utils import jr_or_json
-
-        text = content.strip().strip("`")
-        # Strip a leading "json" code-fence marker if present.
-        if text.lower().startswith("json"):
-            text = text[4:].lstrip()
-        parsed: Any = None
-        try:
-            parsed = jr_or_json(text)
-        except Exception:
-            parsed = None
+        parsed = _try_llm_json(content)
         if isinstance(parsed, Mapping):
             for key in self._FREE_TEXT_ANSWER_KEYS:
                 if key in parsed:
@@ -2748,7 +2784,7 @@ The constructor ``__init__`` is arg-less.
             if isinstance(value, Mapping):
                 return dict(value)
             if isinstance(value, str):
-                parsed = _json_loads_lenient(value)
+                parsed = _try_llm_json(value)
                 return dict(parsed) if isinstance(parsed, Mapping) else {}
             return {}
 
@@ -2756,17 +2792,6 @@ The constructor ``__init__`` is arg-less.
             name = _clean_name(name)
             if name:
                 results.append((name, _coerce_args(args)))
-
-        def _json_loads_lenient(text: str) -> Any:
-            text = text.strip()
-            if not text:
-                return None
-            from agentsociety2.agent.json_utils import jr_or_json
-
-            try:
-                return jr_or_json(text)
-            except Exception:
-                return None
 
         def _extract_name_args(obj: Any) -> tuple[str, Any]:
             """按已知键集从 JSON 对象中取出 (name, args)。"""
@@ -2797,8 +2822,7 @@ The constructor ``__init__`` is arg-less.
                 return {}
             # JSON object form first.
             if body.startswith("{"):
-                parsed = _json_loads_lenient(body)
-                return dict(parsed) if isinstance(parsed, Mapping) else {}
+                return _coerce_args(body)
             # Python-kwarg form: key=value pairs separated by commas (values may
             # contain commas inside quotes, so we walk char-by-char).
             kwargs: dict[str, Any] = {}
@@ -2865,7 +2889,7 @@ The constructor ``__init__`` is arg-less.
                 except Exception:
                     return raw[1:-1]
             # JSON-ish (dict/list/number/string) — try strict then lenient.
-            parsed = _json_loads_lenient(raw)
+            parsed = _try_llm_json(raw)
             if parsed is not None:
                 return parsed
             return raw
@@ -2884,7 +2908,7 @@ The constructor ``__init__`` is arg-less.
             for m in re.finditer(
                 r"<tool_call>\s*(\{.*?\})\s*</tool_call>", content, re.DOTALL
             ):
-                obj = _json_loads_lenient(m.group(1))
+                obj = _try_llm_json(m.group(1))
                 if obj:
                     name, args = _extract_name_args(obj)
                     if name:
@@ -2905,7 +2929,7 @@ The constructor ``__init__`` is arg-less.
         # 4. Bare JSON object: {"name"/"tool": ..., "arguments"/...: {...}}
         if not results:
             for m in re.finditer(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", content):
-                obj = _json_loads_lenient(m.group(0))
+                obj = _try_llm_json(m.group(0))
                 if obj:
                     name, args = _extract_name_args(obj)
                     if name:

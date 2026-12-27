@@ -1,8 +1,9 @@
-import { useAsyncResource } from '../../hooks/useAsyncResource';
-import React, { useState, useCallback } from 'react';
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
+import React, { useState } from 'react';
 import { Table, Button, Card, Space, message, Tooltip, Input, Popconfirm } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router';
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined } from '@ant-design/icons';
 import { fetchCustom } from '../../components/fetch';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
@@ -11,23 +12,9 @@ import { ApiAgentTemplate } from '../../types/agentTemplate';
 
 const AgentTemplateList: React.FC = () => {
   const [searchText, setSearchText] = useState('');
-  const navigate = useNavigate();
   const { t } = useTranslation();
 
-  // Load templates
-  const loadResource = useCallback(async (): Promise<ApiAgentTemplate[]> => {
-      const response = await fetchCustom('/api/agent-templates');
-      if (!response.ok) throw new Error(await response.text());
-      const data = await response.json();
-      return data.data || [];
-  }, []);
-  const handleLoadError = useCallback((error: unknown) => {
-      console.error('Failed to load templates:', error);
-      message.error(t('template.messages.fetchFailed'));
-  }, [t]);
-  const { data: templates, loading, reload: loadTemplates } = useAsyncResource(
-      loadResource, handleLoadError, [],
-  );
+  const { data: templates, loading, failed, reload: loadTemplates } = useResourceList<ApiAgentTemplate>('/api/agent-templates');
 
   // Handle search
   const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,15 +131,15 @@ const AgentTemplateList: React.FC = () => {
           {
             (record.tenant_id ?? '') !== '' && (
               <Tooltip title={t('common.edit')}>
-                <Button icon={<EditOutlined />} size="small" onClick={() => navigate(`/agent-templates/edit/${record.id}`)} />
+                <Button aria-label={t('common.edit')} icon={<EditOutlined />} size="small" href={`/agent-templates/edit/${encodeURIComponent(record.id)}`} />
               </Tooltip>
             )
           }
           <Tooltip title={t('common.duplicate')}>
-            <Button icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
+            <Button aria-label={t('common.duplicate')} icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
           </Tooltip>
           <Tooltip title={t('common.export')}>
-            <Button icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
+            <Button aria-label={t('common.export')} icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
           </Tooltip>
           {
             (record.tenant_id ?? '') !== '' && (
@@ -163,7 +150,7 @@ const AgentTemplateList: React.FC = () => {
                   okText={t('common.submit')}
                   cancelText={t('common.cancel')}
                 >
-                  <Button icon={<DeleteOutlined />} size="small" danger />
+                  <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                 </Popconfirm>
               </Tooltip>
             )
@@ -175,17 +162,24 @@ const AgentTemplateList: React.FC = () => {
 
   return (
     <Card
-      title={t('template.title')}
-      extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/agent-templates/create')}>{t('template.createNew')}</Button>}
+      title={<h1>{t('template.title')}</h1>}
+      extra={<Button type="primary" icon={<PlusOutlined />} href="/agent-templates/create">{t('template.createNew')}</Button>}
     >
-      <Input.Search
+      {failed && <LoadError retry={loadTemplates} loading={loading} />}
+      <Input
+        allowClear
+        prefix={<SearchOutlined />}
+        aria-label={t('template.searchPlaceholder')}
         placeholder={t('template.searchPlaceholder')}
         onChange={handleSearch}
         style={{ marginBottom: 16 }}
       />
 
       <Table
-        columns={columns}
+          scroll={filteredTemplates.length ? { x: 850 } : undefined}
+          locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+        className="resource-table"
+        columns={listColumns(columns)}
         dataSource={filteredTemplates}
         rowKey="id"
         loading={loading}

@@ -303,16 +303,18 @@ msgstr ""
 " tokens are counted separately."
 
 #: ../../user_guide/cli-gateway.rst:53
-msgid ""
-"**费用估算**：定价来源优先级为 **自定义 > 远程（OpenRouter / LiteLLM）> 内置**，远程定价 24 小时缓存。对 Codex / OpenAI "
-"兼容记录，会先从可计费输入中扣除缓存命中再计费，缓存读取单独计价。"
-msgstr ""
-"**Cost estimation**: pricing sources follow the priority **custom > remote (OpenRouter / LiteLLM)"
-" > built-in**, with remote pricing cached for 24 hours. For Codex / OpenAI-compatible records, "
-"cache hits are deducted from billable input before charging, and cache reads are priced "
-"separately."
+msgid "**费用估算**：优先使用上游报告的费用，包括零费用。没有报价时，按自定义、远程（OpenRouter / LiteLLM）、内置的顺序查找单价。两份远程价目表均获取成功时缓存 24 小时，仅获取一份时缓存 15 分钟。OpenAI 兼容请求的缓存读取与普通输入分开计费。计划调用按可计价请求的均价估算，缺少数据时显示样本数。上游返回的零费用也计入平均。"
+msgstr "**Cost estimates** use the charge reported by the provider, including zero. When the charge is missing, the gateway looks up custom, remote (OpenRouter or LiteLLM), then built-in rates. Remote rates are cached for 24 hours when both sources respond and for 15 minutes when only one responds. Cache reads are billed separately from ordinary input for OpenAI-compatible requests. The plan uses the average cost of priced requests, including reported zero charges. When data is incomplete, it shows the sample size."
 
 #: ../../user_guide/cli-gateway.rst:54
+msgid "**预算提醒**：按插件所在时区，合计 Claude 和 Codex 在自然日或自然月内的已知费用。达到 80% 和 100% 时会提醒，请求仍会继续。改价只影响估算金额。清空记录会重置本地已用金额，再次同步时只导入清空之后的 Claude 会话记录。"
+msgstr "**Budget alerts** combine known Claude and Codex costs for the calendar day or month in the extension host’s time zone. Alerts at 80% and 100% leave requests running. Rate changes affect estimates only. Clearing usage resets local spending. Later syncs import only Claude session records dated after the reset."
+
+#: ../../user_guide/cli-gateway.rst:56
+msgid "网关保留最近 10,000 条请求明细，另行保存当月预算核算所需的数据。若升级前明细已达上限，旧版丢弃的记录无法恢复，面板会提示本期费用可能不全。"
+msgstr "The gateway keeps the latest 10,000 request records and separately retains the data needed to calculate this month’s spending. If the previous version had already reached the limit, it cannot recover discarded records. The panel warns that costs for the current period may be incomplete."
+
+#: ../../user_guide/cli-gateway.rst:57
 msgid ""
 "**状态栏**：启用 Gateway 后，VS Code 状态栏会显示 Gateway 端口及路由状态（Claude / Codex / Claude + "
 "Codex），点击可打开后端状态菜单或回到配置页。"
@@ -321,11 +323,11 @@ msgstr ""
 "port and routing state (Claude / Codex / Claude + Codex); clicking opens the backend "
 "status menu or returns to the config page."
 
-#: ../../user_guide/cli-gateway.rst:57
+#: ../../user_guide/cli-gateway.rst:60
 msgid "Gateway 排错"
 msgstr "Gateway troubleshooting"
 
-#: ../../user_guide/cli-gateway.rst:59
+#: ../../user_guide/cli-gateway.rst:62
 msgid ""
 "**查看日志**：打开 ``AI CLI Gateway`` 输出通道，每行记录请求路径、上游地址、HTTP 状态码、耗时与模型名，形如 ``POST /v1/messages → 200 "
 "(4183ms) [deepseek-v4-pro] [https://...]``。"
@@ -334,27 +336,27 @@ msgstr ""
 "upstream, HTTP status, latency, and model, e.g. ``POST /v1/messages → 200 (4183ms) "
 "[deepseek-v4-pro] [https://...]``."
 
-#: ../../user_guide/cli-gateway.rst:60
+#: ../../user_guide/cli-gateway.rst:63
 msgid "日志显示 ``in:0 out:0``：表示该次响应未提取到 token 用量，常见于流式响应提前中断或上游未返回 usage 字段。"
 msgstr ""
 "Logs show ``in:0 out:0``: no token usage was extracted for that response — common with early-"
 "aborted streaming responses or upstreams that omit the usage field."
 
-#: ../../user_guide/cli-gateway.rst:61
+#: ../../user_guide/cli-gateway.rst:64
 msgid "**请求中断 / 对话到一半停止**：通常是对话中触发了工具调用，但旧版本网关未正确翻译 ``tool_calls``。请确认使用的是已修复该问题的扩展版本。"
 msgstr ""
 "**Requests interrupted / conversations stop halfway**: usually a tool call was triggered mid-"
 "conversation but an older gateway version failed to translate ``tool_calls`` correctly. Make sure"
 " you are on an extension version with the fix."
 
-#: ../../user_guide/cli-gateway.rst:62
+#: ../../user_guide/cli-gateway.rst:65
 msgid "**403 key_model_access_denied**：上游拒绝该 API Key 访问请求的模型，说明模型名映射未生效或供应商未开通该模型权限，请在供应商卡片核对模型。"
 msgstr ""
 "**403 key_model_access_denied**: the upstream rejected this API key for the requested model — the"
 " model-name mapping did not take effect, or the provider has not enabled that model; verify the "
 "model on the provider card."
 
-#: ../../user_guide/cli-gateway.rst:63
+#: ../../user_guide/cli-gateway.rst:66
 #, python-brace-format
 msgid "**手动校验健康状态**：``curl http://127.0.0.1:<port>/health`` 应返回 ``{\"ok\": true, ...}``。"
 msgstr ""
@@ -387,14 +389,8 @@ msgstr ""
 "Optional wizard steps can be skipped:"
 
 #: ../../user_guide/configuration.rst:16
-msgid ""
-"**步骤 1：一键导入（可选）** — 从 AgentSociety Web 一键导入配置：登录后自动拉取 LiteLLM Key、默认模型与文献 MCP，并创建 "
-"Gateway 供应商 Fiblab。不需要可点「跳过」，改为手动逐步填写。"
-msgstr ""
-"**Step 1: one-click import (optional)** — import configuration from AgentSociety Web "
-"in one click: after signing in, the LiteLLM key, default model, and literature MCP "
-"are fetched automatically, and the Fiblab gateway provider is created. Click *Skip* "
-"to fill everything in manually instead."
+msgid "**步骤 1：选择连接方式** — 首次使用可选「使用推荐配置」。登录 AgentSociety Web 后，确认平台推荐的模型、账号密钥和文献检索设置，无需提前在网页上配置模型。如果想用自己的 API 密钥，请选「手动配置」。"
+msgstr "**Step 1: Choose a connection** — Select **Use recommended settings** and sign in to AgentSociety Web to review the suggested model, account key and literature search settings. You do not need to configure a model on the website first. To use your own API key, select **Configure manually**."
 
 #: ../../user_guide/configuration.rst:18
 msgid "**步骤 2：仿真 LLM** — 填写默认大模型 API 信息并点击验证："
@@ -933,7 +929,23 @@ msgstr ""
 msgid "点击侧边栏中的 ``TOPIC.md`` 可预览研究话题，右键选择“打开源文件”可编辑正文。右键菜单还提供复制路径和在资源管理器中定位的操作。"
 msgstr "Click ``TOPIC.md`` in the sidebar to preview the research topic. Right-click and choose Open Source File to edit it. The same menu also lets you copy the path or reveal the file in Explorer."
 
+#: ../../user_guide/research-project.rst:16
+msgid "预览数据文件"
+msgstr "Preview data files"
+
+#: ../../user_guide/research-project.rst:18
+msgid "在项目树中单击 CSV、TSV、JSON、JSONL 或 YAML 文件即可预览。也可以在 VS Code 资源管理器中右键选择“预览数据文件”，或按 F1 搜索此命令。预览读取磁盘上的版本，编辑后请先保存。"
+msgstr "Click a CSV, TSV, JSON, JSONL or YAML file in the project tree to preview it. You can also right-click a file in VS Code Explorer and choose Preview Data File, or press F1 and search for that command. Save any edits first. The preview reads the file on disk."
+
 #: ../../user_guide/research-project.rst:20
+msgid "表格最多预览前 5,000 行数据。点击列名可排序，搜索和“复制全部结果”覆盖预览中所有匹配的行，包括其他分页。复制时保留原文件的分隔符。JSONL 可按键名或值搜索尚未展开的记录。"
+msgstr "Tables preview up to 5,000 data rows. Click a column heading to sort. Search and Copy all results include matching rows on every page of the preview. Copied tables keep their original delimiter. In JSONL, search by key or value to find records even when collapsed."
+
+#: ../../user_guide/research-project.rst:22
+msgid "项目树会隐藏点开头的文件和目录、缓存及临时文件。要查看这些文件，请使用 VS Code 资源管理器。"
+msgstr "The project tree hides dotfiles, dot directories, caches and temporary files. Use VS Code Explorer to access them."
+
+#: ../../user_guide/research-project.rst:29
 msgid "进入对话界面后，用自然语言描述研究需求即可。平台会将研究流程中的关键操作封装为技能（Skill），Claude Code 会自动识别并调用。"
 msgstr ""
 "Once in the chat interface, describe your research needs in natural language. The "
@@ -1322,20 +1334,28 @@ msgstr ""
 "replay locates data inside the research workspace's hypothesis and experiment directories. See "
 ":doc:`/storage` for directory conventions."
 
-#: ../../user_guide/troubleshooting.rst:66
-msgid "API 返回 403、422 或 500"
-msgstr "The API returns 403, 422, or 500"
+#: ../../user_guide/troubleshooting.rst:68
+msgid "API 返回 401、403、422 或 500"
+msgstr "The API returns 401, 403, 422, or 500"
 
 #: ../../user_guide/troubleshooting.rst:0
 msgid "按状态码定位问题"
 msgstr "Diagnose by status code"
 
-#: ../../user_guide/troubleshooting.rst:71
-msgid "**403**：查看响应正文。可能是 ``workspace_path`` 与后端绑定目录不一致，也可能是浏览器来源不受信任；切换项目后应重新绑定后端，不能只更换 URL 参数。"
+#: ../../user_guide/troubleshooting.rst:73
+msgid "**401**：检查请求是否携带正确的 ``Authorization: Bearer <token>``。使用代理时，文档页面、静态资源和接口请求都需要转发凭据。"
 msgstr ""
-"**403**: Read the response body. The ``workspace_path`` may differ from the backend's bound "
-"directory, or the browser origin may be untrusted. Rebind the backend after switching projects; "
-"changing a URL parameter alone is insufficient."
+"**401**: Check the ``Authorization: Bearer <token>`` header. A proxy must forward"
+" credentials for documentation pages, static assets, and API requests."
+
+#: ../../user_guide/troubleshooting.rst:74
+msgid ""
+"**403**：查看响应正文。检查远程访问是否已配置 ``BACKEND_TOKEN``、浏览器来源是否受信任，以及 ``workspace_path`` "
+"是否与后端绑定目录一致。"
+msgstr ""
+"**403**: Read the response body. Check that ``BACKEND_TOKEN`` is set for remote "
+"access, that the browser origin is trusted, and that ``workspace_path`` matches "
+"the workspace bound to the backend."
 
 #: ../../user_guide/troubleshooting.rst:72
 msgid "**422**：请求未通过参数校验。对照运行中 Swagger 的必填字段、类型及路径参数；它通常发生在业务逻辑执行前。"

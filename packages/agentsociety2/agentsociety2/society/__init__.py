@@ -23,37 +23,39 @@
 
 使用示例::
 
-    from agentsociety2.society import AgentSociety, InitConfig, StepsConfig
+    from pathlib import Path
 
-    # 加载配置
-    config = InitConfig.from_file("config.json")
-    steps = StepsConfig.from_file("steps.yaml")
+    import yaml
+    from agentsociety2.society import InitConfig, StepsConfig
 
-    # 创建并运行模拟
-    society = AgentSociety(config)
-    await society.run(steps)
+    config = InitConfig.model_validate_json(Path("config.json").read_bytes())
+    steps = StepsConfig.model_validate(yaml.safe_load(Path("steps.yaml").read_bytes()))
 """
 
-from .helper import AgentSocietyHelper
-from .models import (
-    AgentConfig,
-    AskStep,
-    EnvModuleConfig,
-    InitConfig,
-    InterveneStep,
-    QuestionItem,
-    QuestionnaireStep,
-    RunStep,
-    StepsConfig,
-    StepUnion,
-)
-from .questionnaire import (
-    AgentQuestionnaireResult,
-    Questionnaire,
-    QuestionnaireAnswer,
-    QuestionnaireResponse,
-)
-from .society import AgentSociety
+from importlib import import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .helper import AgentSocietyHelper
+    from .models import (
+        AgentConfig,
+        AskStep,
+        EnvModuleConfig,
+        InitConfig,
+        InterveneStep,
+        QuestionItem,
+        QuestionnaireStep,
+        RunStep,
+        StepsConfig,
+        StepUnion,
+    )
+    from .questionnaire import (
+        AgentQuestionnaireResult,
+        Questionnaire,
+        QuestionnaireAnswer,
+        QuestionnaireResponse,
+    )
+    from .society import AgentSociety
 
 __all__ = [
     "AgentConfig",
@@ -73,3 +75,31 @@ __all__ = [
     "StepUnion",
     "StepsConfig",
 ]
+
+_IMPLEMENTATIONS = {
+    "AgentSociety": ".society",
+    "AgentSocietyHelper": ".helper",
+    "AgentQuestionnaireResult": ".questionnaire",
+    "Questionnaire": ".questionnaire",
+    "QuestionnaireAnswer": ".questionnaire",
+    "QuestionnaireResponse": ".questionnaire",
+}
+
+
+def __getattr__(name: str):
+    """仅在使用相应接口时加载问卷或仿真运行时。
+
+    :param name: 模块公开名称。
+    :returns: 实现模块中的同一对象。
+    """
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = import_module(_IMPLEMENTATIONS.get(name, ".models"), __name__)
+    value = getattr(module, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """列出已加载的属性和可按需加载的接口。"""
+    return sorted(set(globals()) | set(__all__))

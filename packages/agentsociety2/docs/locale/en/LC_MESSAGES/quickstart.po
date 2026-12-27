@@ -277,3 +277,7 @@ msgid "完整研究不要求手写全部编排代码；工作台与研究技能�
 msgstr ""
 "You do not need to write all orchestration code by hand for a complete study. See "
 ":doc:`user_guide` and :doc:`skills` for workbench and research skill usage."
+
+#: ../../quickstart.rst:67
+msgid "上例的 ``society.all_token_stats()`` 按模型返回累计用量。要保存统计，可在 ``await society.close()`` 前改用 ``society.write_llm_stats_json()``，再按 :doc:`results` 核对 ``run_quickstart/LLM_STATS.json``。"
+msgstr "In this example, ``society.all_token_stats()`` returns cumulative usage by model. To save the counters, call ``society.write_llm_stats_json()`` instead before ``await society.close()``. See :doc:`results` to interpret ``run_quickstart/LLM_STATS.json``."

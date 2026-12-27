@@ -5,9 +5,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from mem0 import AsyncMemory
-from mem0.memory.main import MemoryConfig
-
 from agentsociety2.agent.base import AgentBase
 
 
@@ -27,6 +24,8 @@ class LLMDonorAgent(AgentBase):
     - risk_tolerance: float (可选) -> 风险偏好（0.0 ~ 1.0）
     """
 
+    preload_llm = True
+
     # 常量定义
     DEFAULT_POPULATION_SIZE = 5
     DEFAULT_LEARNING_FREQUENCY = 5
@@ -42,9 +41,9 @@ class LLMDonorAgent(AgentBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this agent class.
-        Includes parameter descriptions.
+        """提供声誉捐赠博弈参与者的初始化说明。
+
+        :returns: 供模型参考的参数说明和配置示例。
         """
         description = f"""{cls.__name__}: LLM-driven donor agent with memory and learning capabilities.
 
@@ -86,11 +85,11 @@ This agent participates in a reputation-based donation game where it can choose 
 
     @classmethod
     def create(cls, workspace_path: Path, profile: dict, config: dict) -> None:
-        """Create the initial agent workspace.
+        """初始化声誉捐赠博弈参与者的工作区，重置步数和决策记录。
 
-        .. note::
-           The mem0 external memory system is NOT persisted in the workspace
-           (it has its own backend). Only the LLM-decision state is round-tripped.
+        :param workspace_path: 智能体目录，已有的 ``config.json`` 和 ``AGENT.json`` 将被覆盖。
+        :param profile: 参与者资料，未提供名称时根据 ``id`` 生成。
+        :param config: 学习周期和可选的 mem0 记忆配置。
         """
         workspace_path = Path(workspace_path)
         workspace_path.mkdir(parents=True, exist_ok=True)
@@ -118,11 +117,11 @@ This agent participates in a reputation-based donation game where it can choose 
     async def from_workspace(
         cls, workspace_path: Path, service_proxy: Any
     ) -> "LLMDonorAgent":
-        """Reconstruct a ready LLMDonorAgent from its workspace.
+        """读取博弈配置，恢复决策历史、性格、情绪和风险偏好。若配置了 mem0，则重新连接记忆服务。
 
-        Restores decision_history, step_count, personality, mood, and
-        risk_tolerance from ``AGENT.json``. The mem0 memory system is
-        re-initialized from config (mem0 manages its own persistence).
+        :param workspace_path: 保存参与者资料与进度的智能体目录。
+        :param service_proxy: 用于绑定环境和模型服务的代理。
+        :returns: 已恢复进度的声誉捐赠博弈参与者。
         """
         agent = cls()
         await agent._restore(workspace_path, service_proxy)
@@ -148,8 +147,11 @@ This agent participates in a reputation-based donation game where it can choose 
         # 记忆系统（mem0）
         resolved_memory_config = cfg.get("memory_config")
         self._memory_user_id = f"agent_{self._id}"
-        self._memory: AsyncMemory | None = None
+        self._memory = None
         if resolved_memory_config is not None:
+            from mem0 import AsyncMemory
+            from mem0.memory.main import MemoryConfig
+
             memory_config_obj = MemoryConfig.model_validate(resolved_memory_config)
             self._memory = AsyncMemory(config=memory_config_obj)
 
@@ -194,10 +196,11 @@ This agent participates in a reputation-based donation game where it can choose 
             self._risk_tolerance = float(meta["risk_tolerance"])
 
     async def to_workspace(self, workspace_path: Path) -> None:
-        """Write current dynamic state back to the workspace.
+        """将当前步数、决策历史、性格、情绪和风险偏好写回 ``AGENT.json``。
 
-        Persists decision_history, step_count, personality, mood, and
-        risk_tolerance. The mem0 memory system is NOT flushed here.
+        外部记忆由 mem0 自行持久化，工作区仅保存其配置。
+
+        :param workspace_path: 已初始化的智能体目录。
         """
         workspace_path = Path(workspace_path)
         profile_data = self._profile
@@ -270,14 +273,11 @@ This agent participates in a reputation-based donation game where it can choose 
             return default
 
     async def step(self, tick: int, t: datetime) -> str:
-        """每个 tick 执行一次
+        """随机选择受赠者，结合声誉和收益做出捐赠决策，按步数周期学习。
 
-        流程：
-        1. 随机选择接受者
-        2. 收集情境信息（声誉、收益、记忆）
-        3. LLM 决策（合作/背叛）
-        4. 执行捐赠
-        5. 周期性学习
+        :param tick: 本步时间跨度（秒），每次调用最多提交一次决策。
+        :param t: 本步开始时的仿真时间。
+        :returns: 环境执行本次捐赠决策后给出的答复。
         """
         self._step_count += 1
 
@@ -641,11 +641,12 @@ Please summarize their success patterns and provide suggestions: How should I ad
     async def ask(
         self, message: str, readonly: bool = True, *, t: datetime | None = None
     ) -> str:
-        """用 LLM(可选地结合记忆)回答一个问题。
+        """回答捐赠相关问题，启用记忆后最多参考三条相关记录。
 
-        :param message: 要回答的问题。
-        :param readonly: 是否只读操作(默认 True)。
-        :returns: 字符串形式的回答。
+        :param message: 要向参与者提出的问题。
+        :param readonly: 接口保留参数，两种取值均不改写博弈记录。
+        :param t: 可选的仿真时间，当前不参与回答生成。
+        :returns: 模型的回答，调用失败时返回错误信息。
         """
         # Try to get relevant memories if available
         memory_context = ""
@@ -703,5 +704,5 @@ Please answer the question."""
             return f"I encountered an error while processing your question: {e!s}"
 
     async def close(self):
-        """清理资源"""
+        """实现关闭接口，当前无需释放工作区资源。"""
         return

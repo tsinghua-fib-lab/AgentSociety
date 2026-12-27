@@ -1,5 +1,7 @@
 export default {
     menu: {
+        navigation: "Navigation",
+        more: "More",
         experiments: 'Experiments',
         survey: 'Survey',
         documentation: 'Documentation',
@@ -22,6 +24,12 @@ export default {
         skills: 'Agent Skills',
     },
     common: {
+        retry: "Retry",
+        loadFailed: "Could not load the data.",
+        noMatch: "No matches. Try a different search.",
+        signInFailed: "Sign-in failed. Please try again.",
+        home: "Back to home",
+        signingIn: "Signing in…",
         name: "Name",
         namePlaceholder: "Enter configuration name",
         nameRequired: "Please enter a name for this configuration",

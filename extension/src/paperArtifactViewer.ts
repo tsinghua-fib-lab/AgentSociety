@@ -1,3 +1,6 @@
+import { JsonViewer } from './jsonViewer';
+import { YamlViewer } from './yamlViewer';
+import { viewerStyles, clipboardScript } from './viewerUi';
 /**
  * Paper Artifact Viewer — 论文产物专用查看器
  *
@@ -21,9 +24,11 @@ import { isExtensionZh } from './i18n';
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export class PaperArtifactViewer {
+  private static filePath: string;
   private static currentPanel: vscode.WebviewPanel | undefined;
 
   public static async show(filePath: string): Promise<void> {
+    this.filePath = filePath;
     const isZh = isExtensionZh();
     let data: any = null;
     let error: string | null = null;
@@ -64,6 +69,15 @@ export class PaperArtifactViewer {
       { enableScripts: true, retainContextWhenHidden: true }
     );
     this.currentPanel = panel;
+    panel.webview.onDidReceiveMessage(({ command }) => {
+      const current = this.filePath;
+      if (command === 'openInEditor') {
+        void vscode.window.showTextDocument(vscode.Uri.file(current));
+      } else if (command === 'openRaw') {
+        const viewer = /\.ya?ml$/i.test(current) ? YamlViewer : JsonViewer;
+        void viewer.show(current);
+      }
+    });
     panel.onDidDispose(() => { this.currentPanel = undefined; });
     panel.webview.html = this.buildHtml(data, error, fileName, parentDir, filePath, isZh);
   }
@@ -125,11 +139,10 @@ export class PaperArtifactViewer {
 
   private static baseLayout(title: string, filePath: string, isZh: boolean, body: string): string {
     const safePath = filePath.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const pathLiteral = JSON.stringify(filePath);
     const labels = {
       copyPath: isZh ? '复制路径' : 'Copy Path',
       openEditor: isZh ? '在编辑器中打开' : 'Open in editor',
-      openRaw: isZh ? '打开原始 JSON' : 'Open raw JSON',
+      openRaw: isZh ? '查看数据树' : 'View data tree',
     };
     return `<!DOCTYPE html>
 <html lang="${isZh ? 'zh-CN' : 'en'}">
@@ -143,17 +156,17 @@ export class PaperArtifactViewer {
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--vscode-panel-border); flex-wrap: wrap; gap: 8px; }
     .header h1 { font-size: 18px; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn { padding: 6px 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+    .btn { padding: 6px 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; border-radius: 4px; cursor: pointer; font-size: 13px; }
     .btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .path { font-size: 11px; color: var(--vscode-descriptionForeground); margin-bottom: 16px; word-break: break-all; }
+    .path { font-size: 13px; color: var(--vscode-descriptionForeground); margin-bottom: 16px; word-break: break-all; }
     .card { background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
     .card h2 { font-size: 14px; margin-bottom: 8px; color: var(--vscode-editor-foreground); }
-    .card h3 { font-size: 12px; margin-bottom: 6px; color: var(--vscode-descriptionForeground); }
-    .kv { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--vscode-panel-border); font-size: 12px; }
+    .card h3 { font-size: 13px; margin-bottom: 6px; color: var(--vscode-descriptionForeground); }
+    .kv { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--vscode-panel-border); font-size: 13px; }
     .kv:last-child { border-bottom: none; }
     .kv-key { color: var(--vscode-descriptionForeground); }
     .kv-value { color: var(--vscode-editor-foreground); font-weight: 500; }
-    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; margin: 2px 4px 2px 0; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 13px; margin: 2px 4px 2px 0; }
     .tag-green { background: rgba(82, 196, 26, 0.15); color: #52c41a; }
     .tag-red { background: rgba(255, 77, 79, 0.15); color: #ff4d4f; }
     .tag-blue { background: rgba(22, 119, 255, 0.15); color: #1677ff; }
@@ -162,23 +175,31 @@ export class PaperArtifactViewer {
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
     .stat { text-align: center; padding: 12px; }
     .stat-value { font-size: 24px; font-weight: 700; }
-    .stat-label { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 4px; }
-    .list-item { padding: 8px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
+    .stat-label { font-size: 13px; color: var(--vscode-descriptionForeground); margin-top: 4px; }
+    .list-item { padding: 8px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; margin-bottom: 6px; font-size: 13px; }
     .list-item:hover { background: var(--vscode-list-hoverBackground); }
     .dimension-bar { height: 6px; border-radius: 3px; margin: 4px 0 8px; background: var(--vscode-panel-border); }
     .dimension-fill { height: 100%; border-radius: 3px; }
     .section { margin-bottom: 20px; }
     .error-box { padding: 16px; background: rgba(255, 77, 79, 0.1); border: 1px solid #ff4d4f; border-radius: 6px; color: #ff4d4f; }
-    .text-secondary { font-size: 11px; color: var(--vscode-descriptionForeground); }
-    .mono { font-family: var(--vscode-editor-font-family); font-size: 12px; }
+    .text-secondary { font-size: 13px; color: var(--vscode-descriptionForeground); }
+    .mono { font-family: var(--vscode-editor-font-family); font-size: 13px; }
     pre { background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 12px; overflow: auto; max-height: 400px; }
+    ${viewerStyles}
+    .head, .header, .header-actions, .toolbar, .meta-row { flex-wrap: wrap; gap: 8px; }
+    .head-main, .header h1 { min-width: 0; }
+    pre { max-width: 100%; overflow: auto; }
+    @media (max-width: 600px) {
+      .verdict, .stats-grid, .metrics-grid { grid-template-columns: minmax(0, 1fr); }
+      table { display: block; overflow: auto; }
+    }
   </style>
 </head>
 <body>
   <div class="header">
-    <h1>📄 ${this.esc(title)}</h1>
+    <h1>${this.esc(title)}</h1>
     <div class="header-actions">
-      <button class="btn" id="copyPathBtn">📋 ${labels.copyPath}</button>
+      <button class="btn" id="copyPathBtn">${labels.copyPath}</button>
       <button class="btn" id="openEditorBtn">${labels.openEditor}</button>
       <button class="btn" id="openRawBtn">${labels.openRaw}</button>
     </div>
@@ -187,18 +208,15 @@ export class PaperArtifactViewer {
   ${body}
   <script>
     const vscode = acquireVsCodeApi();
-    const filePath = ${pathLiteral};
-    document.getElementById('copyPathBtn').addEventListener('click', function() {
-      navigator.clipboard.writeText(filePath).then(function() {
-        this.textContent = '${isZh ? '已复制' : 'Copied'}';
-        setTimeout(function() { this.textContent = '${labels.copyPath}'; }.bind(this), 2000);
-      }.bind(this));
-    });
+    ${clipboardScript(isZh)}
+    document.getElementById('copyPathBtn').onclick = function() {
+      copyText(this, document.querySelector('.path').textContent);
+    };
     document.getElementById('openEditorBtn').addEventListener('click', function() {
-      vscode.postMessage({ command: 'openInEditor', filePath: filePath });
+      vscode.postMessage({ command: 'openInEditor' });
     });
     document.getElementById('openRawBtn').addEventListener('click', function() {
-      vscode.postMessage({ command: 'openRaw', filePath: filePath });
+      vscode.postMessage({ command: 'openRaw' });
     });
   </script>
 </body>

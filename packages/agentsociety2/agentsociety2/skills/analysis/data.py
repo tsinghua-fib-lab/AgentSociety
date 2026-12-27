@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -21,36 +22,15 @@ from .models import (
     ExperimentDesign,
     ExperimentStatus,
 )
+from .utils import (
+    _quote_identifier,
+    _resolve_replay_dir,
+    _sanitize_id,
+    extract_database_schema,
+    format_database_schema_markdown,
+)
 
 logger = get_logger()
-
-
-def _quote_identifier(name: str) -> str:
-    """安全引用 SQLite 标识符（表名、列名）。"""
-    return '"' + str(name).replace('"', '""') + '"'
-
-
-def _sanitize_id(raw: str) -> str:
-    """仅保留安全字符，防止路径穿越。"""
-    s = (raw or "").strip()
-    import re
-
-    s = re.sub(r"[^a-zA-Z0-9_-]", "", s)
-    return s or "unknown"
-
-
-def _resolve_replay_dir(path: Path) -> Path | None:
-    p = Path(path)
-    candidates: list[Path] = []
-    if p.is_dir():
-        candidates.extend([p, p / DIR_REPLAY])
-    else:
-        candidates.append(p.parent / DIR_REPLAY)
-    for candidate in candidates:
-        if (candidate / "_schema.json").exists():
-            return candidate
-    return None
-
 
 # ─────────────────────────────────────────────────────────────────────────
 # 数据结构
@@ -87,30 +67,58 @@ class DataSummary:
 
     @property
     def tables(self) -> list[str]:
+        """列出已读取的数据库表名。
+
+        :returns: 表名列表，尚无结构信息时为空列表。
+        """
         return self.schema.tables if self.schema else []
 
     @property
     def row_counts(self) -> dict[str, int]:
+        """查看各表的记录数量。
+
+        :returns: 表名到行数的映射，未读取结构时为空字典。
+        """
         return self.schema.row_counts if self.schema else {}
 
     @property
     def schema_markdown(self) -> str:
+        """获取供报告引用的数据库结构说明。
+
+        :returns: Markdown 文本，未读取结构时为空字符串。
+        """
         return self.schema.markdown if self.schema else ""
 
     @property
     def quick_stats(self) -> str:
+        """获取数据概览中的快速统计摘要。
+
+        :returns: Markdown 文本，未生成统计时为空字符串。
+        """
         return self.stats.quick_stats_md if self.stats else ""
 
     @property
     def numeric_stats(self) -> dict[str, dict[str, Any]]:
+        """查看数值字段的统计结果。
+
+        :returns: 数值统计映射，未计算时为空字典。
+        """
         return self.stats.numeric_stats if self.stats else {}
 
     @property
     def categorical_stats(self) -> dict[str, dict[str, Any]]:
+        """查看分类字段的分布统计。
+
+        :returns: 分类统计映射，未计算时为空字典。
+        """
         return self.stats.categorical_stats if self.stats else {}
 
     @property
     def sample_data(self) -> dict[str, list[dict]]:
+        """获取用于预览的样本记录。
+
+        :returns: 按表组织的样本行，未采样时为空字典。
+        """
         return self.stats.sample_data if self.stats else {}
 
 
@@ -123,6 +131,10 @@ class DataReader:
     """Replay/数据库读取和理解"""
 
     def __init__(self, db_path: Path):
+        """记录数据源路径并定位可用的回放目录。
+
+        :param db_path: 实验数据库或回放数据的路径。
+        """
         self.db_path = Path(db_path)
         self.replay_dir = _resolve_replay_dir(self.db_path)
         self.logger = logger
@@ -191,8 +203,6 @@ class DataReader:
         if not self.db_path.exists():
             return DatabaseSchema(tables=[], columns={}, row_counts={})
 
-        from .utils import extract_database_schema, format_database_schema_markdown
-
         schema_dict = extract_database_schema(self.db_path)
         if not schema_dict:
             return DatabaseSchema(tables=[], columns={}, row_counts={})
@@ -229,27 +239,22 @@ class DataReader:
         tables: list[str] | None = None,
         limit: int = 5,
     ) -> dict[str, list[dict]]:
-        """读取样本数据"""
+        """按统计摘要使用的顺序读取每张表的前几行。
+
+        :param tables: 可选的表名列表。
+        :param limit: 每表最多返回的行数。
+        """
+        if limit == 0:
+            return {}
         if self.replay_dir is not None:
-            reader = ReplayReader(self.replay_dir)
-            try:
-                datasets_by_table = {
-                    dataset["table_name"]: dataset
-                    for dataset in reader.load_dataset_catalog()
-                }
-                if tables is None:
-                    tables = list(datasets_by_table.keys())
-                result: dict[str, list[dict]] = {}
-                for table in tables:
-                    dataset = datasets_by_table.get(table)
-                    if dataset is None:
-                        continue
-                    rows = reader.fetch_dataset_rows(dataset, limit=limit)["rows"]
-                    if rows:
-                        result[table] = rows
-                return result
-            finally:
-                reader.close()
+            with closing(ReplayReader(self.replay_dir, max_rows=limit)) as reader:
+                datasets = {d["table_name"]: d for d in reader.load_dataset_catalog()}
+                return self._replay_samples(
+                    reader,
+                    datasets,
+                    list(datasets) if tables is None else tables,
+                    limit,
+                )
         if not self.db_path.exists():
             return {}
 
@@ -263,14 +268,13 @@ class DataReader:
         result = {}
         for table in tables:
             try:
-                cursor.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}")
-                if cursor.fetchone()[0] == 0:
-                    continue
                 cursor.execute(
-                    f"SELECT * FROM {_quote_identifier(table)} LIMIT {limit}"
+                    f"SELECT * FROM {_quote_identifier(table)} LIMIT ?", (limit,)
                 )
                 cols = [desc[0] for desc in cursor.description]
                 rows = cursor.fetchall()
+                if not rows:
+                    continue
                 result[table] = [dict(zip(cols, row, strict=False)) for row in rows]
             except sqlite3.Error:
                 continue
@@ -278,33 +282,42 @@ class DataReader:
         conn.close()
         return result
 
-    def compute_stats(self, schema: DatabaseSchema) -> DataStats:
-        """计算统计摘要"""
+    def compute_stats(
+        self, schema: DatabaseSchema, *, max_rows: int | None = None
+    ) -> DataStats:
+        """计算统计摘要。
+
+        :param schema: 待分析的表、列和原始行数。
+        :param max_rows: 每表参与统计的前几行，省略时统计全表。
+        :raises ValueError: 行数上限不是正整数。
+        """
+        if max_rows is not None and (type(max_rows) is not int or max_rows < 1):
+            raise ValueError("max_rows must be a positive integer")
         if self.replay_dir is not None:
-            numeric_stats = self._compute_replay_numeric_stats(schema)
-            categorical_stats = self._compute_replay_categorical_stats(schema)
-            sample_data = self.read_sample_data(schema.tables)
-            quick_stats_md = self._format_quick_stats(
-                schema, numeric_stats, categorical_stats, sample_data
+            with closing(ReplayReader(self.replay_dir, max_rows=max_rows)) as reader:
+                datasets = {d["table_name"]: d for d in reader.load_dataset_catalog()}
+                numeric_stats, categorical_stats = self._replay_stats(
+                    schema, reader, datasets
+                )
+                sample_data = self._replay_samples(reader, datasets, schema.tables, 5)
+        elif self.db_path.exists():
+            with closing(sqlite3.connect(str(self.db_path))) as conn:
+                if max_rows is not None:
+                    for table in schema.tables:
+                        name = _quote_identifier(table)
+                        conn.execute(
+                            f"CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} LIMIT {max_rows}"
+                        )
+                numeric_stats = self._compute_numeric_stats(conn, schema)
+                categorical_stats = self._compute_categorical_stats(conn, schema)
+            sample_data = self.read_sample_data(
+                schema.tables, limit=min(5, max_rows or 5)
             )
-            return DataStats(
-                numeric_stats=numeric_stats,
-                categorical_stats=categorical_stats,
-                sample_data=sample_data,
-                quick_stats_md=quick_stats_md,
-            )
-        if not self.db_path.exists():
+        else:
             return DataStats()
 
-        conn = sqlite3.connect(str(self.db_path))
-
-        numeric_stats = self._compute_numeric_stats(conn, schema)
-        categorical_stats = self._compute_categorical_stats(conn, schema)
-        conn.close()
-
-        sample_data = self.read_sample_data(schema.tables)
         quick_stats_md = self._format_quick_stats(
-            schema, numeric_stats, categorical_stats, sample_data
+            schema, numeric_stats, categorical_stats, sample_data, max_rows
         )
 
         return DataStats(
@@ -361,94 +374,47 @@ class DataReader:
             lines.append("")
         return "\n".join(lines)
 
-    def _datasets_by_table(self) -> dict[str, dict[str, Any]]:
-        if self.replay_dir is None:
-            return {}
-        reader = ReplayReader(self.replay_dir)
-        try:
-            return {
-                dataset["table_name"]: dataset
-                for dataset in reader.load_dataset_catalog()
-            }
-        finally:
-            reader.close()
+    @staticmethod
+    def _replay_samples(
+        reader: ReplayReader,
+        datasets: dict[str, dict[str, Any]],
+        tables: list[str],
+        limit: int,
+    ) -> dict[str, list[dict]]:
+        samples = {}
+        for table in tables:
+            dataset = datasets.get(table)
+            if dataset is not None:
+                rows = reader.fetch_dataset_rows(dataset, limit=limit)["rows"]
+                if rows:
+                    samples[table] = rows
+        return samples
 
-    def _compute_replay_numeric_stats(
-        self,
+    @staticmethod
+    def _replay_stats(
         schema: DatabaseSchema,
-    ) -> dict[str, dict[str, Any]]:
-        if self.replay_dir is None:
-            return {}
-        reader = ReplayReader(self.replay_dir)
-        try:
-            datasets_by_table = {
-                dataset["table_name"]: dataset
-                for dataset in reader.load_dataset_catalog()
-            }
-            result: dict[str, dict[str, Any]] = {}
-            for table in schema.tables:
-                dataset = datasets_by_table.get(table)
-                if dataset is None or schema.row_counts.get(table, 0) == 0:
-                    continue
-                table_stats: dict[str, Any] = {}
-                for col in schema.columns.get(table, []):
-                    if col.get("type", "").upper() not in (
-                        "INTEGER",
-                        "REAL",
-                        "FLOAT",
-                        "DOUBLE",
-                        "NUMERIC",
-                    ):
-                        continue
-                    name = col["name"]
-                    table_stats[name] = {
-                        "min": reader.min_value(dataset, name),
-                        "max": reader.max_value(dataset, name),
-                        "avg": reader.avg_value(dataset, name),
-                        "count": schema.row_counts.get(table, 0),
-                    }
-                if table_stats:
-                    result[table] = table_stats
-            return result
-        finally:
-            reader.close()
-
-    def _compute_replay_categorical_stats(
-        self,
-        schema: DatabaseSchema,
-    ) -> dict[str, dict[str, Any]]:
-        if self.replay_dir is None:
-            return {}
-        reader = ReplayReader(self.replay_dir)
-        try:
-            datasets_by_table = {
-                dataset["table_name"]: dataset
-                for dataset in reader.load_dataset_catalog()
-            }
-            result: dict[str, dict[str, Any]] = {}
-            for table in schema.tables:
-                dataset = datasets_by_table.get(table)
-                if dataset is None or schema.row_counts.get(table, 0) == 0:
-                    continue
-                table_stats: dict[str, Any] = {}
-                for col in schema.columns.get(table, []):
-                    if col.get("type", "").upper() not in (
-                        "TEXT",
-                        "VARCHAR",
-                        "CHAR",
-                        "STRING",
-                    ):
-                        continue
-                    name = col["name"]
-                    table_stats[name] = {
+        reader: ReplayReader,
+        datasets: dict[str, dict[str, Any]],
+    ) -> tuple[dict[str, dict], dict[str, dict]]:
+        numeric, categorical = {}, {}
+        for table in schema.tables:
+            dataset = datasets.get(table)
+            if dataset is None or not schema.row_counts.get(table):
+                continue
+            numeric_cols = []
+            for col in schema.columns.get(table, []):
+                name = col["name"]
+                kind = col.get("type", "").upper()
+                if kind in ("INTEGER", "REAL", "FLOAT", "DOUBLE", "NUMERIC"):
+                    numeric_cols.append(name)
+                elif kind in ("TEXT", "VARCHAR", "CHAR", "STRING"):
+                    categorical.setdefault(table, {})[name] = {
                         "unique_count": reader.count_distinct(dataset, name),
                         "top_values": reader.value_counts(dataset, name, limit=5),
                     }
-                if table_stats:
-                    result[table] = table_stats
-            return result
-        finally:
-            reader.close()
+            if numeric_cols:
+                numeric[table] = reader.numeric_summary(dataset, numeric_cols)
+        return numeric, categorical
 
     def _compute_numeric_stats(
         self,
@@ -558,6 +524,7 @@ class DataReader:
         numeric_stats: dict,
         categorical_stats: dict,
         sample_data: dict[str, list[dict]] | None = None,
+        max_rows: int | None = None,
     ) -> str:
         """格式化快速统计为 Markdown"""
         sample_data = sample_data or {}
@@ -580,6 +547,8 @@ class DataReader:
             )
             lines.append(f"### Dataset: `{dataset_id}` ({rows} rows)")
             lines.append(f"- Table: `{table}`")
+            if max_rows is not None and rows > max_rows:
+                lines.append(f"- Statistics use the first {max_rows} of {rows} rows.")
             if title:
                 lines.append(f"- Title: {title}")
             if description:
@@ -635,6 +604,10 @@ class ContextLoader:
     """实验上下文加载"""
 
     def __init__(self, workspace_path: Path):
+        """绑定实验上下文的查找根目录。
+
+        :param workspace_path: 包含假设和实验目录的工作区路径。
+        """
         self.workspace_path = Path(workspace_path)
         self.logger = logger
 

@@ -1,10 +1,11 @@
 import { makeAutoObservable, runInAction } from "mobx";
 import { Agent, AgentDialog, AgentProfile, AgentStatus, AgentSurvey, LngLat, Time, ApiMetric } from "./components/type";
 import { message } from "antd";
-import React from "react";
+import { createContext, useContext } from "react";
+import { t } from "i18next";
 import { Experiment, Survey } from "../../components/type";
 import { round4 } from "../../components/util";
-import { fetchCustom } from "../../components/fetch";
+import { loadData, loadList } from "../../components/fetch";
 
 const formatStatus = (status: unknown): string | number => {
     if (typeof status === 'number') {
@@ -25,371 +26,247 @@ const formatStatus = (status: unknown): string | number => {
     return String(status)
 }
 
+function formatFields(fields: Record<string, unknown>) {
+    return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, formatStatus(value)]))
+}
+
+function formatAgentStatus(row: AgentStatus): AgentStatus {
+    return typeof row.status === 'object' && row.status !== null
+        ? { ...row, status: formatFields(row.status) }
+        : row
+}
+
+function throughTime<T extends Time>(rows: T[], time?: Time) {
+    return time ? rows.filter(row => row.day < time.day || (row.day === time.day && row.t <= time.t)) : []
+}
+
+function reportError(error: unknown, signal: AbortSignal) {
+    if (signal.aborted) return
+    message.error({ key: 'replay-load', content: t('common.loadFailed') })
+    console.error('Replay request failed', error)
+}
+
 export class ReplayStore {
-    mapCenter: LngLat = {
-        lng: 116.39124329043085,
-        lat: 39.906120097057055,
-    }
-    mapCenterDone = false // 是否已经根据agent位置设置了mapCenter
+    mapCenter: LngLat = { lng: 116.39124329043085, lat: 39.906120097057055 }
+    private centered = false
+    private profiles = new Map<number, AgentProfile>()
+    private statuses: AgentStatus[] = []
+    private dialogs: AgentDialog[] = []
+    private surveys: AgentSurvey[] = []
+    private session?: AbortController
+    private frame?: AbortController
+    private histories = new Map<string, AbortController>()
+    private loadedTime?: Time
+    private refreshing = false
+    private seeking = false
 
-    expID?: string
     experiment?: Experiment
-    _timeline: Time[] = []
-    _currentTime?: Time = undefined
-    _agent2Profile: Map<number, AgentProfile> = new Map()
-    globalPrompt?: string = undefined
-    agents: Map<number, Agent> = new Map()
-    clickedAgentID?: number = undefined
-    _clickedAgentStatuses: AgentStatus[] = []
-    _clickedAgentDialogs: AgentDialog[] = []
-    _clickedAgentSurveys: AgentSurvey[] = []
-    _metrics: Map<string, ApiMetric[]> = new Map()
+    timeline: Time[] = []
+    index = 0
+    agents = new Map<number, Agent>()
+    clickedAgentID?: number
+    metrics = new Map<string, ApiMetric[]>()
+    id2surveys = new Map<string, Survey>()
+    heatmapKeyInStatus?: string
 
-    _id2surveys: Map<string, Survey> = new Map()
-
-    heatmapKeyInStatus?: string = undefined
-
-    constructor() {
-        makeAutoObservable(this)
+    constructor(readonly expID: string) {
+        // 每次替换完整快照，避免 MobX 递归代理每个智能体的静态字段。
+        makeAutoObservable(this, {}, { deep: false })
     }
 
-    setCenter(center: LngLat) {
-        this.mapCenter = center
+    private get base() {
+        return `/api/experiments/${this.expID}`
     }
 
     setHeatmapKeyInStatus(key?: string) {
-        console.log('set heatmap key: ', key)
         this.heatmapKeyInStatus = key
     }
 
-    get timeline() {
-        return this._timeline?.slice() ?? []
+    dispose() {
+        this.session?.abort()
+        this.frame?.abort()
+        for (const request of this.histories.values()) request.abort()
+        this.histories.clear()
+        this.loadedTime = undefined
+        this.refreshing = false
+        this.seeking = false
     }
 
-    async _fetchSurveys() {
-        try {
-            const res = await fetchCustom('/api/surveys')
-            const data = await res.json()
-            runInAction(() => {
-                const surveys = data.data as Survey[]
-                this._id2surveys = new Map(surveys.map(s => [s.id, s]))
-            })
-        } catch (err) {
-            message.error(`Failed to fetch surveys: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch surveys: ', err);
-        }
-    }
-
-    async _fetchExperiment() {
-        if (this.expID === undefined) {
-            return
-        }
-        try {
-            const res = await fetchCustom(`/api/experiments/${this.expID}`)
-            const data = await res.json()
-            runInAction(() => {
-                this.experiment = data.data as Experiment
-            })
-            {
-                const res = await fetchCustom(`/api/experiments/${this.expID}/timeline`)
-                const data = await res.json()
-                runInAction(() => {
-                    this._timeline = data.data as Time[]
-                    if (this.experiment?.status === 2) {
-                        // completed -> set currentTime to the last time
-                        this._currentTime = this._timeline[this._timeline.length - 1]
-                    } else if (this.experiment?.status === 1) {
-                        // running -> set currentTime to the first time
-                        this._currentTime = this._timeline[0]
-                    }
+    async init() {
+        this.dispose()
+        const { signal } = this.session = new AbortController()
+        this.centered = false
+        this.experiment = undefined
+        this.heatmapKeyInStatus = undefined
+        this.timeline = []
+        this.index = 0
+        this.agents = new Map()
+        this.metrics = new Map()
+        this.id2surveys = new Map()
+        this.setClickedAgentID()
+        await Promise.all([
+            this.loadTimeline(signal, false),
+            this.loadMetrics(signal),
+            loadList<Survey>('/api/surveys', signal).then(rows => {
+                if (!signal.aborted) runInAction(() => {
+                    this.id2surveys = new Map(rows.map(row => [row.id, row]))
                 })
-                if (this._timeline.length === 0) {
-                    throw "bad experiment with no timeline"
-                }
-            }
-        } catch (err) {
-            message.error(`Failed to fetch experiment: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch experiment: ', err);
-        }
+            }).catch(error => reportError(error, signal)),
+        ])
     }
 
-    async _fetchAgentProfile() {
-        if (this.expID === undefined) {
-            return
-        }
+    private async loadMetrics(signal: AbortSignal) {
         try {
-            const res = await fetchCustom(`/api/experiments/${this.expID}/agents/-/profile`)
-            const data = await res.json()
-            runInAction(() => {
-                this._agent2Profile = new Map((data.data as AgentProfile[]).map(a => {
-                    a.profile = Object.fromEntries(Object.entries(a.profile).map(([k, v]) => [k, formatStatus(v)]))
-                    return [a.id, a]
-                })
-                )
+            const metrics = await loadData<Record<string, ApiMetric[]>>(`${this.base}/metrics`, signal)
+            if (!signal.aborted) runInAction(() => {
+                this.metrics = new Map(Object.entries(metrics ?? {}))
             })
-        } catch (err) {
-            message.error(`Failed to fetch agent profile: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch agent profile: ', err);
+        } catch (error) {
+            reportError(error, signal)
         }
     }
 
-    async _fetchAllAgentStatusAndPrompt(time?: Time) {
-        if (this.expID === undefined) {
-            return
-        }
+    private async loadTimeline(signal: AbortSignal, live: boolean) {
+        const previousFrame = this.frame
         try {
-            let url = `/api/experiments/${this.expID}/agents/-/status`
-            if (time !== undefined) {
-                url += `?day=${time.day}&t=${time.t}`
-            }
-            const res = await fetchCustom(url)
-            const data = await res.json()
-            const agentStatuses = data.data as AgentStatus[]
-            // if (agentStatuses.length > 0) {
-            //     console.log('fetched agent status: ', agentStatuses.length)
-            // }
+            const [experiment, timeline, profiles] = await Promise.all([
+                loadData<Experiment>(this.base, signal),
+                loadList<Time>(`${this.base}/timeline`, signal),
+                live ? undefined : loadList<AgentProfile>(`${this.base}/agents/-/profile`, signal),
+            ])
+            if (signal.aborted || previousFrame !== this.frame) return
             runInAction(() => {
-                const center = {
-                    lng: 0,
-                    lat: 0,
-                }
-                let cnt = 0
-                const newAgents = new Map<number, Agent>()
-                // merge status with profile
-                agentStatuses.forEach((status) => {
-                    if (!this.mapCenterDone) {
-                        if (status.lng !== undefined && status.lng !== null && status.lat !== undefined && status.lat !== null) {
-                            center.lng += status.lng
-                            center.lat += status.lat
-                            cnt += 1
-                            console.log('status: ', JSON.stringify(status))
-                            console.log('center: ', JSON.stringify(center))
-                            console.log('cnt: ', cnt)
-                            console.log('mean: ', center.lng / cnt, center.lat / cnt)
+                this.experiment = experiment
+                if (profiles) this.profiles = new Map(profiles.map(row => [row.id, {
+                    ...row, profile: formatFields(row.profile ?? {}),
+                }]))
+                this.timeline = timeline
+                this.index = live ? Math.max(0, timeline.length - 1) : 0
+            })
+            if (timeline.length) await this.seek(this.index)
+        } catch (error) {
+            reportError(error, signal)
+        }
+    }
+
+    // 录制完成的实验只按帧请求位置和状态，历史记录与指标不随游标变化。
+    async seek(index: number) {
+        const time = this.timeline[index]
+        if (!time) return
+        this.frame?.abort()
+        const { signal } = this.frame = new AbortController()
+        this.index = index
+        this.seeking = true
+        try {
+            const url = `${this.base}/agents/-/status?day=${time.day}&t=${time.t}`
+            const rows = await loadList<AgentStatus>(url, signal)
+            if (signal.aborted) return
+            const agents = new Map<number, Agent>()
+            for (const row of rows) {
+                const profile = this.profiles.get(row.id)
+                if (profile) agents.set(row.id, { ...profile, ...formatAgentStatus(row) })
+            }
+            runInAction(() => {
+                this.loadedTime = time
+                this.agents = agents
+                if (!this.centered) {
+                    const located = rows.filter(row => Number.isFinite(row.lng) && Number.isFinite(row.lat))
+                    if (located.length) {
+                        this.mapCenter = {
+                            lng: located.reduce((sum, row) => sum + row.lng, 0) / located.length,
+                            lat: located.reduce((sum, row) => sum + row.lat, 0) / located.length,
                         }
+                        this.centered = true
                     }
-                    if (typeof status.status === 'object' && status.status !== null) {
-                        status.status = Object.fromEntries(Object.entries(status.status).map(([k, v]) => [k, formatStatus(v)]))
-                    }
-                    // 如果status是字符串，直接保持原样
-                    const profile = this._agent2Profile.get(status.id)
-                    if (profile !== undefined) {
-                        newAgents.set(status.id, { ...profile, ...status })
-                    } else {
-                        console.error('agent profile not found: ', status.id)
-                    }
-                })
-                this.agents = newAgents
-                if (cnt > 0 && !this.mapCenterDone) {
-                    center.lng /= cnt
-                    center.lat /= cnt
-                    this.mapCenter = center
-                    console.log('set center: ', JSON.stringify(center))
-                    this.mapCenterDone = true
                 }
             })
-        } catch (err) {
-            message.error(`Failed to fetch data: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch data: ', err);
-        }
-        try {
-            let url = `/api/experiments/${this.expID}/prompt`
-            if (time !== undefined) {
-                url += `?day=${time.day}&t=${time.t}`
-            }
-            const res = await fetchCustom(url)
-            let prompt = undefined
-            if (res.ok) {
-                const data = await res.json()
-                if (data.data !== undefined && data.data !== null) {
-                    prompt = data.data.prompt
-                }
-            }
-            runInAction(() => {
-                this.globalPrompt = prompt
+        } catch (error) {
+            if (!signal.aborted) runInAction(() => {
+                this.loadedTime = undefined
+                this.agents = new Map()
             })
-        } catch (err) {
-            // message.error(`Failed to fetch prompt: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch prompt: ', err);
+            reportError(error, signal)
+        } finally {
+            if (!signal.aborted) runInAction(() => { this.seeking = false })
         }
     }
 
-    async _fetchClickedAgent() {
-        if (this.expID === undefined || this.clickedAgentID === undefined) {
-            return
-        }
-        try {
-            {
-                const res = await fetchCustom(`/api/experiments/${this.expID}/agents/${this.clickedAgentID}/status`)
-                const data = await res.json()
-                for (const status of data.data as AgentStatus[]) {
-                    if (typeof status.status === 'object' && status.status !== null) {
-                        status.status = Object.fromEntries(Object.entries(status.status).map(([k, v]) => [k, formatStatus(v)]))
-                    }
-                    // 如果status是字符串，直接保持原样
-                }
-                runInAction(() => {
-                    this._clickedAgentStatuses = data.data as AgentStatus[]
-                })
-            }
-            {
-                const res = await fetchCustom(`/api/experiments/${this.expID}/agents/${this.clickedAgentID}/dialog`)
-                const data = await res.json()
-                runInAction(() => {
-                    this._clickedAgentDialogs = data.data as AgentDialog[]
-                })
-            }
-            {
-                const res = await fetchCustom(`/api/experiments/${this.expID}/agents/${this.clickedAgentID}/survey`)
-                const data = await res.json()
-                runInAction(() => {
-                    this._clickedAgentSurveys = data.data as AgentSurvey[]
-                })
-            }
-        } catch (err) {
-            message.error(`Failed to fetch agent: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch agent: ', err);
-        }
+    get busy() {
+        return this.seeking || this.refreshing
     }
 
-    async _fetchMetrics() {
-        if (this.expID === undefined) {
-            return
-        }
-        try {
-            const res = await fetchCustom(`/api/experiments/${this.expID}/metrics`)
-            const data = await res.json()
-            runInAction(() => {
-                // Handle null or undefined data.data
-                if (data.data && typeof data.data === 'object') {
-                    this._metrics = new Map(Object.entries(data.data))
-                } else {
-                    this._metrics = new Map()
-                }
-            })
-        } catch (err) {
-            message.error(`Failed to fetch metrics: ${JSON.stringify(err)}`, 3);
-            console.error('Failed to fetch metrics: ', err);
-        }
-    }
-
-    get metrics() {
-        return this._metrics
-    }
-
-    async init(expID?: string) {
-        message.loading({
-            key: "loading",
-            content: `Loading experiment ${expID} ...`
-        }, 0)
-        this.mapCenterDone = false
-        await this._fetchSurveys()
-        this.expID = expID
-        this.clickedAgentID = undefined
-        this._clickedAgentStatuses = []
-        if (expID === undefined) {
-            this._timeline = []
-            this._agent2Profile = new Map()
-            this.agents = new Map()
-            this._metrics = new Map()
-        } else {
-            await this._fetchExperiment()
-            await this._fetchAgentProfile()
-            await this._fetchMetrics()
-            if (this.experiment?.status === 2) {
-                // completed -> fetch the newest data
-                await this._fetchAllAgentStatusAndPrompt(this._currentTime)
-            } else if (this.experiment?.status === 1) {
-                // running -> fetch the newest data
-                await this._fetchAllAgentStatusAndPrompt()
-            }
-        }
-        message.destroy("loading")
-    }
-
-    async fetchByTime(time: Time) {
-        if (this.expID === undefined) {
-            return
-        }
-        this._currentTime = time
-        await this._fetchAllAgentStatusAndPrompt(time)
-        await this._fetchClickedAgent()
-        await this._fetchMetrics()
-    }
-
-    // 获取最新的experiment数据，刷新所有数据，如果有clickedAgentID，也刷新clickedAgentID的数据
     async refresh() {
-        // 1. 刷新experiment数据
-        await this._fetchExperiment()
-        // 2. 刷新所有agent数据
-        await this._fetchAllAgentStatusAndPrompt(this._currentTime)
-        // 3. 刷新clickedAgent数据
-        await this._fetchClickedAgent()
-        // 4. 刷新metrics数据
-        await this._fetchMetrics()
-    }
-
-    async setClickedAgentID(agentID?: number) {
-        this.clickedAgentID = agentID
-        this._clickedAgentStatuses = []
-        if (agentID === undefined) {
-            return
+        const signal = this.session?.signal
+        if (!signal || signal.aborted || this.refreshing || this.experiment?.status !== 1) return
+        this.refreshing = true
+        try {
+            await Promise.all([this.loadTimeline(signal, true), this.loadMetrics(signal), this.loadSelection()])
+        } finally {
+            if (!signal.aborted) runInAction(() => { this.refreshing = false })
         }
-        await this._fetchClickedAgent()
     }
 
-    get currentTime() {
-        return this._currentTime
+    setClickedAgentID(agentID?: number) {
+        this.clickedAgentID = agentID
+        this.statuses = []
+        this.dialogs = []
+        this.surveys = []
+        return this.loadSelection()
     }
 
-    get id2surveys() {
-        return this._id2surveys
+    private loadSelection() {
+        return Promise.all([
+            this.loadHistory<AgentStatus>('status', rows => { this.statuses = rows.map(formatAgentStatus) }),
+            this.refreshHistory(this.clickedAgentID, 'dialog'),
+            this.refreshHistory(this.clickedAgentID, 'survey'),
+        ])
+    }
+
+    refreshHistory(agentID: number | undefined, kind: 'dialog' | 'survey') {
+        if (agentID !== this.clickedAgentID) return
+        return kind === 'dialog'
+            ? this.loadHistory<AgentDialog>(kind, rows => { this.dialogs = rows })
+            : this.loadHistory<AgentSurvey>(kind, rows => { this.surveys = rows })
+    }
+
+    private async loadHistory<T>(kind: string, apply: (rows: T[]) => void) {
+        this.histories.get(kind)?.abort()
+        if (this.clickedAgentID === undefined || this.session?.signal.aborted) return
+        const request = new AbortController()
+        this.histories.set(kind, request)
+        try {
+            const rows = await loadList<T>(`${this.base}/agents/${this.clickedAgentID}/${kind}`, request.signal)
+            if (!request.signal.aborted) runInAction(() => apply(rows))
+        } catch (error) {
+            reportError(error, request.signal)
+        }
+    }
+
+    get interactionTime() {
+        return !this.busy && this.experiment?.status === 1 && this.clickedAgent ? this.loadedTime : undefined
     }
 
     get clickedAgent() {
-        if (this.clickedAgentID === undefined) {
-            return undefined
-        }
-        const a = this.agents.get(this.clickedAgentID)
-        if (a === undefined) {
-            return undefined
-        }
-        return { ...a }
+        return this.clickedAgentID === undefined ? undefined : this.agents.get(this.clickedAgentID)
     }
 
     get clickedAgentStatuses() {
-        if (this._currentTime === undefined) {
-            return []
-        }
-        if (this._clickedAgentStatuses === undefined) {
-            return []
-        }
-        // filter by current time
-        return this._clickedAgentStatuses.slice().filter(s => (s.day < this._currentTime!.day || s.day === this._currentTime!.day && s.t <= this._currentTime!.t))
+        return throughTime(this.statuses, this.loadedTime)
     }
 
     get clickedAgentDialogs() {
-        if (this._currentTime === undefined) {
-            return []
-        }
-        if (this._clickedAgentDialogs === undefined) {
-            return []
-        }
-        // filter by current time
-        return this._clickedAgentDialogs.slice().filter(d => d.day < this._currentTime!.day || d.day === this._currentTime!.day && d.t <= this._currentTime!.t)
+        return throughTime(this.dialogs, this.loadedTime)
     }
 
     get clickedAgentSurveys() {
-        if (this._currentTime === undefined) {
-            return []
-        }
-        if (this._clickedAgentSurveys === undefined) {
-            return []
-        }
-        // filter by current time
-        return this._clickedAgentSurveys.slice().filter(s => s.day < this._currentTime!.day || s.day === this._currentTime!.day && s.t <= this._currentTime!.t)
+        return throughTime(this.surveys, this.loadedTime)
     }
 }
 
-export const store = new ReplayStore()
-export const StoreContext = React.createContext(store)
+export const StoreContext = createContext<ReplayStore | null>(null)
+
+export function useReplayStore() {
+    const store = useContext(StoreContext)
+    if (!store) throw new Error('Missing replay store')
+    return store
+}

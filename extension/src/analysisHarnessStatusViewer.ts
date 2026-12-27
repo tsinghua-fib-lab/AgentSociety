@@ -1,3 +1,4 @@
+import { viewerStyles } from './viewerUi';
 /**
  * Analysis harness phase status viewer (hypothesis + synthesis).
  */
@@ -108,6 +109,7 @@ function statusLabel(kind: ReturnType<typeof resolveStepStatus>): string {
 }
 
 export class AnalysisHarnessStatusViewer {
+  private static statePath: string;
   private static currentPanel: vscode.WebviewPanel | undefined;
 
   public static async show(args: AnalysisHarnessViewArgs): Promise<void> {
@@ -129,6 +131,7 @@ export class AnalysisHarnessStatusViewer {
         ? localize('extension.viewAnalysisHarness.titleSynthesis')
         : localize('extension.viewAnalysisHarness.titleHypothesis', String(state.hypothesis_id || '?'));
 
+    this.statePath = statePath;
     if (this.currentPanel) {
       this.currentPanel.title = title;
       this.currentPanel.reveal(vscode.ViewColumn.One);
@@ -144,8 +147,8 @@ export class AnalysisHarnessStatusViewer {
     );
     this.currentPanel = panel;
     panel.webview.onDidReceiveMessage((msg: { command?: string; path?: string }) => {
-      if (msg.command === 'openStateYaml' && msg.path && fs.existsSync(msg.path)) {
-        void vscode.window.showTextDocument(vscode.Uri.file(msg.path));
+      if (msg.command === 'openStateYaml' && fs.existsSync(this.statePath)) {
+        void vscode.window.showTextDocument(vscode.Uri.file(this.statePath));
       }
     });
     panel.onDidDispose(() => {
@@ -301,10 +304,10 @@ export class AnalysisHarnessStatusViewer {
       border: none;
       border-radius: 4px;
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
     }
     .btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .path { font-size: 11px; color: var(--vscode-descriptionForeground); margin-bottom: 16px; word-break: break-all; }
+    .path { font-size: 13px; color: var(--vscode-descriptionForeground); margin-bottom: 16px; word-break: break-all; }
     .summary { margin-bottom: 20px; }
     .meta-row { display: flex; gap: 12px; margin: 6px 0; font-size: 13px; }
     .meta-row .label { min-width: 88px; color: var(--vscode-descriptionForeground); }
@@ -312,7 +315,7 @@ export class AnalysisHarnessStatusViewer {
       display: inline-block;
       padding: 2px 8px;
       border-radius: 4px;
-      font-size: 12px;
+      font-size: 13px;
       background: var(--vscode-badge-background);
       color: var(--vscode-badge-foreground);
     }
@@ -341,7 +344,7 @@ export class AnalysisHarnessStatusViewer {
     }
     .phase-card h3 { font-size: 14px; }
     .status-pill {
-      font-size: 11px;
+      font-size: 13px;
       padding: 2px 8px;
       border-radius: 10px;
       background: var(--vscode-input-background);
@@ -349,13 +352,21 @@ export class AnalysisHarnessStatusViewer {
     .status-pill.pass { color: #3dd68c; }
     .status-pill.current, .status-pill.attestation { color: #e5c07b; }
     .status-pill.blocked { color: #f48771; }
-    .checks { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; margin-bottom: 6px; }
     .check.ok { color: #3dd68c; }
     .check.no { color: var(--vscode-descriptionForeground); }
-    .muted { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 4px; }
-    .hint { font-size: 12px; margin-top: 8px; color: var(--vscode-textLink-foreground); }
-    .findings ul { margin: 4px 0 0 18px; font-size: 12px; }
+    .muted { font-size: 13px; color: var(--vscode-descriptionForeground); margin-top: 4px; }
+    .hint { font-size: 13px; margin-top: 8px; color: var(--vscode-textLink-foreground); }
+    .findings ul { margin: 4px 0 0 18px; font-size: 13px; }
     .detail { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 12px; }
+    ${viewerStyles}
+    .head, .header, .header-actions, .toolbar, .meta-row { flex-wrap: wrap; gap: 8px; }
+    .head-main, .header h1 { min-width: 0; }
+    pre { max-width: 100%; overflow: auto; }
+    @media (max-width: 600px) {
+      .verdict, .stats-grid, .metrics-grid { grid-template-columns: minmax(0, 1fr); }
+      table { display: block; overflow: auto; }
+    }
   </style>
 </head>
 <body>
@@ -368,7 +379,7 @@ export class AnalysisHarnessStatusViewer {
   <script>
     const vscodeApi = acquireVsCodeApi();
     document.getElementById('openYaml').addEventListener('click', () => {
-      vscodeApi.postMessage({ command: 'openStateYaml', path: ${JSON.stringify(statePath)} });
+      vscodeApi.postMessage({ command: 'openStateYaml' });
     });
     ${focusScript}
   </script>

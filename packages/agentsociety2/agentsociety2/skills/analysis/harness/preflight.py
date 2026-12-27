@@ -32,6 +32,10 @@ class OperationAvailability(BaseModel):
 
     @property
     def available(self) -> bool:
+        """判断操作是否通过预检。
+
+        :returns: 仅在状态为 AVAILABLE 时为真。
+        """
         return self.status == "AVAILABLE"
 
 
@@ -64,6 +68,17 @@ def evaluate_operation_availability(
     values: Mapping[str, Any] | None = None,
     check_inputs: bool = True,
 ) -> OperationAvailability:
+    """在执行前核对操作输入、阶段限制及所需能力。
+
+    :param spec: 声明各项前置条件的操作定义。
+    :param phase: 当前分析阶段。
+    :param passed_gates: 已通过校验的阶段。
+    :param current_gate_pass: 当前阶段是否通过校验。
+    :param capability_states: 能力标识与可用状态的映射。
+    :param values: 调用方提供的操作参数。
+    :param check_inputs: 是否检查必填项和输入组约束。
+    :returns: 可用状态、缺失条件与阻塞原因。
+    """
     values = values or {}
     passed = set(passed_gates)
     capability_states = capability_states or {}

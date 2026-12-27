@@ -1,18 +1,12 @@
 HTTP API
 ========
 
-后端为 AI Social Scientist 扩展与网页界面提供 HTTP 接口。需要通过程序读取实验、查询模块或集成回放时，可使用本页介绍的接口文档。直接编写 Python 仿真代码请查阅 :doc:`index` 中的 SDK 参考。
+通过后端查询模块、实验和回放数据时，可先 :ref:`http-first-request`。直接编写 Python 仿真代码请查阅 :doc:`index`。
 
 打开接口文档
 ------------
 
-配置好 :doc:`/installation` 中的运行环境后，在研究工作区启动后端：
-
-.. code-block:: bash
-
-   uv run python -m agentsociety2.backend.run
-
-默认地址为 ``http://127.0.0.1:8001``。扩展管理的后端或自定义部署可能使用其他端口，请以实际后端地址为准。
+按 :ref:`standalone-backend` 启动后端。默认地址为 ``http://127.0.0.1:8001``，扩展管理的实例以配置页显示的地址为准。Read the Docs 提供使用指南；下列路径由运行中的后端提供。
 
 .. list-table::
    :header-rows: 1
@@ -31,12 +25,8 @@ HTTP API
      - ``/openapi.json``
      - 导入 API 客户端或生成集成代码；内容由当前后端路由与模型生成。
 
-例如，本地默认后端的 Swagger 地址是 ``http://127.0.0.1:8001/docs``。这些页面由运行中的后端提供；Read the Docs 展示使用说明，不会启动研究工作区或连接你的本地后端。
-
 接口分组
 --------
-
-Swagger 中的标签与后端模块对应：
 
 .. list-table::
    :header-rows: 1
@@ -45,6 +35,9 @@ Swagger 中的标签与后端模块对应：
    * - 标签
      - 路径前缀
      - 主要功能
+   * - ``service``
+     - ``/``、``/health``
+     - 后端版本、接口入口与健康状态。
    * - ``experiments``
      - ``/api/v1/experiments``
      - 实验状态、运行日志、Markdown 产物及问卷 JSON 原文。
@@ -66,19 +59,30 @@ Swagger 中的标签与后端模块对应：
 
 具体 HTTP 方法、完整路径、必填参数和响应字段以所运行版本的 Swagger 或 OpenAPI 为准。后端模块的 Python 接口见 :doc:`backend`。
 
+.. _http-first-request:
+
 发送第一个请求
 --------------
 
-先检查服务状态，再查询可用模块：
+打开 ``http://127.0.0.1:8001/docs``，在筛选框输入 ``modules``，展开 ``GET /api/v1/modules/all``。点击 **Try it out**，将 ``include_custom`` 设为 ``false``，再点击 **Execute**。也可从同一台机器运行：
 
 .. code-block:: bash
 
    curl --fail http://127.0.0.1:8001/health
    # {"status":"healthy"}
-
    curl --fail 'http://127.0.0.1:8001/api/v1/modules/all?include_custom=false'
 
-这两个请求只读取信息。在 Swagger 中展开接口后，可以用 **Try it out** 填写参数，再用 **Execute** 发送真实请求。导入、创建、清理等操作会修改对应工作区，请在测试工作区中调试。
+``/health`` 只检查 HTTP 服务，不验证模型凭据。第二个请求返回 ``agents`` 与 ``env_modules``，对应数量为 ``agent_count`` 与 ``env_module_count``。这两个请求都不会执行仿真。**Execute** 会发送真实请求，导入、创建和清理等操作请在测试工作区进行。
+
+默认查询会加载工作区的自定义类，可能执行其中的 Python 代码。只查看内置类时请传入 ``include_custom=false``。此时不会扫描工作区，先前已注册的自定义类也不会出现在结果中。
+
+常见响应
+--------
+
+- ``401`` 表示缺少有效的后端令牌。请检查 ``Authorization`` 请求头。
+- ``403`` 表示访问受限。请检查请求来源、远程访问配置和工作区路径。
+- ``413`` 表示请求上传的技能压缩包或待读取的产物过大。各接口的限制见 Swagger。
+- ``422`` 表示参数校验失败。查看 ``detail`` 中的 ``loc`` 和 ``msg`` 确定字段及原因。
 
 工作区与访问配置
 ----------------

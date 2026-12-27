@@ -12,33 +12,88 @@ import {
   InputNumber,
   Select,
   Spin,
-  Alert,
   Empty,
   Popconfirm,
+  Pagination,
   Layout,
 } from 'antd';
 import {
-  SaveOutlined,
   DeleteOutlined,
   PlusOutlined,
-  SettingOutlined,
   UserOutlined,
   EnvironmentOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
 } from '@ant-design/icons';
 import type { VSCodeAPI, InitConfig, EnvModuleConfig, AgentConfig } from './types';
 import { useVscodeTheme } from '../theme';
 import { useTranslation } from 'react-i18next';
-import '../i18n';
+import { JsonEditorHeader, useJsonDraft } from '../JsonEditor';
 
 const { Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { Panel } = Collapse;
 
 interface InitConfigAppProps {
   vscode: VSCodeAPI;
-  initialConfig?: InitConfig;
+}
+
+type Participant = [number, string];
+
+function isParticipantList(value: unknown): value is Participant[] {
+  return Array.isArray(value) && value.every(row =>
+    Array.isArray(row) && row.length === 2 && Number.isSafeInteger(row[0]) && typeof row[1] === 'string'
+  );
+}
+
+const PARTICIPANTS_PER_PAGE = 10;
+
+function ParticipantEditor({ rows, onChange }: {
+  rows: Participant[];
+  onChange: (next: Participant[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [page, setPage] = React.useState(1);
+  const current = Math.min(page, Math.ceil(rows.length / PARTICIPANTS_PER_PAGE) || 1);
+  const start = (current - 1) * PARTICIPANTS_PER_PAGE;
+  const edit = (index: number, row: Participant) => {
+    const next = [...rows];
+    next[index] = row;
+    onChange(next);
+  };
+  const add = () => {
+    const ids = new Set(rows.map(([id]) => id));
+    let nextId = 1;
+    while (ids.has(nextId)) { nextId++; }
+    onChange([...rows, [nextId, '']]);
+    setPage(Math.floor(rows.length / PARTICIPANTS_PER_PAGE) + 1);
+  };
+
+  return (
+    <section className="as-participants" aria-label={t('initConfig.participants')}>
+      <div className="as-participant-row as-participant-labels" aria-hidden="true">
+        <span>ID</span><span>{t('initConfig.participantName')}</span>
+      </div>
+      {rows.slice(start, start + PARTICIPANTS_PER_PAGE).map(([id, name], offset) => {
+        const index = start + offset;
+        const row = index + 1;
+        const remove = t('initConfig.removeParticipant', { row });
+        return (
+          <div className="as-participant-row" key={index}>
+            <InputNumber aria-label={t('initConfig.participantIdAt', { row })} value={id} precision={0}
+              onChange={next => { if (next !== null) { edit(index, [next, name]); } }} />
+            <Input aria-label={t('initConfig.participantNameAt', { row })} value={name}
+              onChange={event => edit(index, [id, event.target.value])} />
+            <Button className="as-param-remove" type="text" aria-label={remove} title={remove}
+              icon={<DeleteOutlined />} onClick={() => onChange(rows.filter((_, i) => i !== index))} />
+          </div>
+        );
+      })}
+      <div className="as-participant-footer">
+        <Button icon={<PlusOutlined />} onClick={add}>{t('initConfig.addParticipant')}</Button>
+        <Pagination size="small" current={current} total={rows.length} pageSize={PARTICIPANTS_PER_PAGE}
+          hideOnSinglePage showSizeChanger={false} showLessItems onChange={setPage} />
+      </div>
+    </section>
+  );
 }
 
 // 渲染单个参数的编辑器
@@ -72,9 +127,9 @@ const ParamEditor: React.FC<{
     return (
       <InputNumber
         value={value}
-        onChange={(v) => onChange(v)}
+        onChange={(v) => { if (v !== null) { onChange(v); } }}
         size="small"
-        style={{ width: 120 }}
+        className="as-param-number"
       />
     );
   }
@@ -96,16 +151,16 @@ const ParamEditor: React.FC<{
         value={value}
         onChange={(e) => onChange(e.target.value)}
         size="small"
-        style={{ width: '100%', maxWidth: 300 }}
+        className="as-param-string"
       />
     );
   }
 
   if (Array.isArray(value)) {
     return (
-      <div style={{ marginTop: 8 }}>
+      <div className="as-param-list">
         {value.map((item, index) => (
-          <div key={index} style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+          <div key={index} className="as-param-row">
             <ParamEditor
               value={item}
               onChange={(v) => {
@@ -117,8 +172,8 @@ const ParamEditor: React.FC<{
               palette={palette}
             />
             <Button
-              size="small"
-              danger
+              className="as-param-remove" type="text"
+              aria-label={t('initConfig.removeAt', { row: index + 1 })} title={t('documentEditor.remove')}
               icon={<DeleteOutlined />}
               onClick={() => onChange(value.filter((_, i) => i !== index))}
             />
@@ -145,19 +200,19 @@ const ParamEditor: React.FC<{
           borderLeft: depth > 0 ? `2px solid ${palette.panelBorder}` : 'none',
         }}
       >
-        {keys.map((key) => (
-          <div key={key} style={{ marginBottom: 8 }}>
-            <Text strong style={{ marginRight: 8 }}>
-              {key}:
-            </Text>
-            <ParamEditor
-              value={value[key]}
-              onChange={(v) => onChange({ ...value, [key]: v })}
-              depth={depth + 1}
-              palette={palette}
-            />
-          </div>
-        ))}
+        {keys.map(key => {
+          const field = value[key];
+          const update = (next: unknown) => onChange({ ...value, [key]: next });
+          if (key === 'agent_id_name_pairs' && isParticipantList(field)) {
+            return <ParticipantEditor key={key} rows={field} onChange={update} />;
+          }
+          return (
+            <div key={key} style={{ marginBottom: 8 }}>
+              <Text strong style={{ marginRight: 8 }}>{key}:</Text>
+              <ParamEditor value={field} onChange={update} depth={depth + 1} palette={palette} />
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -165,52 +220,15 @@ const ParamEditor: React.FC<{
   return <Text>{String(value)}</Text>;
 };
 
-export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialConfig }) => {
+const valid = (config: InitConfig) => [config.agents, config.env_modules].every(items =>
+  items === undefined || (Array.isArray(items) && items.every(item => item && typeof item === 'object' && !Array.isArray(item)))
+);
+
+export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode }) => {
   const { t } = useTranslation();
   const { palette, themeConfig } = useVscodeTheme();
-  const [config, setConfig] = React.useState<InitConfig>(initialConfig || {});
-  const [loading, setLoading] = React.useState<boolean>(true);
-  const [saved, setSaved] = React.useState<boolean>(false);
-
-  // 组件挂载时请求数据
-  React.useEffect(() => {
-    vscode.postMessage({ command: 'requestData' });
-  }, [vscode]);
-
-  // 监听来自扩展的消息
-  React.useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      const message = event.data;
-
-      if (message.command === 'initialData' || message.command === 'update') {
-        let newConfig: InitConfig = {};
-        if (message.config) {
-          newConfig = message.config;
-        } else if (message.text) {
-          try {
-            newConfig = JSON.parse(message.text);
-          } catch (e) {
-            console.error('Error parsing config:', e);
-          }
-        }
-        setConfig(newConfig);
-        setLoading(false);
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, []);
-
-  // 保存配置
-  const handleSave = () => {
-    vscode.postMessage({
-      command: 'save',
-      content: JSON.stringify(config, null, 2),
-    });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const { loaded, value, update: setConfig, controls } = useJsonDraft(vscode, valid);
+  const config = value ?? {};
 
   // 更新环境模块参数
   const updateEnvModule = (index: number, updates: Partial<EnvModuleConfig>) => {
@@ -226,16 +244,6 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
     setConfig({ ...config, agents: newAgents });
   };
 
-  // 更新 Agent kwargs
-  const updateAgentKwargs = (index: number, key: string, value: any) => {
-    const newAgents = [...(config.agents || [])];
-    newAgents[index] = {
-      ...newAgents[index],
-      kwargs: { ...newAgents[index].kwargs, [key]: value },
-    };
-    setConfig({ ...config, agents: newAgents });
-  };
-
   // 删除环境模块
   const deleteEnvModule = (index: number) => {
     const newModules = (config.env_modules || []).filter((_, i) => i !== index);
@@ -248,30 +256,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
     setConfig({ ...config, agents: newAgents });
   };
 
-  // 统计卡片
-  const statPill = (label: string, value: string | number, icon: React.ReactNode, accent?: string) => (
-    <div
-      style={{
-        flex: '1 1 120px',
-        minWidth: 100,
-        padding: '14px 18px',
-        borderRadius: 10,
-        border: `1px solid ${palette.panelBorder}`,
-        background: `linear-gradient(135deg, ${palette.surfaceBackground} 0%, ${palette.editorBackground} 100%)`,
-        transition: 'all 0.2s ease',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ color: accent ?? palette.linkForeground }}>{icon}</span>
-        <span style={{ fontSize: 11, color: palette.descriptionForeground, fontWeight: 500 }}>{label}</span>
-      </div>
-      <div style={{ fontSize: 24, fontWeight: 700, color: accent ?? palette.editorForeground, lineHeight: 1 }}>
-        {value}
-      </div>
-    </div>
-  );
-
-  if (loading) {
+  if (!loaded) {
     return (
       <ConfigProvider theme={themeConfig}>
         <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
@@ -286,85 +271,14 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
 
   const envModules = config.env_modules || [];
   const agents = config.agents || [];
-  const isComplete = envModules.length > 0 && agents.length > 0;
 
   return (
     <ConfigProvider theme={themeConfig}>
       <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
-        <Content className="as-page-content" style={{ padding: '20px 22px 28px' }}>
-          <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-            {/* 头部区域 */}
-            <div
-              className="as-page-hero"
-              style={{
-                marginBottom: 20,
-                padding: '24px 28px',
-                borderRadius: 16,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-
-              }}
-            >
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 42,
-                      height: 42,
-                      borderRadius: 12,
-                      background: `color-mix(in srgb, ${palette.linkForeground} 12%, transparent)`,
-                      color: palette.linkForeground,
-                    }}
-                  >
-                    <SettingOutlined style={{ fontSize: 20 }} />
-                  </span>
-                  <div>
-                    <Title level={4} style={{ margin: 0 }}>{t('initConfig.title')}</Title>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{t('initConfig.subtitle')}</Text>
-                  </div>
-                </div>
-                <Space>
-                  <Button onClick={() => setConfig(initialConfig || {})}>
-                    {t('initConfig.reset')}
-                  </Button>
-                  <Button type="primary" icon={<SaveOutlined />} onClick={handleSave}>
-                    {t('initConfig.save')}
-                  </Button>
-                </Space>
-              </div>
-
-              {/* 统计卡片 */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                {statPill(t('initConfig.modules'), envModules.length, <EnvironmentOutlined />, palette.linkForeground)}
-                {statPill(t('initConfig.agents'), agents.length, <UserOutlined />, palette.successForeground)}
-                {statPill(t('initConfig.status'), isComplete ? t('initConfig.complete') : t('initConfig.incomplete'), isComplete ? <CheckCircleOutlined /> : <CloseCircleOutlined />, isComplete ? palette.successForeground : palette.warningForeground)}
-              </div>
-            </div>
-
-            {saved && (
-              <Alert
-                message={t('initConfig.saved')}
-                type="success"
-                showIcon
-                closable
-                style={{ marginBottom: 16 }}
-                onClose={() => setSaved(false)}
-              />
-            )}
-
-            {/* 环境模块区域 */}
-            <Card
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-              }}
-              styles={{ body: { padding: '16px 20px' } }}
-            >
+        <Content className="as-page-content as-editor">
+          <div>
+            <JsonEditorHeader name="initConfig" controls={controls} />
+            <Card className="as-editor-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <EnvironmentOutlined style={{ color: palette.linkForeground }} />
                 <Text strong style={{ fontSize: 14 }}>{t('initConfig.moduleConfig')}</Text>
@@ -373,7 +287,11 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
               {envModules.length === 0 ? (
                 <Empty description={t('initConfig.noModules')} style={{ padding: 20 }} />
               ) : (
-                <Collapse accordion style={{ background: 'transparent' }}>
+                <Collapse
+                  accordion
+                  style={{ background: 'transparent' }}
+                  styles={{ header: { paddingInlineEnd: 16, alignItems: 'center' } }}
+                >
                   {envModules.map((module, index) => (
                     <Panel
                       header={
@@ -393,35 +311,18 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                           cancelText={t('initConfig.cancel')}
                         >
                           <Button
-                            size="small"
-                            danger
-                            icon={<DeleteOutlined />}
+                            className="as-param-remove" type="text"
+                            aria-label={t('initConfig.removeModule')} icon={<DeleteOutlined />}
                             onClick={(e) => e.stopPropagation()}
                           />
                         </Popconfirm>
                       }
                     >
-                      <div style={{ padding: '12px 0' }}>
-                        <Text strong style={{ display: 'block', marginBottom: 12 }}>
-                          {t('initConfig.moduleType', { type: module.module_type })}
-                        </Text>
-                        <Card
-                          size="small"
-                          title={t('initConfig.parameters')}
-                          style={{
-                            borderRadius: 8,
-                            background: palette.editorBackground,
-                            border: `1px solid ${palette.panelBorder}`,
-                          }}
-                          styles={{ body: { padding: 12 } }}
-                        >
-                          <ParamEditor
-                            value={module.kwargs}
-                            onChange={(newKwargs) => updateEnvModule(index, { kwargs: newKwargs })}
-                            palette={palette}
-                          />
-                        </Card>
-                      </div>
+                      <ParamEditor
+                        value={module.kwargs}
+                        onChange={newKwargs => updateEnvModule(index, { kwargs: newKwargs })}
+                        palette={palette}
+                      />
                     </Panel>
                   ))}
                 </Collapse>
@@ -429,15 +330,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
             </Card>
 
             {/* Agent 区域 */}
-            <Card
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-              }}
-              styles={{ body: { padding: '16px 20px' } }}
-            >
+            <Card className="as-editor-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <UserOutlined style={{ color: palette.successForeground }} />
                 <Text strong style={{ fontSize: 14 }}>{t('initConfig.agentConfig')}</Text>
@@ -449,49 +342,18 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                 <Table
                   dataSource={agents.map((agent, index) => ({ ...agent, _index: index }))}
                   rowKey="agent_id"
-                  pagination={false}
+                  scroll={{ x: 580 }}
+                  pagination={agents.length > 10 ? {
+                    pageSize: 10, size: 'small', showSizeChanger: false, showLessItems: true,
+                  } : false}
                   size="small"
                   expandable={{
                     expandedRowRender: (record) => (
-                      <div style={{ padding: 12 }}>
-                        <Card
-                          size="small"
-                          title={t('initConfig.kwargs')}
-                          style={{
-                            marginBottom: 12,
-                            borderRadius: 8,
-                            background: palette.editorBackground,
-                            border: `1px solid ${palette.panelBorder}`,
-                          }}
-                          styles={{ body: { padding: 12 } }}
-                        >
-                          <ParamEditor
-                            value={record.kwargs}
-                            onChange={(newKwargs) => updateAgent(record._index, { kwargs: newKwargs })}
-                            palette={palette}
-                          />
-                        </Card>
-                        {record.kwargs?.profile && (
-                          <Card
-                            size="small"
-                            title="Profile"
-                            style={{
-                              borderRadius: 8,
-                              background: palette.editorBackground,
-                              border: `1px solid ${palette.panelBorder}`,
-                            }}
-                            styles={{ body: { padding: 12 } }}
-                          >
-                            <ParamEditor
-                              value={record.kwargs.profile}
-                              onChange={(newProfile) =>
-                                updateAgentKwargs(record._index, 'profile', newProfile)
-                              }
-                              palette={palette}
-                            />
-                          </Card>
-                        )}
-                      </div>
+                      <ParamEditor
+                        value={record.kwargs}
+                        onChange={newKwargs => updateAgent(record._index, { kwargs: newKwargs })}
+                        palette={palette}
+                      />
                     ),
                   }}
                   columns={[
@@ -520,7 +382,9 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                     },
                     {
                       title: t('initConfig.actions'),
-                      width: 80,
+                      // Center on the action column above (17px panel inset + 16px button radius).
+                      width: 66,
+                      align: 'center',
                       render: (_, record) => (
                         <Popconfirm
                           title={t('initConfig.removeAgent')}
@@ -528,7 +392,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                           okText={t('initConfig.confirm')}
                           cancelText={t('initConfig.cancel')}
                         >
-                          <Button size="small" danger icon={<DeleteOutlined />} />
+                          <Button className="as-param-remove" type="text" aria-label={t('initConfig.removeAgent')} icon={<DeleteOutlined />} />
                         </Popconfirm>
                       ),
                     },

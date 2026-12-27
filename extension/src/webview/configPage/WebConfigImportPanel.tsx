@@ -1,13 +1,11 @@
 import * as React from 'react';
-import { Alert, Button, Checkbox, Modal, Space, Tooltip, Typography } from 'antd';
-import { CloudDownloadOutlined, CopyOutlined, LinkOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Modal, Space, Spin, Tooltip, Typography } from 'antd';
+import { ArrowRightOutlined, CloudDownloadOutlined, CopyOutlined, LinkOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
-import type { VscodeThemePalette } from '../theme';
 import { formatGatewayClaudeModels } from '../../services/webConfigGatewayImport';
-import type { ClaudeCodeConfigValues } from './claudeCodeTypes';
 import type { ConfigValues, ImportedModelOptions, EasyPaperConfigValues, VSCodeAPI } from './types';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 export type WebImportGatewayProviderDraft = {
   name: string;
@@ -29,7 +27,8 @@ export type WebImportGatewayProviderDraft = {
 export type WebImportCliTargets = { claude: boolean; codex: boolean };
 
 export type DeviceAuthState = {
-  status: 'idle' | 'starting' | 'waiting' | 'polling';
+  status: 'idle' | 'starting' | 'waiting' | 'polling' | 'failed';
+  error?: string;
   userCode?: string;
   verificationUri?: string;
   verificationUriComplete?: string;
@@ -39,19 +38,15 @@ export type DeviceAuthState = {
 
 export type PendingWebImport = {
   config?: Partial<ConfigValues>;
-  claudeConfig?: Partial<ClaudeCodeConfigValues>;
   easyPaperConfig?: Partial<EasyPaperConfigValues>;
   gatewayProvider?: WebImportGatewayProviderDraft;
   gatewayProviderHasApiKey?: boolean;
   modelOptions?: ImportedModelOptions;
   authPath?: string;
-  codexConfiguredByUser?: boolean;
-  claudeConfiguredByUser?: boolean;
 };
 
 type Props = {
   t: TFunction;
-  palette: VscodeThemePalette;
   vscode: VSCodeAPI;
   deviceAuth: DeviceAuthState;
   pendingImport: PendingWebImport | null;
@@ -60,9 +55,7 @@ type Props = {
   onCancel: () => void;
   onConfirm: (imported: PendingWebImport, targets: WebImportCliTargets) => void;
   onDismissConfirm: () => void;
-  notify: (type: 'success' | 'error', message: string, description?: string) => void;
-  prominent?: boolean;
-  compact?: boolean;
+  guided?: boolean;
 };
 
 export function WebConfigImportPanel({
@@ -75,29 +68,26 @@ export function WebConfigImportPanel({
   onCancel,
   onConfirm,
   onDismissConfirm,
-  notify,
-  prominent = false,
-  compact = false,
+  guided = false,
 }: Props) {
-  const copyToClipboard = React.useCallback(
-    (value: string, message: string) => {
-      void navigator.clipboard.writeText(value).then(() => {
-        notify('success', message);
-      });
-    },
-    [notify]
-  );
+  const [copyStatus, setCopyStatus] = React.useState('');
+  const { userCode } = deviceAuth;
+  React.useEffect(() => { setCopyStatus(''); }, [userCode]);
+  const loginUrl = deviceAuth.verificationUriComplete || deviceAuth.verificationUri;
+  const copyToClipboard = async (value: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus(message);
+    } catch {
+      setCopyStatus(t('configPage.webImport.copyFailed'));
+    }
+  };
 
-  const importBusy = deviceAuth.status === 'starting' || deviceAuth.status === 'polling';
   const gateway = pendingImport?.gatewayProvider;
 
-  const userConfiguredCodex = Boolean(pendingImport?.codexConfiguredByUser);
-  const userConfiguredClaude = Boolean(pendingImport?.claudeConfiguredByUser);
-  const existingConfigDetected = userConfiguredCodex || userConfiguredClaude;
   const [targets, setTargets] = React.useState<WebImportCliTargets>({ claude: false, codex: false });
   React.useEffect(() => {
-    setTargets({ claude: Boolean(pendingImport?.gatewayProvider) && !pendingImport?.claudeConfiguredByUser,
-      codex: Boolean(pendingImport?.gatewayProvider) && !pendingImport?.codexConfiguredByUser });
+    setTargets({ claude: false, codex: false });
   }, [pendingImport]);
 
   const handleApply = () => { if (pendingImport) { onConfirm(pendingImport, targets); } };
@@ -105,6 +95,9 @@ export function WebConfigImportPanel({
   return (
     <>
       <Modal
+        className="as-import-dialog"
+        width={660}
+        centered
         open={Boolean(pendingImport)}
         title={t('configPage.webImport.confirmTitle')}
         okText={t('configPage.webImport.confirmApply')}
@@ -118,35 +111,13 @@ export function WebConfigImportPanel({
       >
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Text type="secondary">{t('configPage.webImport.confirmDesc')}</Text>
-          {existingConfigDetected ? (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ borderRadius: 8 }}
-              message={t('configPage.webImport.overwriteWarningTitle')}
-              description={
-                <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                  <Text style={{ fontSize: 12 }}>
-                    {[
-                      userConfiguredCodex ? 'Codex' : '',
-                      userConfiguredClaude ? 'Claude Code' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' / ')}
-                    {' · '}
-                    {t('configPage.webImport.overwriteWarningDesc')}
-                  </Text>
-                </Space>
-              }
-            />
-          ) : null}
           {gateway ? <Space direction="vertical" size={6}>
             <Text strong>{t('configPage.webImport.applyTargets')}</Text>
             <Checkbox disabled={applying} checked={targets.claude} onChange={(event) => setTargets((previous) => ({ ...previous, claude: event.target.checked }))}>{t('configPage.webImport.applyClaude')}</Checkbox>
             <Checkbox disabled={applying} checked={targets.codex} onChange={(event) => setTargets((previous) => ({ ...previous, codex: event.target.checked }))}>{t('configPage.webImport.applyCodex')}</Checkbox>
-            <Text type="secondary" style={{ fontSize: 12 }}>{t('configPage.webImport.inventoryHint')}</Text>
+            <Text type="secondary" style={{ fontSize: 14 }}>{t('configPage.webImport.inventoryHint')}</Text>
           </Space> : null}
-          <Text strong style={{ fontSize: 12 }}>
+          <Text strong style={{ fontSize: 14 }}>
             {t('configPage.webImport.sectionSimulation')}
           </Text>
           <Text>
@@ -161,7 +132,7 @@ export function WebConfigImportPanel({
           </Text>
           {gateway ? (
             <>
-              <Text strong style={{ fontSize: 12, marginTop: 4 }}>
+              <Text strong style={{ fontSize: 14, marginTop: 4 }}>
                 {t('configPage.webImport.sectionGateway')}
               </Text>
               <Text>
@@ -209,7 +180,7 @@ export function WebConfigImportPanel({
               ) : null}
             </>
           ) : null}
-          <Text strong style={{ fontSize: 12, marginTop: 4 }}>
+          <Text strong style={{ fontSize: 14, marginTop: 4 }}>
             {t('configPage.webImport.sectionEasyPaper')}
           </Text>
           <Text>
@@ -221,121 +192,66 @@ export function WebConfigImportPanel({
         </Space>
       </Modal>
 
-      {prominent && !compact ? (
-        <div style={{ marginBottom: 16 }}>
-          <Title level={5} style={{ margin: '0 0 8px', fontSize: 14 }}>
-            {t('configPage.webImport.prominentTitle')}
-          </Title>
-          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 12 }}>
-            {t('configPage.webImport.prominentDesc')}
-          </Text>
-        </div>
-      ) : null}
+      <Tooltip title={deviceAuth.authPath ? t('configPage.webImport.cachedTooltip', { path: deviceAuth.authPath }) : undefined}>
+        <Button
+          type="text"
+          icon={deviceAuth.authPath ? <CheckCircleOutlined /> : <CloudDownloadOutlined />}
+          onClick={onStart}
+        >
+          <span>{t('configPage.webImport.button')}{guided && <small>{t('configPage.setupGuide.webHint')}</small>}</span>
+          {guided && <ArrowRightOutlined />}
+        </Button>
+      </Tooltip>
 
-      <div style={{ marginBottom: compact ? 0 : 14, display: compact ? 'inline-flex' : undefined, alignItems: compact ? 'center' : undefined }}>
-        <Space wrap={!compact} align="center" size={compact ? 8 : undefined}>
-          <Tooltip
-            title={
-              deviceAuth.authPath
-                ? t('configPage.webImport.cachedTooltip', { path: deviceAuth.authPath })
-                : undefined
-            }
-          >
-            <Button
-              type={prominent && !compact ? 'primary' : 'default'}
-              size="middle"
-              icon={deviceAuth.authPath ? <CheckCircleOutlined /> : <CloudDownloadOutlined />}
-              loading={importBusy}
-              onClick={onStart}
-              style={
-                deviceAuth.authPath
-                  ? {
-                      borderColor: 'var(--vscode-charts-green, #3fb950)',
-                      color: 'var(--vscode-charts-green, #3fb950)',
-                    }
-                  : undefined
-              }
-            >
-              {deviceAuth.authPath
-                ? t('configPage.webImport.buttonSignedIn')
-                : t('configPage.webImport.button')}
-            </Button>
-          </Tooltip>
-        </Space>
-      </div>
-
-      {deviceAuth.status !== 'idle' ? (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginTop: compact ? 10 : 0, marginBottom: compact ? 0 : 14, borderRadius: 10 }}
-          message={t('configPage.webImport.deviceTitle')}
-          description={(
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              {deviceAuth.userCode ? (
-                <Text>
-                  {t('configPage.webImport.userCode')}: <code>{deviceAuth.userCode}</code>
-                </Text>
-              ) : null}
-              {deviceAuth.verificationUri ? (
-                <>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {t('configPage.webImport.openedLogin')}
-                  </Text>
-                  <Text style={{ fontSize: 12, wordBreak: 'break-all' }}>
-                    {t('configPage.webImport.loginUrl')}:{' '}
-                    <code>{deviceAuth.verificationUriComplete || deviceAuth.verificationUri}</code>
-                  </Text>
-                </>
-              ) : null}
-              <Space wrap>
-                {deviceAuth.userCode ? (
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined />}
-                    onClick={() =>
-                      copyToClipboard(deviceAuth.userCode || '', t('configPage.webImport.codeCopied'))
-                    }
-                  >
-                    {t('configPage.webImport.copyCode')}
-                  </Button>
-                ) : null}
-                {deviceAuth.verificationUri ? (
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined />}
-                    onClick={() =>
-                      copyToClipboard(
-                        deviceAuth.verificationUriComplete || deviceAuth.verificationUri || '',
-                        t('configPage.webImport.linkCopied')
-                      )
-                    }
-                  >
-                    {t('configPage.webImport.copyLoginUrl')}
-                  </Button>
-                ) : null}
-                {deviceAuth.verificationUri ? (
-                  <Button
-                    size="small"
-                    icon={<LinkOutlined />}
-                    onClick={() =>
-                      vscode.postMessage({
-                        command: 'openUrl',
-                        url: deviceAuth.verificationUriComplete || deviceAuth.verificationUri,
-                      })
-                    }
-                  >
-                    {t('configPage.webImport.openLogin')}
-                  </Button>
-                ) : null}
-                <Button size="small" onClick={onCancel}>
-                  {t('configPage.webImport.cancel')}
+      <Modal
+        className="as-import-dialog"
+        title={t('configPage.webImport.deviceTitle')}
+        open={deviceAuth.status !== 'idle' && !pendingImport}
+        centered
+        width={520}
+        maskClosable={false}
+        onCancel={onCancel}
+        footer={
+          <Space wrap>
+            <Button onClick={onCancel}>{t('configPage.webImport.cancel')}</Button>
+            {deviceAuth.status === 'failed' && (
+              <Button type="primary" onClick={onStart}>{t('configPage.webImport.retry')}</Button>
+            )}
+            {loginUrl && (
+              <Button type="primary" icon={<LinkOutlined />}
+                onClick={() => vscode.postMessage({ command: 'openUrl', url: loginUrl })}>
+                {t('configPage.webImport.openLogin')}
+              </Button>
+            )}
+          </Space>
+        }
+      >
+        {deviceAuth.status === 'failed' ? (
+          <Alert showIcon type="error" message={t('configPage.webImport.failed')} description={deviceAuth.error} />
+        ) : loginUrl ? (
+          <>
+            <p>{t('configPage.webImport.openedLogin')}</p>
+            {userCode && (
+              <div className="as-login-code">
+                <strong aria-label={t('configPage.webImport.userCode')}>{userCode}</strong>
+                <Button icon={<CopyOutlined />}
+                  onClick={() => copyToClipboard(userCode, t('configPage.webImport.codeCopied'))}>
+                  {t('configPage.webImport.copyCode')}
                 </Button>
-              </Space>
-            </Space>
-          )}
-        />
-      ) : null}
+              </div>
+            )}
+            <div className="as-login-url">
+              <span>{loginUrl}</span>
+              <Button type="text" icon={<CopyOutlined />} title={t('configPage.webImport.copyLoginUrl')}
+                aria-label={t('configPage.webImport.copyLoginUrl')}
+                onClick={() => copyToClipboard(loginUrl, t('configPage.webImport.linkCopied'))} />
+            </div>
+            <span role="status">{copyStatus}</span>
+          </>
+        ) : (
+          <Space role="status"><Spin size="small" />{t('configPage.webImport.connecting')}</Space>
+        )}
+      </Modal>
     </>
   );
 }

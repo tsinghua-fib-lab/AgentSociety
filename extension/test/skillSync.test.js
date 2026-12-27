@@ -20,6 +20,7 @@ function loadManagerClass() {
     process,
     require: (name) => {
       if (['fs', 'path', 'os'].includes(name)) return require(name);
+      if (name === './i18n') return { localize: key => key };
       if (name === './shared/outputChannels') {
         return { getMainOutputChannel: () => ({ appendLine() {}, show() {} }) };
       }
@@ -106,7 +107,7 @@ test('restore rejects path-like snapshot tags', () => {
   const manager = makeManager(bundle.root);
   const result = manager.restoreSnapshot(workspace, 'agentsociety-demo', '../escape');
   assert.equal(result.success, false);
-  assert.match(result.message, /tag/);
+  assert.equal(result.message, 'extension.snapshot.invalidTag');
 });
 
 test('failed installation restores the workspace skill', (t) => {

@@ -49,6 +49,10 @@ export default {
         fetchFailed: "获取模板失败"
     },
     sidebar: {
+        profile: "画像",
+        context: "上下文",
+        status: "状态",
+        agentContext: "智能体上下文",
         name: "名称",
         type: "类型",
         description: "描述"

@@ -15,11 +15,10 @@ logger = get_logger()
 
 
 def read_hypothesis_info(hyp_dir: Path) -> str | None:
-    """Read hypothesis information from HYPOTHESIS.md
+    """以 UTF-8 读取假设目录中的 HYPOTHESIS.md。
 
-    :param hyp_dir: Path to hypothesis directory
-
-    :returns: Hypothesis markdown content or None if file doesn't exist
+    :param hyp_dir: 假设根目录。
+    :returns: 假设说明原文，文件不存在时为 None。
     """
     hyp_md = hyp_dir / "HYPOTHESIS.md"
     if hyp_md.exists():
@@ -28,11 +27,10 @@ def read_hypothesis_info(hyp_dir: Path) -> str | None:
 
 
 def read_experiment_info(exp_dir: Path) -> str | None:
-    """Read experiment information from EXPERIMENT.md
+    """读取实验目录中的 EXPERIMENT.md。
 
-    :param exp_dir: Path to experiment directory
-
-    :returns: Experiment markdown content or None if file doesn't exist
+    :param exp_dir: 实验根目录。
+    :returns: 实验说明原文，文件不存在时为 None。
     """
     exp_md = exp_dir / "EXPERIMENT.md"
     if exp_md.exists():
@@ -41,11 +39,10 @@ def read_experiment_info(exp_dir: Path) -> str | None:
 
 
 def read_sim_settings(hyp_dir: Path) -> dict[str, Any]:
-    """Read SIM_SETTINGS.json
+    """加载假设级的 SIM_SETTINGS.json。
 
-    :param hyp_dir: Path to hypothesis directory
-
-    :returns: SIM_SETTINGS dictionary or empty dict if file doesn't exist
+    :param hyp_dir: 假设根目录。
+    :returns: 仿真设置，文件不存在或读取失败时为空字典。
     """
     sim_settings_file = hyp_dir / "SIM_SETTINGS.json"
     if sim_settings_file.exists():
@@ -57,11 +54,10 @@ def read_sim_settings(hyp_dir: Path) -> dict[str, Any]:
 
 
 def read_init_config(exp_dir: Path) -> dict[str, Any] | None:
-    """Read init_config.json from experiment init directory
+    """加载实验初始化目录下的 init_config.json。
 
-    :param exp_dir: Path to experiment directory
-
-    :returns: Init config dictionary or None if file doesn't exist
+    :param exp_dir: 包含 init 子目录的实验根目录。
+    :returns: 初始化配置，文件不存在或读取失败时为 None。
     """
     init_config_file = exp_dir / "init" / "init_config.json"
     if init_config_file.exists():
@@ -98,18 +94,14 @@ def get_experiment_paths(
     experiment_id: str,
     run_id: str = "run",
 ) -> dict[str, Path]:
-    """Get all relevant paths for an experiment
+    """根据假设、实验和运行标识构造配置、日志及进程记录路径。
 
-    :param workspace_path: Path to workspace directory
-    :param hypothesis_id: Hypothesis ID (e.g., '1', '2')
-    :param experiment_id: Experiment ID (e.g., '1', '2')
-
-    :returns: Dictionary with all relevant paths
-    Note:
-        Simplified structure: init/ directory contains config files directly
-        - init/config_params.py - Parameter generation script
-        - init/init_config.json - Experiment configuration
-        - init/steps.yaml - Execution steps
+    :param workspace_path: 包含各假设目录的工作区路径。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :param run_id: 实验输出子目录名，不得指向 init 目录或符号链接。
+    :returns: 逻辑名称到目录和文件路径的映射。
+    :raises ValueError: 任一标识不符合目录命名要求或运行目录不可用。
     """
     hypothesis_id = _safe_segment(hypothesis_id, "hypothesis_id")
     experiment_id = _safe_segment(experiment_id, "experiment_id")
@@ -143,13 +135,12 @@ def validate_experiment_exists(
     hypothesis_id: str,
     experiment_id: str,
 ) -> dict[str, Any]:
-    """Validate that an experiment directory structure exists
+    """依次确认假设和实验路径存在。
 
-    :param workspace_path: Path to workspace directory
-    :param hypothesis_id: Hypothesis ID (e.g., '1', '2')
-    :param experiment_id: Experiment ID (e.g., '1', '2')
-
-    :returns: Dictionary with validation result and error message if any
+    :param workspace_path: 包含各假设目录的工作区路径。
+    :param hypothesis_id: 待分析的假设标识。
+    :param experiment_id: 实验标识。
+    :returns: 校验状态及各路径字符串，失败时包含原因。
     """
     paths = get_experiment_paths(workspace_path, hypothesis_id, experiment_id)
 

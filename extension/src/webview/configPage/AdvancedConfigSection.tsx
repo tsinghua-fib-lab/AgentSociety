@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  Button,
   Form,
   Input,
   InputNumber,
@@ -15,7 +16,7 @@ import type { ConfigValues, ValidationState, EasyPaperConfigValues } from './typ
 import { ValidationAction } from './ValidationAction';
 import { PythonEnvironmentPicker, type PythonEnvironmentOption } from './PythonEnvironmentPicker';
 import { EnvLlmModelField } from './EnvLlmModelField';
-import { ThinkingSelect, LlmApiTypeField } from './ThinkingSelect';
+import { ModelOptions } from './ThinkingSelect';
 import { EasyPaperConfigSection } from './EasyPaperConfigSection';
 import { tabBodyStyle } from './configPageStyles';
 import {
@@ -27,7 +28,7 @@ import { ENV_LLM_SLOT } from './envLlmSlots';
 
 const { Text } = Typography;
 
-export type AdvancedTopTab = 'models' | 'python' | 'easypaper';
+export type AdvancedTopTab = 'models' | 'embedding' | 'python' | 'easypaper';
 
 type SpecializedLlmKind = 'coder' | 'embedding';
 
@@ -125,7 +126,6 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
       disabledReason={blockedByKind[kind]}
       onValidate={() => onValidate(kind)}
       label={t('configPage.validate')}
-      size="small"
       primary={false}
     />
   );
@@ -143,42 +143,61 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
   const embeddingBase = (effectiveValues.embeddingApiBase || effectiveValues.llmApiBase || '').trim();
   const embeddingKey = (effectiveValues.embeddingApiKey || effectiveValues.llmApiKey || '').trim();
 
-  const modelTabItems = [
+  const [editCoder, setEditCoder] = React.useState(false);
+  const usesDefault = ![
+    effectiveValues.coderLlmApiBase, effectiveValues.coderLlmApiKey, effectiveValues.coderLlmModel,
+    effectiveValues.coderLlmThinking, effectiveValues.coderLlmTemperature, effectiveValues.coderLlmApiType,
+    effectiveValues.coderLlmThinkingFormat,
+  ].some(value => value?.trim());
+
+  const topTabItems = [
     {
-      key: 'coder',
+      key: 'models',
       label: tabLabelWithStatus(t('configPage.coder.shortTitle'), 'coder'),
-      children: (
+      children: usesDefault && !editCoder ? (
+        <div data-guide="coder" className="as-coder-default">
+          <div>
+            <Text type="secondary">{t('configPage.coder.inherited')}</Text>
+            <strong>{defaultLlmModel}</strong>
+          </div>
+          <Button onClick={() => setEditCoder(true)}>{t('configPage.coder.customize')}</Button>
+        </div>
+      ) : (
         <div style={tabBodyStyle}>
-          <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
+          <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
             {t('configPage.coder.hint')}
           </Text>
-          <Form.Item name="coderLlmApiBase" label={t('configPage.coder.apiBase')} style={{ marginBottom: 12 }}>
-            <Input placeholder={linkedBasePlaceholder} />
-          </Form.Item>
-          <Form.Item name="coderLlmApiKey" label={t('configPage.coder.apiKey')} style={{ marginBottom: 12 }}>
-            <Input.Password placeholder={linkedKeyPlaceholder} autoComplete="off" />
-          </Form.Item>
-          <Form.Item
-            name="coderLlmModel"
-            label={t('configPage.coder.model')}
-            style={{ marginBottom: 12 }}
-          >
-            <EnvLlmModelField
-              t={t}
-              placeholder={t('configPage.coder.modelPlaceholder', { model: defaultLlmModel })}
-              {...slotFetchProps(ENV_LLM_SLOT.coder, coderBase, coderKey)}
-            />
-          </Form.Item>
-          <Form.Item
-            name="coderLlmThinking"
-            label={t('configPage.coder.thinking')}
-            tooltip={t('configPage.coder.thinkingHint')}
-            style={{ marginBottom: 12 }}
-          >
-            <ThinkingSelect t={t} scope="coder" />
-          </Form.Item>
-          <LlmApiTypeField t={t} scope="coder" />
-          {renderValidationAction('coder')}
+          <details data-guide="coderConnection" className="as-model-endpoint">
+            <summary>
+              {t(effectiveValues.coderLlmApiBase || effectiveValues.coderLlmApiKey
+                ? 'configPage.llm.customConnection'
+                : 'configPage.llm.defaultConnection')}
+            </summary>
+            <div className="as-model-pair as-model-credentials">
+              <Form.Item layout="vertical" name="coderLlmApiBase" label={t('configPage.llm.apiBase')}>
+                <Input placeholder={linkedBasePlaceholder} />
+              </Form.Item>
+              <Form.Item layout="vertical" name="coderLlmApiKey" label={t('configPage.llm.apiKey')}>
+                <Input.Password placeholder={linkedKeyPlaceholder} autoComplete="off" />
+              </Form.Item>
+            </div>
+          </details>
+          <div data-guide="coder" className="as-model-main">
+            <Form.Item
+              layout="vertical"
+              name="coderLlmModel"
+              label={t('configPage.llm.modelName')}
+            >
+              <EnvLlmModelField
+                action={renderValidationAction('coder')}
+                t={t}
+                placeholder={t('configPage.coder.modelPlaceholder', { model: defaultLlmModel })}
+                {...slotFetchProps(ENV_LLM_SLOT.coder, coderBase, coderKey)}
+              />
+            </Form.Item>
+          </div>
+          <ModelOptions t={t} scope="coder" />
+          {usesDefault && <Button type="link" onClick={() => setEditCoder(false)}>{t('configPage.coder.inherited')}</Button>}
         </div>
       ),
     },
@@ -187,47 +206,43 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
       label: tabLabelWithStatus(t('configPage.advanced.embedding.shortTitle'), 'embedding'),
       children: (
         <div style={tabBodyStyle}>
-          <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
+          <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
             {t('configPage.advanced.embedding.hint')}
           </Text>
-          <Form.Item name="embeddingApiBase" label={t('configPage.advanced.embedding.apiBase')}>
-            <Input placeholder={linkedBasePlaceholder} />
-          </Form.Item>
-          <Form.Item name="embeddingApiKey" label={t('configPage.advanced.embedding.apiKey')}>
-            <Input.Password placeholder={linkedKeyPlaceholder} autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="embeddingModel" label={t('configPage.advanced.embedding.model')}>
-            <EnvLlmModelField
-              t={t}
-              placeholder={t('configPage.advanced.embedding.modelPlaceholder')}
-              {...slotFetchProps(ENV_LLM_SLOT.embedding, embeddingBase, embeddingKey)}
-            />
-          </Form.Item>
-          <Form.Item name="embeddingDims" label={t('configPage.advanced.embedding.dims')}>
-            <InputNumber
-              min={64}
-              max={4096}
-              style={{ width: '100%' }}
-              placeholder={t('configPage.advanced.embedding.dimsPlaceholder')}
-            />
-          </Form.Item>
+          <details data-guide="vectorConnection" className="as-model-endpoint">
+            <summary>
+              {t(effectiveValues.embeddingApiBase || effectiveValues.embeddingApiKey
+                ? 'configPage.llm.customConnection'
+                : 'configPage.llm.defaultConnection')}
+            </summary>
+            <div className="as-model-pair as-model-credentials">
+              <Form.Item layout="vertical" name="embeddingApiBase" label={t('configPage.llm.apiBase')}>
+                <Input placeholder={linkedBasePlaceholder} />
+              </Form.Item>
+              <Form.Item layout="vertical" name="embeddingApiKey" label={t('configPage.llm.apiKey')}>
+                <Input.Password placeholder={linkedKeyPlaceholder} autoComplete="off" />
+              </Form.Item>
+            </div>
+          </details>
+          <div data-guide="vector" className="as-model-pair as-embedding-options">
+            <Form.Item layout="vertical" name="embeddingModel" label={t('configPage.llm.modelName')}>
+              <EnvLlmModelField
+                t={t}
+                placeholder={t('configPage.advanced.embedding.modelPlaceholder')}
+                {...slotFetchProps(ENV_LLM_SLOT.embedding, embeddingBase, embeddingKey)}
+              />
+            </Form.Item>
+            <Form.Item layout="vertical" name="embeddingDims" label={t('configPage.advanced.embedding.dims')}>
+              <InputNumber
+                min={64}
+                max={4096}
+                style={{ width: '100%' }}
+                placeholder={t('configPage.advanced.embedding.dimsPlaceholder')}
+              />
+            </Form.Item>
+          </div>
           {renderValidationAction('embedding')}
         </div>
-      ),
-    },
-  ];
-
-  const topTabItems = [
-    {
-      key: 'models',
-      label: t('configPage.sections.specializedModels'),
-      children: (
-        <>
-          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
-            {t('configPage.sections.inheritHintShort')}
-          </Text>
-          <Tabs size="small" destroyInactiveTabPane={false} items={modelTabItems} />
-        </>
       ),
     },
     {
@@ -235,7 +250,7 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
       label: tabLabelWithStatus(t('configPage.python.title'), 'python'),
       children: (
         <div ref={pythonSectionRef} style={tabBodyStyle}>
-          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 12 }}>
+          <Text type="secondary" style={{ display: 'block', fontSize: 13, marginBottom: 12 }}>
             {t('configPage.python.hint')}
           </Text>
           <PythonEnvironmentPicker
@@ -253,7 +268,7 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
       key: 'easypaper',
       label: (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <FileTextOutlined />
+          <FileTextOutlined aria-hidden />
           EasyPaper
         </span>
       ),
@@ -277,6 +292,8 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
 
   return (
     <Tabs
+      className="as-runtime-tabs"
+      centered
       activeKey={activeTopTab}
       onChange={(key) => onActiveTopTabChange(key as AdvancedTopTab)}
       items={topTabItems}

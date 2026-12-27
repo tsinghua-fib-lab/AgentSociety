@@ -28,7 +28,6 @@ function managerFor(root) {
   manager.ensureWorkspaceGitRepository = () => ({ initialized: false });
   manager.autoCommit = () => {};
   manager.syncClaudeCodeResources = () => ({ success: true, created: [] });
-  manager.copyOfficialOfficeSkills = async () => ({ success: true, downloaded: [] });
   manager.seedClaudePluginMarketplaces = () => ({ success: true, written: false });
   manager.initCustomModules = () => assert.fail('must not regenerate existing custom modules');
   fs.writeFileSync(path.join(root, '.env'), '');
@@ -114,4 +113,23 @@ test('bundled EasyPaper appears in the plugin catalog and repair keeps workspace
   fs.writeFileSync(local, 'Keep my notes');
   manager.installBundledPlugins(root);
   assert.equal(fs.readFileSync(local, 'utf8'), 'Keep my notes');
+});
+
+test('initialization keeps project Claude settings and custom Codex skills links', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-existing-cli-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manager = Object.create(exportsObject.WorkspaceManager.prototype);
+  manager.log = () => {};
+  const file = path.join(root, '.claude', 'settings.json');
+  const link = path.join(root, '.codex', 'skills');
+  fs.mkdirSync(path.dirname(file));
+  fs.mkdirSync(path.dirname(link));
+  fs.mkdirSync(path.join(root, 'my-skills'));
+  fs.symlinkSync('../my-skills', link, 'dir');
+  const local = '{"enabledPlugins":{"paper-toolkit@paper-toolkit":false}}\n';
+  fs.writeFileSync(file, local);
+  assert.equal(manager.seedClaudePluginMarketplaces(root).written, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), local);
+  manager.ensureCodexSkillsLink(root, path.dirname(file));
+  assert.equal(fs.readlinkSync(link), '../my-skills');
 });

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import writeFileAtomic from 'write-file-atomic';
+import { writeCliConfig } from './cliConfigFiles';
 
 export const CODEX_MODEL_CATALOG_FILENAME = 'agentsociety-model-catalog.json';
 export const CODEX_DEFAULT_CONTEXT_WINDOW = 272_000;
@@ -98,13 +98,9 @@ export function buildCodexModelCatalogDocument(entries: CodexCatalogEntry[]): Re
 
 export function writeCodexModelCatalog(options: CodexCatalogWriteOptions): string {
   const catalogPath = resolveCodexModelCatalogPath(options.codexHome);
-  const dir = path.dirname(catalogPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
   const payload = buildCodexModelCatalogDocument(options.entries);
   const json = `${JSON.stringify(payload, null, 2)}\n`;
-  writeFileAtomic.sync(catalogPath, json, { encoding: 'utf8', mode: 0o600 });
+  writeCliConfig(catalogPath, json);
   return catalogPath;
 }
 

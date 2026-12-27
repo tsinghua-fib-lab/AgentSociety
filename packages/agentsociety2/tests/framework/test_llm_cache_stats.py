@@ -200,10 +200,51 @@ def test_society_reports_helper_usage_without_draining_or_double_counting(tmp_pa
     assert society._helper is None
     client = society._get_helper()._dispatcher
     client._record_tokens("m", _Response(_Obj(prompt_tokens=30, completion_tokens=4)))
-    society._token_stats = {"m": {"calls": 1, "input": 10, "output": 2, "cached_input": 0}}
+    society._token_stats = {
+        "m": {"calls": 1, "input": 10, "output": 2, "cached_input": 0}
+    }
     for _ in range(2):
-        assert society.all_token_stats()["m"] == {"calls": 2, "input": 40, "output": 6, "cached_input": 0}
+        assert society.all_token_stats()["m"] == {
+            "calls": 2,
+            "input": 40,
+            "output": 6,
+            "cached_input": 0,
+        }
         saved = society.write_llm_stats_json()
         assert saved["models"] == society.all_token_stats()
         assert saved["helper_side"]["totals"]["calls"] == 1
         assert saved["agent_side"]["totals"]["calls"] == 1
+
+
+def test_society_marks_partial_usage_when_router_times_out(tmp_path):
+    import json
+    from datetime import datetime
+    from unittest.mock import Mock
+
+    from ray.exceptions import GetTimeoutError
+
+    from agentsociety2.society import AgentSociety
+
+    router = Mock()
+    router.get_token_usages.return_value = {
+        "m": _Obj(
+            call_count=1, input_tokens=30, output_tokens=1, cached_input_tokens=20
+        )
+    }
+    society = AgentSociety([], "PersonAgent", router, datetime(2026, 1, 1), tmp_path)
+    society._token_stats = {
+        "m": {"calls": 1, "input": 10, "output": 2, "cached_input": 0}
+    }
+    assert society.cache_hit_rate() == pytest.approx(0.5)
+    assert society.write_llm_stats_json()["totals"]["input"] == 40
+
+    router.get_token_usages.side_effect = GetTimeoutError("timeout")
+    with pytest.raises(GetTimeoutError):
+        society.all_token_stats()
+    saved = society.write_llm_stats_json()
+    assert saved == json.loads(
+        (tmp_path / "LLM_STATS.json").read_text(encoding="utf-8")
+    )
+    assert saved["scope"] == "current_process"
+    assert saved["router_side"]["available"] is False
+    assert saved["totals"] == society.token_stats["m"]

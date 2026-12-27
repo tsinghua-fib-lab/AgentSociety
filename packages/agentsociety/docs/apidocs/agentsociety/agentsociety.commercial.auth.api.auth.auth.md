@@ -197,11 +197,19 @@ Bases: {py:obj}`pydantic.BaseModel`
 ```{autodoc2-docstring} agentsociety.commercial.auth.api.auth.auth.Casdoor.__init__
 ```
 
-````{py:property} sdk
-:canonical: agentsociety.commercial.auth.api.auth.auth.Casdoor.sdk
-:type: casdoor.CasdoorSDK
+````{py:method} exchange_code(code: str) -> str
+:canonical: agentsociety.commercial.auth.api.auth.auth.Casdoor.exchange_code
+:async:
 
-```{autodoc2-docstring} agentsociety.commercial.auth.api.auth.auth.Casdoor.sdk
+```{autodoc2-docstring} agentsociety.commercial.auth.api.auth.auth.Casdoor.exchange_code
+```
+
+````
+
+````{py:method} subject(token: str) -> str
+:canonical: agentsociety.commercial.auth.api.auth.auth.Casdoor.subject
+
+```{autodoc2-docstring} agentsociety.commercial.auth.api.auth.auth.Casdoor.subject
 ```
 
 ````

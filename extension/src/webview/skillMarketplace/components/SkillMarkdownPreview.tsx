@@ -39,7 +39,7 @@ function Mono({ children }: { children: React.ReactNode }) {
   return (
     <Text
       style={{
-        fontSize: 12,
+        fontSize: 13,
         lineHeight: 1.5,
         wordBreak: 'break-word',
         fontFamily: 'var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)',
@@ -60,10 +60,10 @@ function FactRow({ label, value }: SkillFact) {
         alignItems: 'start',
       }}
     >
-      <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.55, paddingTop: 1 }}>
+      <Text type="secondary" style={{ fontSize: 13, lineHeight: 1.55, paddingTop: 1 }}>
         {label}
       </Text>
-      <div style={{ minWidth: 0, fontSize: 12, lineHeight: 1.55 }}>{value}</div>
+      <div style={{ minWidth: 0, fontSize: 13, lineHeight: 1.55 }}>{value}</div>
     </div>
   );
 }
@@ -86,7 +86,7 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
 
     const hooks = meta.hooks;
     if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
-      const entries = Object.entries(hooks as Record<string, unknown>).filter(([, target]) => target != null && target !== '');
+      const entries = Object.entries(hooks as Record<string, unknown>).filter(([, target]) => target !== null && target !== undefined && target !== '');
       if (entries.length > 0) {
         rows.push({
           label: t('skillManagement.skillLifecycle'),
@@ -96,7 +96,7 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
                 const hookLabel = t(`skillManagement.skillHook.${event}`, { defaultValue: event });
                 return (
                   <div key={event} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                    <Text style={{ fontSize: 12, fontWeight: 600 }}>{hookLabel}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: 600 }}>{hookLabel}</Text>
                     <Mono>{stringifyMetaValue(target)}</Mono>
                   </div>
                 );
@@ -123,7 +123,7 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
         label: labelKey ? t(labelKey) : key,
         value: key === 'homepage' || isPathLike(raw)
           ? <Mono>{raw}</Mono>
-          : <Text style={{ fontSize: 12, wordBreak: 'break-word' }}>{raw}</Text>,
+          : <Text style={{ fontSize: 13, wordBreak: 'break-word' }}>{raw}</Text>,
       });
     }
 
@@ -132,7 +132,7 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
 
   if (parts.sentinel === 'empty' && facts.length === 0) {
     return (
-      <Text type="secondary" style={{ fontSize: 12 }}>
+      <Text type="secondary" style={{ fontSize: 13 }}>
         {t('skillManagement.detailNoMarkdownBody')}
       </Text>
     );
@@ -153,11 +153,10 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
           style={{
             borderTop: facts.length > 0 ? `1px solid ${palette.panelBorder}` : undefined,
             paddingTop: facts.length > 0 ? 12 : 0,
-            maxHeight: 280,
-            overflow: 'auto',
+            overflowWrap: 'anywhere',
           }}
         >
-          <MarkdownRenderer content={parts.body} isDark={isDark} style={{ fontSize: 12 }} />
+          <MarkdownRenderer content={parts.body} isDark={isDark} style={{ fontSize: 14 }} />
         </div>
       ) : null}
     </div>

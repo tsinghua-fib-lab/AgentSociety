@@ -1,24 +1,30 @@
-## 用 AI Social Scientist 启动研究
+## 开始第一次研究对话
 
-AI Chat 是协作入口，真正的研究过程发生在工作区产物和可执行实验中。AgentSociety² 将流程组织为七个可以检查和回退的阶段：
+[打开 AI 对话](command:aiSocialScientist.openChat)，选择已登录的助手，试着发送下面这段话。
 
-![AI Social Scientist 研究工作流](../images/ai-social-scientist-workflow.png)
+> 阅读 TOPIC.md，提出一个可以验证的假设。用表格列出实验组、对照组、保持不变的条件和要记录的指标。先给我看方案，等我确认后再运行。
 
-*图：从研究范围界定、假设生成、实验设计和仿真配置，到运行、结果分析与论文草拟。原图来自 [AgentSociety 2 论文](https://arxiv.org/abs/2607.11895)。*
-
-### 第一次任务
-
-> 阅读 `TOPIC.md`，检查工作区目录和当前配置，列出还需要填写的项目，并告诉我从哪个入口操作。
-
-### 打开 AI Chat
-
-打开右侧 **Chat** 面板，选择 Agent / 模型并描述任务：
+以通勤问题为例，检查两组是否只改变了天气、票价和距离是否一致，以及助手如何计算乘公交的人数占比。如果缺少必要信息，请先补充研究问题。
 
 ![开始对话](../images/gif/start-chat.gif)
 
-也可以从侧边栏 **AI 对话**、标题栏聊天控件或命令面板进入：
+### 从研究问题到论文初稿
 
-[打开 AI Chat](command:aiSocialScientist.openChat)
+这次对话涵盖了研究流程的前三步。你和助手一起界定问题、提出假设、设计实验。确认方案后，再配置仿真、运行实验、分析结果，最后起草论文。
+
+每一步都可以回头检查。比如，发现两组通勤者的票价不同，就可以修改仿真配置，重新运行实验。
+
+![AI Social Scientist 研究工作流](../images/ai-social-scientist-workflow.png)
+
+*[AgentSociety 2 论文，图 9](https://arxiv.org/html/2607.11895v2#S4.F9) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)*
+
+### 下次怎么接着做
+
+在同一环境的项目终端运行 `codex resume`，选择原对话。新对话没有原聊天记录。换助手前，可以发这句话：
+
+> 请用 research-pipeline handoff 保存已完成的工作、下一步、待确认事项和相关实验目录。把我确认过、后续还要沿用的决定单独记下，例如固定随机种子。不要写入密钥或聊天记录。
+
+在新对话里说「读取项目交接，先告诉我实验跑到了哪一步，有没有还在运行的任务」。助手会通过 `where-am-i` 查看进度。实验中断时先核对运行状态和检查点，避免重复启动。
 
 ### 分享给同事
 

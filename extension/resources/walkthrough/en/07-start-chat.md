@@ -1,24 +1,30 @@
-## Start Research with the AI Social Scientist
+## Start your first research chat
 
-AI Chat is the collaboration surface; the research itself lives in workspace artifacts and executable experiments. AgentSociety² organizes the process into seven inspectable and revisable stages:
+[Open AI Chat](command:aiSocialScientist.openChat), choose a connected assistant and try this prompt.
 
-![AI Social Scientist research workflow](../images/ai-social-scientist-workflow.png)
+> Read TOPIC.md and propose one testable hypothesis. Make a table of the treatment, control, fixed conditions and measurements. Show me the plan and wait for my approval before running anything.
 
-*Figure: from topic scoping, hypothesis generation, experiment design, and simulation configuration to execution, analysis, and manuscript drafting. Original figure from the [AgentSociety 2 paper](https://arxiv.org/abs/2607.11895).*
-
-### First task
-
-> Read `TOPIC.md`, check the workspace folders and current configuration, list missing settings, and show me where to edit them.
-
-### Open AI Chat
-
-Open the right-side **Chat** panel, choose an agent and a model, and describe the task:
+For the commuter example, check that only the weather changes, that fares and distances stay fixed and that the plan explains how to measure the share of bus riders.
 
 ![Start a chat](../images/gif/start-chat.gif)
 
-You can also enter from **AI Chat** in the sidebar, the title-bar chat control, or the Command Palette:
+### From research question to first draft
 
-[Open AI Chat](command:aiSocialScientist.openChat)
+Your first conversation covers three stages. You define the question, develop a hypothesis with the assistant and design the experiment. Once you approve the design, you can configure the simulation, run it, analyze the results and draft a paper.
+
+You can revisit any stage. If the logs show that fares differed between groups, for example, adjust the simulation settings and rerun the study.
+
+![AI Social Scientist research workflow](../images/ai-social-scientist-workflow.png)
+
+*[AgentSociety 2, Figure 9](https://arxiv.org/html/2607.11895v2#S4.F9) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)*
+
+### Pick up where you left off
+
+Run `codex resume` in the project terminal in the same environment to select a previous chat. A new chat starts without that history. Before switching assistants, try this prompt.
+
+> Use research-pipeline handoff to record verified work, the next action, open questions and the relevant run directory. Save confirmed project decisions such as a fixed random seed separately. Leave out credentials and chat transcripts.
+
+In the new chat, ask the assistant to read the handoff with `where-am-i` and check which experiments are still running. Check the saved step and process status before restarting a run.
 
 ### Share with a colleague
 

@@ -8,45 +8,6 @@ export interface VSCodeAPI {
 }
 
 /**
- * 扩展发送到 Webview 的消息类型
- */
-export interface ExtensionMessage {
-  command: 'update' | 'loadData' | 'initialData';
-  text?: string;
-  settings?: SimSettings;
-  agentClasses?: Record<string, AgentInfo>;
-  envModules?: Record<string, EnvModuleInfo>;
-}
-
-/**
- * Webview 发送到扩展的消息类型
- */
-export interface WebviewMessage {
-  command: 'save' | 'requestData';
-  content?: string;
-}
-
-/**
- * Agent 类信息
- */
-export interface AgentInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-/**
- * Environment 模块类信息
- */
-export interface EnvModuleInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-/**
  * SIM Settings 数据结构
  * 
  * 注意：hypothesis 和 groups 的详细信息已存储在 HYPOTHESIS.md 和 EXPERIMENT.md 中，

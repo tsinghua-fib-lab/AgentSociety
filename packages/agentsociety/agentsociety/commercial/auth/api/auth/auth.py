@@ -1,15 +1,17 @@
-import logging
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 
 import aiohttp
-from casdoor import CasdoorSDK
+import jwt
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from fastapi import HTTPException
 from pydantic import BaseModel
 from starlette.requests import Request
 
 __all__ = [
-    "auth_bearer_token",
     "CasdoorConfig",
+    "auth_bearer_token",
 ]
 
 ROLE = None  # "agentsociety:user"
@@ -28,56 +30,115 @@ class CasdoorConfig(BaseModel):
 
 
 class Casdoor:
-    def __init__(
-        self,
-        config: CasdoorConfig,
-    ):
+    def __init__(self, config: CasdoorConfig):
         self.enabled = config.enabled
-        if not self.enabled:
-            self._sdk = None
-            return
-        self._sdk = CasdoorSDK(
-            endpoint=config.endpoint,
-            client_id=config.client_id,
-            client_secret=config.client_secret,
-            certificate=config.certificate,
-            application_name=config.application_name,
-            org_name=config.org_name,
-        )
-        self._user_cache = {}  # 用户缓存
-        self._cache_expiry = {}  # 缓存过期时间
+        self.config = config
+        self.endpoint = config.endpoint.rstrip("/")
+        self._user_cache = {}
+        self._cache_expiry = {}
 
-    @property
-    def sdk(self) -> CasdoorSDK:
-        assert self._sdk is not None
-        return self._sdk
+    async def _request(self, method: str, path: str, **kwargs) -> dict:
+        """访问配置的 Casdoor 服务，禁止将客户端凭据转发至重定向地址。"""
+        try:
+            async with (
+                aiohttp.ClientSession(
+                    timeout=aiohttp.ClientTimeout(total=10)
+                ) as session,
+                session.request(
+                    method, self.endpoint + path, allow_redirects=False, **kwargs
+                ) as response,
+            ):
+                if response.status in (400, 401, 403, 404):
+                    raise HTTPException(status_code=401, detail="Unauthorized")
+                if response.status != 200:
+                    raise HTTPException(status_code=502, detail="Casdoor unavailable")
+                data = await response.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            raise HTTPException(status_code=502, detail="Casdoor unavailable") from None
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=502, detail="Invalid Casdoor response")
+        return data
+
+    async def exchange_code(self, code: str) -> str:
+        """用一次性授权码换取已验证的访问令牌。
+
+        :param code: 登录回调携带的授权码。
+        :returns: 当前应用的访问令牌。
+        :raises HTTPException: 授权被拒绝或上游不可用。
+        """
+        result = await self._request(
+            "POST",
+            "/api/login/oauth/access_token",
+            data={
+                "grant_type": "authorization_code",
+                "client_id": self.config.client_id,
+                "client_secret": self.config.client_secret,
+                "code": code,
+            },
+        )
+        token = result.get("access_token")
+        if result.get("error") or not isinstance(token, str):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        self.subject(token)
+        return token
+
+    @cached_property
+    def _public_key(self) -> RSAPublicKey:
+        try:
+            certificate = x509.load_pem_x509_certificate(
+                self.config.certificate.encode()
+            )
+            key = certificate.public_key()
+            if isinstance(key, RSAPublicKey):
+                return key
+        except ValueError:
+            pass
+        raise HTTPException(status_code=503, detail="Invalid Casdoor certificate")
+
+    def subject(self, token: str) -> str:
+        """用配置的证书验证签名、应用和有效期，返回用户 ID。
+
+        :param token: Casdoor 签发的 JWT。
+        :raises HTTPException: 令牌无效或证书配置错误。
+        """
+        try:
+            claims = jwt.decode(
+                token,
+                self._public_key,
+                algorithms=["RS256"],
+                audience=self.config.client_id,
+                options={"require": ["sub", "exp"]},
+            )
+        except (jwt.InvalidTokenError, TypeError, ValueError):
+            raise HTTPException(status_code=401, detail="Unauthorized") from None
+        if not claims["sub"]:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        return claims["sub"]
 
     async def get_user_by_id(self, user_id: str):
-        assert self._sdk is not None
-        # 检查缓存是否有效
         now = datetime.now(timezone.utc)
-        if user_id in self._user_cache and self._cache_expiry.get(user_id, now) > now:
+        if user_id in self._user_cache and self._cache_expiry[user_id] > now:
             return self._user_cache[user_id]
 
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{self.sdk.endpoint}/api/get-user",
-                params={
-                    "userId": user_id,
-                    "clientId": self.sdk.client_id,
-                    "clientSecret": self.sdk.client_secret,
-                },
-            ) as res:
-                if res.status != 200:
-                    return None
-                data = await res.json()
-                if data["status"] != "ok":
-                    return None
-
-                # 更新缓存
-                self._user_cache[user_id] = data["data"]
-                self._cache_expiry[user_id] = now + timedelta(seconds=5)
-                return data["data"]
+        result = await self._request(
+            "GET",
+            "/api/get-user",
+            params={
+                "userId": user_id,
+                "clientId": self.config.client_id,
+                "clientSecret": self.config.client_secret,
+            },
+        )
+        user = result.get("data")
+        if (
+            result.get("status") != "ok"
+            or not isinstance(user, dict)
+            or not user.get("id")
+        ):
+            return None
+        self._user_cache[user_id] = user
+        self._cache_expiry[user_id] = now + timedelta(seconds=5)
+        return user
 
 
 async def auth_bearer_token(request: Request):
@@ -98,31 +159,14 @@ async def auth_bearer_token(request: Request):
         # 401 Unauthorized
         raise HTTPException(status_code=401, detail="Unauthorized")
     token = authorization[7:]
-    logging.debug(f"token: {token}")
     if token == DEMO_USER_TOKEN:
         return DEMO_USER_ID
-    claims = None
-    try:
-        claims = casdoor.sdk.parse_jwt_token(token)
-    except Exception:
-        import traceback
-
-        traceback.print_exc()
-        # 401 Unauthorized
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    if claims is None:
-        # 401 Unauthorized
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    logging.debug(f"claim: {claims}")
-    # 从casdoor获取用户角色
-    user = await casdoor.get_user_by_id(claims["sub"])
+    user = await casdoor.get_user_by_id(casdoor.subject(token))
     if user is None:
-        # 401 Unauthorized
         raise HTTPException(status_code=401, detail="Unauthorized")
-    logging.debug(f"user: {user}")
     if ROLE is None:
         return user["id"]
-    roles = user["roles"]
+    roles = user.get("roles") or []
     for role in roles:
         if role["name"] == ROLE and role["isEnabled"]:
             return user["id"]

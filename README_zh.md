@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://agentsociety2.readthedocs.io/">
+  <a href="https://agentsociety2.readthedocs.io/zh-cn/latest/">
     <img src="https://img.shields.io/badge/docs-v2%20(recommended)-brightgreen" alt="Documentation v2">
   </a>
   <a href="https://agentsociety.readthedocs.io/">
@@ -33,7 +33,7 @@
 
 ---
 
-AgentSociety 是面向 LLM 驱动智能体仿真与可执行社会科学研究的框架系列。研究者可以把研究问题、假设与干预转化为可运行的实验：AI Social Scientist 编排研究流程，Silicon Participants 则在仿真中生活。本仓库同时维护推荐使用的 **AgentSociety 2** 与旧版 **AgentSociety 1.x**。
+AgentSociety 是面向 LLM 驱动智能体仿真与可执行社会科学研究的框架系列。研究者可以把研究问题、假设与干预转化为可运行的实验：AI Social Scientist 编排研究流程，Silicon Participants 则在仿真中生活。当前开发以 **AgentSociety 2** 为主，保留旧版 **AgentSociety 1.x** 供参考。
 
 **论文：**
 
@@ -78,7 +78,7 @@ pip install agentsociety2
 
 ![AgentSociety 2 双角色一体化科研环境](extension/resources/walkthrough/images/agentsociety2-dual-role.png)
 
-**文档：** [agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/)
+**文档：** [agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/zh-cn/latest/)
 
 **源码：** [packages/agentsociety2/](./packages/agentsociety2/)
 
@@ -109,7 +109,7 @@ pip install agentsociety
 
 ## 工具
 
-- **AI Social Scientist**（[extension/](./extension/)）：AgentSociety 2 的 VS Code 科研工作台——基于工作区的对话式研究助手、实验配置与运行、回放、技能市场与 MCP 工具配置，详见[使用指南](https://agentsociety2.readthedocs.io/en/latest/user_guide.html)。
+- **AI Social Scientist**（[extension/](./extension/)）：AgentSociety 2 的 VS Code 科研工作台——基于工作区的对话式研究助手、实验配置与运行、回放、技能市场与 MCP 工具配置，详见[使用指南](https://agentsociety2.readthedocs.io/zh-cn/latest/user_guide.html)。
 - **[frontend/](./frontend/)**：React Web 控制台。部分页面仍使用旧版接口；AgentSociety 2 的科研工作台由 VS Code 扩展提供。
 
 ## 仓库目录
@@ -132,44 +132,14 @@ AgentSociety/
 
 ### AgentSociety 2
 
-运行示例前请先配置 LLM 环境变量，例如：
+安装 SDK 后，可在仓库根目录运行[离线回放示例](./packages/agentsociety2/examples/offline/replay_round_trip.py)。它在临时目录写入并读回一条记录，无需模型密钥。
 
 ```bash
-export AGENTSOCIETY_LLM_API_KEY="your-api-key"
-export AGENTSOCIETY_LLM_API_BASE="https://api.openai.com/v1"
-export AGENTSOCIETY_LLM_MODEL="gpt-5.5"
+python packages/agentsociety2/examples/offline/replay_round_trip.py
+# Replay round trip passed.
 ```
 
-```python
-import asyncio
-from datetime import datetime
-from pathlib import Path
-
-from agentsociety2.contrib.env import SimpleSocialSpace
-from agentsociety2.env import CodeGenRouter
-from agentsociety2.society import AgentSociety
-
-
-async def main():
-    # 智能体以 spec 元数据声明；AgentSociety 在 init 时批量创建 workspace
-    agent_specs = [{"id": 1, "profile": {"name": "Alice"}, "config": {}}]
-    env = CodeGenRouter(
-        env_modules=[SimpleSocialSpace(agent_id_name_pairs=[(1, "Alice")])]
-    )
-    society = AgentSociety(
-        agent_specs=agent_specs,
-        agent_class_name="PersonAgent",
-        env_router=env,
-        start_t=datetime.now(),
-        run_dir=Path("run"),
-    )
-    await society.init()
-    print(await society.ask("What's your name?"))
-    await society.close()
-
-
-asyncio.run(main())
-```
+按[快速入门](https://agentsociety2.readthedocs.io/zh-cn/latest/quickstart.html)配置模型并运行两步仿真。运行后可[核对模型用量和回放](https://agentsociety2.readthedocs.io/zh-cn/latest/results.html)。要从其他程序查询实验，请先启动[独立后端并打开 Swagger](https://agentsociety2.readthedocs.io/zh-cn/latest/api/http.html)。
 
 ### AgentSociety 1.x
 
@@ -182,7 +152,7 @@ from agentsociety.simulation import AgentSociety
 ## 环境要求
 
 - Python 3.11.5 – 3.13
-- LLM API Key（OpenAI、Anthropic 或任意 litellm 支持的供应商）
+- 运行仿真或启动独立后端时需要模型服务的 API 密钥。
 
 ## 贡献者
 

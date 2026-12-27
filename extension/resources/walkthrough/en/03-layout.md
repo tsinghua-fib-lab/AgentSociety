@@ -22,18 +22,14 @@ The interface implements the paper's **Interactive Research Environment (IRE)**:
 
 *Conceptual architecture adapted from Figure 4 of the [AgentSociety 2 paper](https://arxiv.org/abs/2607.11895). Human guidance determines the question and review points; tool operations update workspace files and experiments.*
 
-### Sidebar actions
+### Work in the project tree
 
-| Button | Function |
-|--------|----------|
-| ⚙️ Config | Open LLM / API settings |
-| 🔄 Refresh | Reload the project tree |
-| 🗺️ Quick Start | Open this walkthrough |
-| ⬇️ Export | Pack this research project to send to someone else |
-| ⬆️ Import | Open a project archive someone shared with you |
-| 🌐 Language | Switch the extension UI between Chinese and English |
+- **Read or edit**. Click `TOPIC.md` for a preview or right-click and choose **Open Source File** to edit. Tables support sorting, search and copying across pages.
+- **Edit an experiment**. Open its initialization file and expand an environment module. A participant’s ID and name share a row. The trash button removes that pair. Review your changes before saving.
+- **Find missing files**. Refresh the tree. Check Explorer for hidden files and caches.
+- **Find actions**. The sidebar **…** menu opens Quick Start and imports or exports workspaces. Use Settings for models and the Skills entry at the top of the tree for skills.
 
-Skill management is not a toolbar button: click the **Skills** item at the top of the project tree (Agent · Claude · Marketplace), or use the Command Palette. The user guide is also available from the Command Palette.
+[Preview data file](command:aiSocialScientist.previewDataFile) · [Export workspace](command:aiSocialScientist.exportWorkspaceZip)
 
 ### Typical folders
 

@@ -629,3 +629,148 @@ test('gateway start keeps authHeaderMode on the primary upstream', async () => {
   );
   await gateway.stop();
 });
+
+test('stream events preserve split UTF-8 and accept CRLF, multiline data and a trailing event', async () => {
+  const { Readable } = require('node:stream');
+  const { readGatewayEvents } = require('../out/services/gatewayEvents');
+  const messages = [];
+  const input = Buffer.from('event: part\r\ndata: {"text":\r\ndata: "实验🌏"}\r\n\r\ndata: bad\n\ndata: {"last":true}');
+  const source = Readable.from([...input].map(b => Buffer.from([b])));
+  readGatewayEvents(source, (data, event) => messages.push([data, event]));
+  await require('node:events').once(source, 'end');
+  assert.deepEqual(messages, [[{ text: '实验🌏' }, 'part'], [{ last: true }, '']]);
+});
+
+test('gateway accounts for input and final cumulative output after a long stream without changing its bytes', async t => {
+  const start = 'event: message_start\ndata: {"message":{"id":"m1","model":"a","usage":{"input_tokens":9,"cache_read_input_tokens":3}}}\n\n';
+  const delta = n => 'event: message_delta\ndata: {"usage":{"output_tokens":' + n + '}}\n\n';
+  const body = start + delta(2) + ('data: {"text":"' + 'a'.repeat(8192) + '"}\n\n').repeat(140) + delta(12);
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-litellm-response-cost': '0.55' });
+    res.end(body);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const { AiCliGateway } = require('../out/services/aiCliGateway');
+  const gateway = new AiCliGateway();
+  const records = [];
+  gateway.onUsage(record => records.push(record));
+  t.after(async () => { await gateway.stop(); upstream.close(); });
+  const status = await gateway.start({
+    baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test', apiKind: 'anthropic',
+  });
+  const response = await fetch(status.baseUrl + '/v1/messages', {
+    method: 'POST', body: JSON.stringify({ model: 'a', stream: true, messages: [] }),
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
+  });
+  assert.equal((await response.text()) === body, true);
+  assert.equal(records.length, 1);
+  const { requestId, inputTokens, outputTokens, cacheReadTokens, reportedCostUsd } = records[0];
+  assert.deepEqual([requestId, inputTokens, outputTokens, cacheReadTokens, reportedCostUsd], ['m1', 9, 12, 3, 0.55]);
+});
+
+test('an upstream omitting blank event separators still delivers each JSON frame once', async () => {
+  const { Readable } = require('node:stream');
+  const { readGatewayEvents } = require('../out/services/gatewayEvents');
+  const frames = [];
+  const source = Readable.from([Buffer.from('data: {"part":1}\ndata: {"part":2}\ndata: [DONE]\n')]);
+  readGatewayEvents(source, data => frames.push(data.part));
+  await require('node:events').once(source, 'end');
+  assert.deepEqual(frames, [1, 2]);
+});
+
+test('protocol bridges account for the original charge, cache and request ID exactly once', async t => {
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { stream } = JSON.parse(raw);
+    const usage = { prompt_tokens: 12, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 4 }, cost: stream ? 0 : 0.125 };
+    const data = { id: 'chat-id', model: 'example', usage, choices: [] };
+    if (stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const finish = { id: 'chat-id', model: 'example', choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] };
+      res.write('data: ' + JSON.stringify(finish) + '\n\n');
+      res.end('data: ' + JSON.stringify(data) + '\n\ndata: [DONE]\n\n');
+    } else {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ...data, choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }));
+    }
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const { AiCliGateway } = require('../out/services/aiCliGateway');
+  const gateway = new AiCliGateway();
+  t.after(async () => { await gateway.stop(); upstream.close(); });
+  const records = [];
+  gateway.onUsage(record => records.push(record));
+  const config = {
+    baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test',
+    apiKind: 'openai', codexApiFormat: 'openai_chat',
+  };
+  const status = await gateway.start(config);
+  gateway.setOpenaiUpstream(config);
+  for (const route of ['responses', 'messages']) {
+    for (const stream of [true, false]) {
+      const input = route === 'responses' ? { input: 'Hi' } : { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 40 };
+      const response = await fetch(status.baseUrl + '/v1/' + route, {
+        method: 'POST', body: JSON.stringify({ model: 'example', stream, ...input }),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
+      });
+      const body = await response.text();
+      assert.equal(response.status, 200, body);
+      assert.match(body, stream ? /response.completed|message_stop/ : /OK/);
+      assert.equal(records.length, 1);
+      const { requestId, inputTokens, outputTokens, cacheReadTokens, reportedCostUsd } = records.pop();
+      assert.deepEqual([requestId, inputTokens, outputTokens, cacheReadTokens, reportedCostUsd],
+        ['chat-id', 8, 5, 4, stream ? 0 : 0.125]);
+    }
+  }
+});
+
+test('Claude role IDs and configured targets reach the same upstream and usage record', async t => {
+  const { AiCliGateway } = require('../out/services/aiCliGateway');
+  const { getOrCreateGatewayAuthToken } = require('../out/services/aiCliGatewayUpstream');
+  const sent = [];
+  const records = [];
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { model } = JSON.parse(raw);
+    sent.push(model);
+    const data = req.url.includes('chat/completions')
+      ? { choices: [{ message: { role: 'assistant', content: 'OK' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }
+      : { type: 'message', content: [], usage: { input_tokens: 5, output_tokens: 2 } };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ id: 'message-' + sent.length, model, ...data }));
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => upstream.close());
+  for (const apiKind of ['anthropic', 'openai']) {
+    const gateway = new AiCliGateway();
+    gateway.onUsage(record => records.push(record.model));
+    const config = {
+      baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test', apiKind,
+      codexApiFormat: apiKind === 'openai' ? 'openai_chat' : undefined,
+      model: 'glm-5.2', sonnetModel: 'glm-5.2', haikuModel: 'deepseek-v4-flash',
+    };
+    const status = await gateway.start(config);
+    try {
+      const headers = { 'content-type': 'application/json', 'x-api-key': getOrCreateGatewayAuthToken() };
+      const catalog = await (await fetch(status.baseUrl + '/v1/models', { headers })).json();
+      const haiku = catalog.data.find(row => row.display_name === config.haikuModel);
+      for (const [model, expected] of [
+        [haiku.id, config.haikuModel], ['haiku', config.haikuModel],
+        [config.haikuModel, config.haikuModel], [config.haikuModel + '[1M]', config.haikuModel],
+        ['claude-sonnet-4-6', config.model], ['unconfigured', config.model],
+      ]) {
+        const response = await fetch(status.baseUrl + '/v1/messages', {
+          method: 'POST', headers, body: JSON.stringify({ model, stream: false, max_tokens: 16, messages: [] }),
+        });
+        const body = await response.text();
+        assert.equal(response.status, 200, body);
+        assert.equal(sent.shift(), expected, apiKind + ' upstream for ' + model);
+        assert.equal(records.shift(), expected, apiKind + ' usage for ' + model);
+      }
+    } finally {
+      await gateway.stop();
+    }
+  }
+});

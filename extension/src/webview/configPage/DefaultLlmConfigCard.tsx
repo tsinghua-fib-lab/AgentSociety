@@ -1,80 +1,75 @@
 import * as React from 'react';
-import { Alert, Card, Form, Input, Select, Space, Tag, Tooltip } from 'antd';
-import { KeyOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { Button, Form, Input, Select, Tooltip } from 'antd';
+import { EditOutlined, KeyOutlined, QuestionCircleOutlined, UpOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { FormInstance } from 'antd';
 import type { VscodeThemePalette } from '../theme';
 import type { ClaudeModelOption } from './claudeCodeTypes';
 import type { ConfigValues, ValidationState } from './types';
-import { panelCardStyle } from './configPageStyles';
 import { ValidationAction } from './ValidationAction';
-import { EnvLlmModelField } from './EnvLlmModelField';
-import { ThinkingSelect, LlmApiTypeField } from './ThinkingSelect';
+import { EnvLlmModelField, modelKeyTooltip } from './EnvLlmModelField';
+import { ModelOptions } from './ThinkingSelect';
 import { SIM_LLM_PRESETS, matchSimLlmPreset } from './simLlmPresets';
 
 type Props = {
   t: TFunction;
   palette: VscodeThemePalette;
-  isDark: boolean;
   form: FormInstance<ConfigValues>;
   baseUrl: string;
   apiKey: string;
   models: ClaudeModelOption[];
   modelsLoading: boolean;
   modelsError: string | null;
+  modelsMatchConnection: boolean;
   onFetchModels: () => void;
   validationState: ValidationState;
   validateDisabledReason: string | null;
   onValidate: () => void;
-  showIntro?: boolean;
+  guided?: 'credentials' | 'simulation';
 };
 
 export function DefaultLlmConfigCard({
   t,
   palette,
-  isDark,
   form,
   baseUrl,
   apiKey,
   models,
   modelsLoading,
   modelsError,
+  modelsMatchConnection,
   onFetchModels,
   validationState,
   validateDisabledReason,
   onValidate,
-  showIntro = true,
+  guided,
 }: Props) {
   const safeBaseUrl = baseUrl ?? '';
   const safeApiKey = apiKey ?? '';
-  const apiType = Form.useWatch('llmApiType', form) || 'openai';
+  const [editing, setEditing] = React.useState(false);
+  const endpoint = React.useMemo(() => {
+    try { return new URL(safeBaseUrl).host; }
+    catch { return ''; }
+  }, [safeBaseUrl]);
   const presetId = matchSimLlmPreset(safeBaseUrl);
-  const selectedPreset = SIM_LLM_PRESETS.find((preset) => preset.id === presetId);
   const canFetch = Boolean(safeBaseUrl.trim() && safeApiKey.trim());
-  const fetchFingerprintRef = React.useRef('');
-  const connectionFingerprint = `${safeBaseUrl.trim()}::${safeApiKey}::${apiType}`;
+  const showConnection = guided === 'credentials' || editing || !canFetch;
+  const currentConnection = canFetch && modelsMatchConnection;
 
   React.useEffect(() => {
-    const fingerprint = `${safeBaseUrl.trim()}::${safeApiKey}::${apiType}`;
-    if (!canFetch) {
-      if (fetchFingerprintRef.current !== fingerprint) {
-        fetchFingerprintRef.current = fingerprint;
-        onFetchModels();
-      }
-      return;
-    }
-    if (fetchFingerprintRef.current === fingerprint) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      fetchFingerprintRef.current = fingerprint;
+    if (guided === 'credentials' || !canFetch || currentConnection) { return; }
+    if (guided === 'simulation') {
       onFetchModels();
-    }, 800);
+      return;
+    }
+    // Only free-form credential edits need a typing delay.
+    const timer = window.setTimeout(onFetchModels, 800);
     return () => window.clearTimeout(timer);
-  }, [safeApiKey, safeBaseUrl, apiType, canFetch, onFetchModels]);
+  }, [canFetch, currentConnection, onFetchModels, guided]);
 
   const handlePresetChange = (id: string) => {
-    fetchFingerprintRef.current = '';
+    if (presetId === id) { return; }
+    setEditing(true);
     if (id === 'custom') {
       form.setFieldsValue({ llmApiBase: '', llmApiKey: '', llmModel: '' });
       return;
@@ -85,84 +80,74 @@ export function DefaultLlmConfigCard({
     }
     const patch: Partial<ConfigValues> = {
       llmApiBase: preset.baseUrl,
-      llmModel: presetId === preset.id ? form.getFieldValue('llmModel') : '',
+      llmModel: '',
+      llmApiKey: '',
     };
-    if (matchSimLlmPreset(safeBaseUrl) !== preset.id) { patch.llmApiKey = ''; }
     form.setFieldsValue(patch);
   };
 
   return (
-    <Card
-      title={(
-        <Space>
-          <KeyOutlined style={{ color: palette.errorForeground }} />
-          <span>{t('configPage.llm.cardTitle')}</span>
-          {showIntro ? <Tooltip title={t('configPage.pageTabs.simulationIntroBody')}><QuestionCircleOutlined tabIndex={0} /></Tooltip> : null}
-          <Tag color="red" style={{ marginLeft: 4 }}>{t('configPage.llm.requiredTag')}</Tag>
-        </Space>
-      )}
-      style={panelCardStyle(palette)}
-      styles={{ body: { padding: '16px 20px' } }}
-    >
-      <Form.Item label={t('configPage.llm.presetLabel')} style={{ marginBottom: 12 }}>
-        <Select
-          value={presetId}
-          options={SIM_LLM_PRESETS.map((p) => ({
-            value: p.id,
-            label: t(p.labelKey),
-          }))}
-          onChange={handlePresetChange}
-        />
-      </Form.Item>
-      {selectedPreset?.hintKey ? (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12, fontSize: 12 }}
-          message={t(selectedPreset.hintKey)}
-        />
-      ) : null}
-      <Form.Item name="llmApiBase" label={t('configPage.llm.apiBase')}>
-        <Input placeholder={t('configPage.llm.apiBasePlaceholder')} />
-      </Form.Item>
-      <Form.Item
-        name="llmApiKey"
-        label={t('configPage.llm.apiKeyRequired')}
-        rules={[{ required: true, message: t('configPage.notifications.apiKeyMissing') }]}
-        tooltip={t('configPage.llm.apiKeyRequiredHint')}
-      >
-        <Input.Password placeholder={t('configPage.llm.apiKeyPlaceholder')} autoComplete="off" />
-      </Form.Item>
-      <Form.Item name="llmModel" label={t('configPage.llm.modelName')}
-        rules={[{ required: true, whitespace: true, message: t('configPage.llm.modelRequired') }]}>
-        <EnvLlmModelField
-          t={t}
-          models={fetchFingerprintRef.current === connectionFingerprint && canFetch ? models : []}
-          loading={modelsLoading}
-          error={modelsError}
-          canFetch={canFetch}
-          onFetch={() => {
-            fetchFingerprintRef.current = connectionFingerprint;
-            onFetchModels();
-          }}
-          placeholder={t('configPage.llm.modelPlaceholder')}
-        />
-      </Form.Item>
-      <Form.Item
-        name="llmThinking"
-        label={t('configPage.llm.thinking')}
-        tooltip={t('configPage.llm.thinkingHint')}
-      >
-        <ThinkingSelect t={t} scope="default" />
-      </Form.Item>
-      <LlmApiTypeField t={t} scope="default" />
-      <ValidationAction
-        t={t}
-        palette={palette}
-        state={validationState}
-        disabledReason={validateDisabledReason}
-        onValidate={onValidate}
-      />
-    </Card>
+    <section className="as-default-model" aria-label={t('configPage.llm.cardTitle')}>
+      {guided !== 'simulation' && <>
+        <div className="as-provider-bar">
+          <div className="as-provider-picker">
+            <KeyOutlined aria-hidden />
+            <Select
+              aria-label={t('configPage.llm.presetLabel')}
+              className="as-preset-select"
+              showSearch={{ optionFilterProp: 'label' }}
+              value={presetId}
+              popupMatchSelectWidth
+              options={SIM_LLM_PRESETS.map(preset => ({ value: preset.id, label: t(preset.labelKey) }))}
+              onChange={handlePresetChange}
+            />
+            {!showConnection && <span className="as-credential-state">{endpoint || t('configPage.llm.keySaved')}</span>}
+            {!guided && <Tooltip title={t('configPage.pageTabs.simulationIntroBody')}><QuestionCircleOutlined tabIndex={0} /></Tooltip>}
+          </div>
+          {!guided && canFetch && (
+            <Button type="text" aria-expanded={showConnection}
+              onClick={() => setEditing(!showConnection)}
+              icon={showConnection ? <UpOutlined /> : <EditOutlined />}>
+              {t(showConnection ? 'configPage.llm.hideConnection' : 'configPage.llm.editConnection')}
+            </Button>
+          )}
+        </div>
+        <div hidden={!showConnection}>
+          <div className="as-model-pair as-model-credentials">
+            <Form.Item layout="vertical" name="llmApiBase" label={t('configPage.llm.apiBase')}>
+              <Input placeholder={t('configPage.llm.apiBasePlaceholder')} onChange={() => setEditing(true)} />
+            </Form.Item>
+            <Form.Item
+              layout="vertical"
+              name="llmApiKey"
+              label={t('configPage.llm.apiKey')}
+              rules={[{ required: true, message: t('configPage.notifications.apiKeyMissing') }]}
+              tooltip={modelKeyTooltip(t, presetId)}
+            >
+              <Input.Password placeholder={t('configPage.llm.apiKeyPlaceholder')} autoComplete="off" onChange={() => setEditing(true)} />
+            </Form.Item>
+          </div>
+        </div>
+      </>}
+      {guided !== 'credentials' && <div className="as-model-main">
+        <Form.Item layout="vertical" name="llmModel" label={t('configPage.llm.modelName')}
+          rules={[{ required: true, whitespace: true, message: t('configPage.llm.modelRequired') }]}>
+          <EnvLlmModelField
+            t={t}
+            models={currentConnection ? models : []}
+            loading={currentConnection && modelsLoading}
+            error={currentConnection ? modelsError : null}
+            canFetch={canFetch}
+            onFetch={onFetchModels}
+            placeholder={t('configPage.llm.modelPlaceholder')}
+            action={!guided && (
+              <ValidationAction t={t} palette={palette} state={validationState}
+                disabledReason={validateDisabledReason} onValidate={onValidate} />
+            )}
+          />
+        </Form.Item>
+      </div>}
+      {!guided && <ModelOptions t={t} scope="default" />}
+    </section>
   );
 }

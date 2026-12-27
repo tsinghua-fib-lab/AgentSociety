@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from typing_extensions import TypedDict
 
 from agentsociety2 import __version__
 from agentsociety2.backend import api_documentation as _api_documentation
@@ -97,6 +98,14 @@ app = FastAPI(
     description=_api_documentation.API_DESCRIPTION,
     openapi_tags=_api_documentation.OPENAPI_TAGS,
     swagger_ui_parameters=_api_documentation.SWAGGER_UI_PARAMETERS,
+    responses={
+        401: {
+            "description": "后端已启用身份验证，请检查 Authorization 请求头中的 Bearer 令牌。"
+        },
+        403: {
+            "description": "请求来源或工作区不在允许范围内，或远程访问未配置后端令牌。"
+        },
+    },
     version=__version__,
     lifespan=lifespan,
 )
@@ -117,6 +126,10 @@ class BrowserOriginMiddleware:
     """拦截不受信任的浏览器请求（包括 form/simple POST 请求）。"""
 
     def __init__(self, app):
+        """保存后续处理请求的应用。
+
+        :param app: 下游 ASGI 应用。
+        """
         self.app = app
 
     async def __call__(self, scope, receive, send):
@@ -189,6 +202,10 @@ class BackendAuthMiddleware:
     """
 
     def __init__(self, app):
+        """初始化请求认证，并读取服务启动时的后端令牌。
+
+        :param app: 下游 ASGI 应用。
+        """
         self.app = app
         self.token = os.getenv("BACKEND_TOKEN", "").strip()
 
@@ -229,8 +246,23 @@ app.include_router(modules.router)
 app.include_router(agent_skills.router)
 
 
+class ServiceInfo(TypedDict):
+    """后端版本、运行状态及服务入口。"""
+
+    service: str
+    version: str
+    status: str
+    endpoints: dict[str, str]
+
+
+class HealthInfo(TypedDict):
+    """仅表示 HTTP 服务可用，不检查外部模型。"""
+
+    status: str
+
+
 @app.get("/")
-async def root():
+async def root() -> ServiceInfo:
     """:returns: 后端服务基本信息与 endpoints 列表。"""
     return {
         "service": "AI Social Scientist Backend API",
@@ -248,7 +280,7 @@ async def root():
 
 
 @app.get("/health")
-async def health_check():
+async def health_check() -> HealthInfo:
     """:returns: 健康状态。"""
     return {"status": "healthy"}
 

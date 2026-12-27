@@ -16,11 +16,15 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- 插件提供「用量与预算」命令和配置首页入口，可按应用、日期、供应商和模型筛选，查看用量构成、趋势及计划请求费用。
+- 可为 Claude 与 Codex 合计费用设置日预算或月预算。插件在达到 80% 和 100% 时提醒，并显示计划调用预计超出的金额。
 - 插件实验树展示重复批次、登记的请求温度、各随机种子及历次尝试，可从对应尝试打开回放。
 - 仿真支持按角色配置模型采样温度，运行清单记录请求设置，重复实验批次核验温度是否与登记值一致。
 - 实验启动器新增 `plan-batch`、`run-batch` 和 `batch-status`，可冻结配置和步骤、登记连续种子、设置每个种子的尝试上限并核对完成回执。分析指南补充配对比较与缺答分母的处理。
 
 ### Security
+
+- 文档构建升级到 Sphinx 9.2 和 Docutils 0.23.2。前端和扩展更新 probe-image-size、es-toolkit 等依赖，扩展更新 domutils 和 postcss-selector-parser。
 
 - 运行镜像升级 pip 和文档工具使用的 Transformers，同步 Hugging Face Hub 与 SDK 的锁定版本。CodeQL 覆盖扩展随包交付的技能脚本和工作区启动器。
 
@@ -28,12 +32,26 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- 移除仓库根目录对 VS Code 后端端口和编辑器格式的覆盖，保留扩展目录的编译和调试任务。
+- 旧版 Community 0.3.4 使用同仓库的 v1 SDK 1.5.8，改用兼容的 Protobuf、FastEmbed 和 Qdrant。Casdoor 登录保留原有 HTTP 入口，内部调用改用 `await casdoor.exchange_code(code)` 和 `casdoor.subject(token)`。启用认证时必须配置可用的提供方，未启用的部署不受影响。
+
+- CodeGen 进程接收分片消息时只检查新增字节，减少大响应占用事件循环的时间。
+
+- 前端表格组件升级到支持 Ant Design 6 的 Pro Components 3，补齐 WebGPU 依赖，安装时恢复 npm 的同级依赖检查。
+
+- 合并长期记忆时，一次倒序检索所有关键词，保留每个词的匹配上限和结果顺序。读取近期上下文时只复制请求的记录。
+- 本地构建文档请使用 `uv sync --python 3.13 --locked --package agentsociety2 --no-default-groups --extra dev --extra docs`。Python 3.11 和 3.12 上的 `docs` 与 `all` 跳过文档工具，SDK 仍支持 Python 3.11.5 至 3.13。
+- 中英文指南补充按模型核算实验用量的方法，说明恢复运行和路由超时对统计的影响。
+
 - 插件实验树区分单次运行与按种子的重复实验，直接展示步骤结果、回放和失败日志。多组重复实验与历史尝试默认折叠，组设置和原始运行文件可从右键菜单打开。
 
 - 更新前端与扩展的构建依赖，GitHub 工作流使用 `astral-sh/setup-uv 10.4.2`。
 - 补充 `loads_llm_json` 与 `extract_json` 的使用说明，以及 CodeQL 运行脚本的参数与返回值说明。
 
 ### Fixed
+
+- 网关并发刷新不再覆盖实时记录或恢复已清空记录。首页和请求日志统一去重，手动定价与远程参考价分开保存。
+- 费用趋势和计划调用支持部分请求缺少价格或用量的情况。计划费用按可计价请求的均价估算，并标明参与估算的请求数。
 
 - 批次尝试在变更设置后恢复时，插件实验树与 SDK 一致地将其排除在原批次的完成数之外。
 

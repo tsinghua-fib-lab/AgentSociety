@@ -121,7 +121,11 @@ export const ReplayProvider: React.FC<ReplayProviderProps> = ({ children, vscode
           s.selectedAgentHistoryDatasetId ?? schema.primary_agent_state_dataset_id ?? null,
       })),
 
-    setTimeline: (timeline) => setState((s) => ({ ...s, timeline })),
+    setTimeline: (timeline) => setState((s) => {
+      const step = s.timeline[s.currentStep]?.step;
+      const currentStep = step === undefined ? 0 : Math.max(0, timeline.findIndex(point => point.step === step));
+      return { ...s, timeline, currentStep, playback: { ...s.playback, currentStep, isPlaying: false } };
+    }),
 
     setAgentProfiles: (profiles) => {
       const map = new Map<number, AgentProfile>();

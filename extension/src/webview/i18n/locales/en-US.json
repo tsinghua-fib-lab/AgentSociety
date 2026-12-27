@@ -1,6 +1,13 @@
 {
   "initConfig": {
     "add": "Add",
+    "participants": "Participants",
+    "participantName": "Participant name",
+    "participantIdAt": "Participant ID, row {{row}}",
+    "participantNameAt": "Participant name, row {{row}}",
+    "removeParticipant": "Remove participant in row {{row}}",
+    "addParticipant": "Add participant",
+    "removeAt": "Remove item {{row}}",
     "loading": "Loading configuration…",
     "title": "Experiment initialization",
     "subtitle": "Configure environment modules and agent parameters",
@@ -22,55 +29,37 @@
     "cancel": "Cancel",
     "parameters": "Parameters",
     "noAgents": "No agents configured",
-    "kwargs": "Keyword arguments",
     "removeAgent": "Remove this agent?",
     "moduleConfig": "Environment module configuration",
     "agentConfig": "Agent configuration",
-    "moduleType": "Module type: {{type}}",
     "parameterCount_one": "{{count}} parameter",
     "parameterCount_other": "{{count}} parameters"
   },
   "simSettings": {
     "title": "SIM Settings Configuration",
-    "description": "Configure the simulation environment settings for testing this hypothesis",
-    "descriptionDetail": "Configure the agent classes and environment modules that will be used to test this hypothesis in the simulation experiment. These settings define the simulation environment for validating your research hypothesis.",
+    "description": "Select the agents and environment modules for this experiment.",
     "custom": "Custom",
     "builtin": "Built-in",
     "agentClasses": {
-      "title": "Agent Classes",
-      "description": "Select the agent classes that will participate in the simulation to test this hypothesis.",
-      "placeholder": "Select agent classes (multiple selection)",
-      "hint": "Click on a card to view full description",
-      "viewDescription": "View Description",
-      "selected": "Selected",
-      "available": "Available"
+      "title": "Agent Classes"
     },
     "envModules": {
-      "title": "Environment Modules",
-      "description": "Select the environment modules that will be used to create the simulation environment for testing this hypothesis.",
-      "placeholder": "Select environment modules (multiple selection)",
-      "hint": "Click on a card to view full description",
-      "viewDescription": "View Description",
-      "selected": "Selected",
-      "available": "Available"
+      "title": "Environment Modules"
     },
     "save": "Save Settings",
-    "loadDefaults": "Load Defaults",
     "saved": "Settings saved successfully",
     "loading": "Loading agent classes and environment modules...",
-    "note": {
-      "title": "Note:",
-      "text1": "The selected agent classes and environment modules define the simulation environment that will be used to test and validate this hypothesis.",
-      "text2": "These settings determine what types of agents will participate in the simulation and what environmental conditions they will interact with.",
-      "text3": "Changes are saved to your simulation settings file automatically."
-    },
     "descriptionModal": {
       "title": "Description",
       "noDescription": "No description available"
     },
     "close": "Close",
-    "add": "Add",
-    "remove": "Remove"
+    "search": "Search names, classes or descriptions",
+    "unknown": "Unavailable",
+    "empty": "No matches",
+    "offline": "No items available. Check the backend connection and retry.",
+    "details": "About {{name}}",
+    "onlySelected": "Selected only"
   },
   "chat": {
     "title": "AI Assistant",
@@ -124,12 +113,10 @@
     "loading": "Loading prefill parameters...",
     "error": "Error",
     "refresh": "Refresh",
-    "openConfigFile": "Open prefill_params.json",
-    "introHintTitle": "What this view shows",
-    "introHintBody": "Select a module to edit its prefill params, copy an init_config snippet, or test/open custom module source.",
-    "searchPlaceholder": "Search classes...",
-    "noClasses": "No classes found",
-    "selectClass": "Pick a module on the left to read docs and edit prefill params",
+    "openConfigFile": "Parameter file",
+    "searchPlaceholder": "Find by name or class",
+    "noClasses": "No matching results",
+    "selectClass": "Select a module or agent",
     "classInfo": {
       "className": "Class Name",
       "kind": "Kind",
@@ -137,8 +124,8 @@
       "prefillParams": "Prefill Parameters",
       "noPrefillParams": "This class does not have any prefill parameters configured.",
       "hasPrefill": "Has prefill parameters",
-      "envModule": "Environment Module",
-      "agent": "Agent",
+      "envModule": "Environments",
+      "agent": "Agents",
       "builtin": "Built-in",
       "custom": "Custom",
       "test": "Test"
@@ -153,10 +140,10 @@
       "backendDisconnected": "Backend service is not connected, please start the backend service first"
     },
     "dirty": "Unsaved",
-    "clear": "Clear prefill",
+    "clear": "Clear",
     "openSource": "Open source",
     "unsavedConfirm": "Prefill changes are unsaved. Leave anyway?",
-    "editorHint": "Writes to .agentsociety/prefill_params.json for experiment setup and assistants.",
+    "editorHint": "Saved values are reused when setting up experiments.",
     "filter": {
       "all": "All",
       "prefill": "Prefill",
@@ -174,11 +161,6 @@
       "hint": "Copy a module/agent entry you can paste into init_config.json",
       "success": "Copied to clipboard"
     },
-    "snippet": {
-      "title": "init_config snippet",
-      "hint": "Generated from the editor contents — paste into your experiment init config."
-    },
-    "catalogHint": "Select a module to read docs, edit prefill, and copy config snippets",
     "backend": {
       "offlineTitle": "Backend is not running",
       "offlineBody": "This page needs the backend. Start it here, or open settings to check Python / API keys.",
@@ -186,7 +168,115 @@
       "openConfig": "Open settings",
       "started": "Backend started — loading modules…",
       "startFailed": "Could not start the backend. Open settings to check your environment."
-    }
+    },
+    "example": "Use example",
+    "docs": "Guide",
+    "edit": "Parameters",
+    "preview": "Snippet",
+    "resetSearch": "Clear filters",
+    "catalog": {
+      "CommonsTragedyEnv": {
+        "name": "Tragedy of the commons",
+        "summary": "Participants draw from a shared resource pool. If demand exceeds supply, resources are allocated proportionally."
+      },
+      "CommonsTragedyAgent": {
+        "name": "Tragedy of the commons",
+        "summary": "Agent for Tragedy of the Commons game based on AgentSociety2"
+      },
+      "EconomySpace": {
+        "name": "Economy",
+        "summary": "Economy environment for managing agents' currency, income, consumption, and skills."
+      },
+      "EndowmentEffectEnv": {
+        "name": "Endowment effect",
+        "summary": "Endowment Effect experiment environment for collecting WTA and WTP evaluations."
+      },
+      "EventSpace": {
+        "name": "Events",
+        "summary": "Event tracking environment for recording and querying person activities."
+      },
+      "GlobalInformationEnv": {
+        "name": "Shared information",
+        "summary": "Global information environment for shared simulation-wide key-value context."
+      },
+      "ImplicitAssociationTestEnv": {
+        "name": "Implicit association",
+        "summary": "Implicit Association Test environment for measuring implicit associations."
+      },
+      "MobilitySpace": {
+        "name": "Mobility",
+        "summary": "Mobility environment for urban navigation, location tracking, and POI/AOI movement."
+      },
+      "PrisonersDilemmaEnv": {
+        "name": "Prisoner’s dilemma",
+        "summary": "Prisoner's Dilemma game environment for simultaneous cooperation/defection decisions."
+      },
+      "PrisonersDilemmaAgent": {
+        "name": "Prisoner’s dilemma",
+        "summary": "Agent for Prisoner's Dilemma game based on AgentSociety2"
+      },
+      "PublicGoodsEnv": {
+        "name": "Public goods",
+        "summary": "Public Goods game environment for contribution and collective payoff decisions."
+      },
+      "PublicGoodsAgent": {
+        "name": "Public goods",
+        "summary": "Agent for Public Goods Game based on AgentSociety2"
+      },
+      "ReputationGameEnv": {
+        "name": "Reputation game",
+        "summary": "Reputation game environment for donation decisions, reputations, and payoffs."
+      },
+      "SelfEnhancementEnv": {
+        "name": "Self-enhancement",
+        "summary": "Self-Enhancement experiment environment for self-evaluation assessments."
+      },
+      "SelfReferenceEffectEnv": {
+        "name": "Self-reference",
+        "summary": "Self-Reference Effect experiment environment for encoding and recognition memory tasks."
+      },
+      "SimpleSocialSpace": {
+        "name": "Messaging",
+        "summary": "Social communication environment for direct messages and group interactions."
+      },
+      "SocialMediaSpace": {
+        "name": "Social media",
+        "summary": "Social media environment for posts, comments, likes, follows, and feeds."
+      },
+      "TrustGameEnv": {
+        "name": "Trust game",
+        "summary": "Trust Game environment for trustor-trustee transfer and return decisions."
+      },
+      "TrustGameAgent": {
+        "name": "Trust game",
+        "summary": "Agent for Trust Game based on AgentSociety2"
+      },
+      "VolunteerDilemmaEnv": {
+        "name": "Volunteer’s dilemma",
+        "summary": "Volunteer's Dilemma game environment for group volunteer decisions."
+      },
+      "VolunteerDilemmaAgent": {
+        "name": "Volunteer’s dilemma",
+        "summary": "Agent for Volunteer's Dilemma game based on AgentSociety2"
+      },
+      "WeatherEnvironment": {
+        "name": "Weather",
+        "summary": "Onboarding demo: weather and temperature tools."
+      },
+      "LLMDonorAgent": {
+        "name": "Donor",
+        "summary": "Decides whether to donate based on the assigned role and reputation."
+      },
+      "SpecialistAgent": {
+        "name": "Specialist",
+        "summary": "Onboarding demo agent that answers from a configured specialty."
+      },
+      "PersonAgent": {
+        "name": "Person",
+        "summary": "Uses a personal profile, memory and observations to decide what to do next."
+      }
+    },
+    "examplePlaceholder": "Example · not applied"
   },
   "replay": {
     "rows": {
@@ -271,10 +361,26 @@
       "status": "Experiment status",
       "refresh": "Refresh",
       "step": "Step {{current}} / {{total}}",
-      "stepTooltip": "Step {{step}} - {{time}}"
+      "stepTooltip": "Step {{step}} - {{time}}",
+      "previous": "Previous step",
+      "next": "Next step",
+      "play": "Play",
+      "pause": "Pause",
+      "seek": "Replay step",
+      "speed": "Playback speed"
     },
     "map": {
-      "loadFailed": "Map failed to load"
+      "loadFailed": "Map failed to load",
+      "find": "Find an agent by name or ID",
+      "environment": "Environment",
+      "close": "Close agent details",
+      "random": "Random layout",
+      "geo": "Map",
+      "visible": "Agents shown: {{total}}",
+      "zoom": "Zoom {{zoom}}",
+      "empty": "No agents to display",
+      "emptyHint": "Check that the experiment recorded agent state.",
+      "coordinate": "Coordinates"
     },
     "placeholder": {
       "noLocation": "No location data available",
@@ -290,18 +396,19 @@
     "refreshTimeline": "Refresh timeline"
   },
   "configPage": {
+    "loadErrorTitle": "Config page failed to load",
+    "loadErrorHint": "Reload the window and try again. If it still fails, reopen the configuration page.",
     "title": "AI Social Scientist Configuration",
     "subtitle": "Settings are saved to the workspace .env",
     "advancedConfig": "Advanced configuration",
     "loading": "Loading…",
     "envFileLoaded": "Config file: {{path}}",
     "webImport": {
-      "button": "Import from AgentSociety Web",
-      "buttonSignedIn": "Import from AgentSociety Web (signed in)",
+      "button": "Use recommended settings",
       "cachedTooltip": "Login cached at {{path}}. Click to re-import or switch account.",
-      "deviceTitle": "Signing in with Casdoor",
+      "deviceTitle": "Sign in to AgentSociety Web",
       "userCode": "Code",
-      "openedLogin": "Copy the login URL into your browser and complete authorization. The extension will then read the existing API key and model list and fill the form.",
+      "openedLogin": "Open the sign-in page and enter the code if prompted. Return here to review the recommended settings.",
       "loginUrl": "Login URL",
       "openLogin": "Open login page",
       "copyCode": "Copy code",
@@ -309,18 +416,16 @@
       "codeCopied": "Code copied",
       "linkCopied": "Login URL copied",
       "cancel": "Cancel",
-      "success": "Imported AgentSociety Web configuration",
+      "success": "Recommended settings imported",
       "successDesc": "The form has been filled. Review it before saving.",
       "successWithAuthPath": "The form has been filled. Review it before saving. Login credentials were cached at {{path}}",
       "failed": "Import failed",
       "cachedAt": "Credential cache: {{path}}",
       "cachedShort": "Signed in",
-      "confirmTitle": "Confirm import",
-      "confirmDesc": "On confirm: Gateway provider is saved immediately. Simulation LLM only pre-fills the form — write .env in the Save step. EasyPaper is form-only until you save on that step (Skip discards it).",
+      "confirmTitle": "Review recommended settings",
+      "confirmDesc": "Confirm to save the gateway provider. Review and save the simulation and EasyPaper forms separately.",
       "confirmApply": "Confirm import",
       "confirmCancel": "Cancel",
-      "prominentTitle": "Import configuration (recommended)",
-      "prominentDesc": "Fiblab users can pull API key, models, and Literature MCP from AgentSociety Web and auto-create a Gateway provider named Fiblab. Skip to configure manually.",
       "sectionSimulation": "Simulation LLM",
       "sectionGateway": "CLI Gateway provider",
       "sectionEasyPaper": "EasyPaper (optional)",
@@ -330,31 +435,34 @@
       "successWithGateway": "Saved provider “{{name}}” and applied selected CLIs. Simulation and EasyPaper forms have been filled.",
       "gatewayApplyInvalid": "The Gateway provider did not retain its API key. Keep this window open and retry.",
       "applyTimeout": "Confirm import timed out. Configuration may still have been saved — close this dialog and continue, or retry.",
-      "overwriteWarningTitle": "Existing Codex / Claude Code configuration detected",
-      "overwriteWarningDesc": "Existing configurations are kept by default. Choose each tool to update.",
-      "applyTargets": "Choose CLI targets",
+      "applyTargets": "Also update local tools (optional)",
       "applyClaude": "Apply to Claude Code",
       "applyCodex": "Apply to Codex",
-      "inventoryHint": "The provider is saved to inventory. Unchecked CLIs retain their configuration and permission policy."
+      "inventoryHint": "Local settings stay unchanged unless you select a tool to switch its connection and model.",
+      "connecting": "Connecting to AgentSociety Web…",
+      "copyFailed": "Clipboard unavailable. Select the text to copy it manually.",
+      "retry": "Try again"
     },
     "llm": {
-      "cardTitle": "Default LLM",
-      "requiredTag": "Required",
-      "presetLabel": "Quick preset",
+      "customConnection": "Custom connection",
+      "defaultConnection": "Use default connection",
+      "editConnection": "Edit connection",
+      "hideConnection": "Hide connection",
+      "keySaved": "Key provided",
+      "cardTitle": "Default model",
+      "presetLabel": "Provider",
       "presetOpenai": "OpenAI official",
       "presetFiblab": "Fiblab LLM API (LiteLLM)",
-      "presetFiblabHint": "Uses the same virtual key as Literature MCP. Base URL https://llmapi.fiblab.net/v1 supports model list fetch.",
+      "presetFiblabHint": "Use your Fiblab virtual key. The same key works with Literature MCP.",
       "presetCustom": "Custom",
       "fetchModels": "Fetch models",
-      "fetchModelsHint": "Fetch the provider model list with your URL and key, or enter a model ID directly.",
       "modelsCount": "{{count}} candidates",
-      "apiKey": "LLM API Key",
-      "apiKeyRequired": "LLM API Key *",
-      "apiKeyRequiredHint": "For core functions like default chat and research workflows.",
+      "apiKey": "API key",
+      "apiKeyRequiredHint": "Create a key in the provider console with access to the model you want to use.",
       "apiKeyPlaceholder": "Enter your API key",
-      "apiBase": "LLM API Base URL",
-      "apiBasePlaceholder": "Default: https://api.openai.com/v1",
-      "modelName": "LLM Model Name",
+      "apiBase": "Base URL",
+      "apiBasePlaceholder": "Paste the base URL from your provider",
+      "modelName": "Model",
       "modelPlaceholder": "Select or enter a model ID",
       "thinking": "Reasoning",
       "thinkingHint": "Use default keeps the server behavior. Explicit on/off sends the selected control. Restart the backend and start a new experiment after saving.",
@@ -365,7 +473,7 @@
       "presetMinimax": "MiniMax (China)",
       "presetSiliconflow": "SiliconFlow",
       "presetOpenrouter": "OpenRouter",
-      "presetBailianHint": "Use an endpoint in the same region as your API key. You can enter a workspace-specific domain in Base URL.",
+      "presetBailianHint": "The Beijing endpoint needs a Beijing API key. For a different region or a dedicated workspace domain, change the base URL.",
       "modelRequired": "Select or enter a model ID"
     },
     "advancedValidation": {
@@ -380,79 +488,142 @@
       "clickToValidate": "Click to validate",
       "statusIdleShort": "Not validated"
     },
-    "sections": {
-      "inheritHintShort": "Leave blank to reuse the default LLM API key and base URL above.",
-      "specializedModels": "Specialized models"
-    },
     "pageTabs": {
-      "simulation": "Simulation LLM",
-      "specialized": "Specialized & runtime",
+      "simulation": "Simulation model",
+      "specialized": "Models & runtime",
       "literature": "Literature MCP",
       "cli": "Claude / Codex",
       "simulationIntroTitle": "Default model for the simulation backend",
-      "simulationIntroBody": "Saved to workspace .env for experiments and backend calls. Independent from CLI gateway settings below.",
-      "literatureIntroTitle": "Academic literature search",
-      "literatureIntroBody": "Enter the service URL and your LiteLLM key, then select Validate Configuration. Once connected, you can search for papers, read full text and find passages to cite."
+      "simulationIntroBody": "Saved to the workspace .env for experiments and the backend. Configure the CLI gateway separately.",
+      "overview": "Overview"
     },
+    "colorTheme": "Select Extension Color Theme",
     "setupGuide": {
+      "optionalSettings": "Set up other features",
+      "importQuestion": "Which option should I choose?",
+      "importHelp": "Choose “Use recommended settings” and sign in to review the suggested model. No prior setup on the website is needed. To use your own API key, choose “Configure manually”.",
+      "simulationQuestion": "Missing a model?",
+      "providerHelp": "Select the provider that issued your key. Keep the suggested URL, or choose Custom and paste the API base URL from your provider.",
+      "keyHelp": "Copy the API key from the provider console. Keep it private. Anyone with this key can spend your credit.",
+      "modelHelp": "Refresh the model list or enter a model ID from your provider and press Enter. Go back to change the key or URL.",
+      "models": "Code generation",
+      "embedding": "Text embeddings",
       "wizardTitle": "Setup wizard",
-      "wizardSubtitle": "Import in one click or configure step by step. Switch to All settings anytime.",
-      "openWizard": "Setup wizard",
       "exitWizard": "All settings",
-      "rerunWizard": "Re-run setup wizard",
-      "exitWizardHint": "Open the full settings page to edit one section directly",
-      "rerunWizardHint": "From the ⋯ menu — walk through guided steps again",
-      "title": "Recommended setup order",
-      "subtitle": "Import in one click or complete core steps manually.",
-      "stepImport": "Web import",
-      "stepSimulation": "Simulation LLM",
-      "stepSave": "Save config",
-      "stepBackend": "Start backend",
-      "stepLiterature": "Literature MCP",
-      "stepEasypaper": "EasyPaper",
-      "stepCli": "CLI gateway",
-      "optionalHint": "Literature MCP, EasyPaper, and Claude/Codex gateway can be configured later.",
-      "actionPrev": "Previous",
-      "actionNext": "Next",
-      "actionSkip": "Skip",
-      "actionSave": "Save & continue",
-      "actionSaveAndStart": "Save & start backend",
-      "actionValidate": "Validate & continue",
+      "rerunWizard": "Open setup wizard",
       "actionManual": "Configure manually",
-      "actionFinish": "Finish",
-      "actionFinishOverview": "Finish & open overview",
-      "actionSkipFinish": "Skip & finish",
-      "dontShowAgain": "Don't show this wizard again when opening config (recommended; re-run anytime from ⋯)",
-      "saveReviewHint": "When everything looks correct, click Save and continue to write settings to the workspace .env file.",
-      "intro": {
-        "import": {
-          "title": "Import from AgentSociety Web",
-          "body": "Sign in to pull LiteLLM key, default models, and Literature MCP, and create Gateway provider Fiblab. Skip or choose Configure manually to fill fields step by step."
+      "actionPrev": "Back",
+      "importLabel": "Connect",
+      "simulationLabel": "Test model",
+      "saveLabel": "Save",
+      "backendLabel": "Backend",
+      "importTitle": "How would you like to connect?",
+      "importHint": "Connect a simulation model and save it to the project. You can set up your topic, backend and tools later.",
+      "webHint": "Sign in to AgentSociety Web to review the suggested model and your account key.",
+      "manualHint": "Use an API key from your model provider.",
+      "simulationTitle": "Choose a chat model",
+      "baseHint": "Pick a provider to fill in the URL, or paste its API base URL.",
+      "keyHint": "Check the provider, then paste the API key from its console.",
+      "modelHint": "Choose a model or enter its ID and press Enter.",
+      "testHint": "Check the model name. Sending a test message may incur a small charge.",
+      "retryHint": "Check the provider, key and model access. Retrying sends another test message.",
+      "checkedHint": "This model passed the test. Continue or try another model.",
+      "actionValidate": "Send test message",
+      "retry": "Test again",
+      "review": "Review settings",
+      "saveTitle": "Your model responded",
+      "saveHint": "Your model and API key will be saved to {{file}} in this project. Keep this file private.",
+      "actionSave": "Save and continue",
+      "topicTitle": "What would you like to study?",
+      "topicHint": "Select Set research topic and type a question at the top of the editor. Press Enter to create TOPIC.md and your research folders.",
+      "topicExample": "For example, how does commute time affect travel choices?",
+      "initialize": "Set research topic",
+      "initPending": "Setup is unfinished. Try again or initialize the project later from the sidebar.",
+      "later": "Do this later",
+      "backendTitle": "Start the local backend?",
+      "backendHint": "Start the local service to use skills and replay experiments. You can browse the project without it.",
+      "start": "Start backend",
+      "laterStart": "Start later",
+      "retryStart": "Try again",
+      "python": "Check Python",
+      "runningTitle": "The backend is already running",
+      "runningHint": "Your settings are saved. If you changed models, restart the backend to load the new settings.",
+      "finish": "Continue to tools",
+      "doneTitle": "What would you like to do next?",
+      "doneHint": "Choose a task and follow the highlighted controls. For basic setup, go straight to Overview.",
+      "overview": "Go to overview",
+      "literature": "Find papers",
+      "easypaper": "Write with EasyPaper",
+      "claude": "Connect Claude / Codex",
+      "credentialsLabel": "API key",
+      "credentialsTitle": "Check the provider, URL and API key",
+      "credentialsReady": "Make sure the URL and key belong to the same provider. The next step fetches its model list.",
+      "credentialsQuestion": "Where can I find my key and API URL?",
+      "useCurrent": "Use current connection",
+      "chooseModel": "Choose model",
+      "returnWizard": "Back to wizard",
+      "stopHints": "Dismiss tips",
+      "next": "Next",
+      "actions": {
+        "environment": "Choose a compatible environment or enter the full path to the Python executable, including the file name.",
+        "coder": "Code uses the simulation model by default. Return to the wizard to keep it, or select Configure separately to use another model.",
+        "validate": {
+          "python": "Select Validate to check Python and agentsociety2. The wizard will highlight Save when the check passes.",
+          "literature": "Select Test connection to check the number of searchable records and available tools.",
+          "models": "For a separate model, select Validate to send a test request. This may incur a charge. If you are using the simulation model, you can dismiss these tips.",
+          "embedding": "Validate the embedding model. This may incur a charge. If the dimensions do not match, check the model specifications."
         },
-        "simulation": {
-          "title": "Default model for simulation",
-          "body": "Experiments and the backend read API URL, key, and model from workspace .env. Pick a preset, then Fetch models to verify."
-        },
-        "save": {
-          "title": "Save to workspace",
-          "body": "Settings apply only after writing to the project .env. Review the fields above, then save."
-        },
-        "backend": {
-          "title": "Start local backend",
-          "body": "The backend powers Agent skills, experiment APIs, and replay. Pick/validate Python, then start. If it is already running, Next still saves edits on this step (e.g. Python path)."
-        },
-        "literature": {
-          "title": "Literature search (optional)",
-          "body": "Configure the Fiblab MCP gateway for paper search; the key is often the same as the LLM above. Skip if not needed."
-        },
-        "easypaper": {
-          "title": "EasyPaper (optional)",
-          "body": "Configure LLM and optional VLM for /easypaper; saves to easypaper_config.yaml. Web import only pre-fills this form — Skip does not write the file. Copy from simulation LLM if useful."
-        },
-        "cli": {
-          "title": "Claude / Codex (optional)",
-          "body": "Configure providers and the local gateway for Claude Code or Codex CLI. Skip if you only run experiments. After finish you land on the status overview (Gateway first); with Don't show again checked, the next open goes straight there."
-        }
+        "save": "After validation succeeds, use Save in the header. If disabled, connect a simulation model first. Returning to the wizard does not save changes.",
+        "writing": "Copy the simulation connection or enter a provider, key and writing model.",
+        "vision": "Skip this for text only. For PDF layout checks, enable vision and select a model that accepts images.",
+        "savePaper": "Use the save button below the form to save EasyPaper settings separately.",
+        "client": "Choose Claude Code or Codex. Return to the wizard to keep a working local connection unchanged.",
+        "provider": "To switch providers, add or edit one and save its URL, key and model. Continue if it is already listed.",
+        "routing": "Enable routing for the selected tool to use the gateway. Leave it off to keep the direct connection.",
+        "scan": "Scan for Python installations. If you already have the interpreter path, continue to the next step.",
+        "literatureSearchMcpUrl": "Paste the full MCP URL from your literature search provider. This is separate from the simulation API URL.",
+        "literatureSearchApiKey": "Enter a LiteLLM virtual key with literature access, or keep your existing key.",
+        "saveLiterature": "Select Save literature settings to save only the endpoint and key. No backend is needed. If nothing changed, you can return now.",
+        "coderConnection": "Keep the simulation connection for the same provider. To switch providers, expand the connection and enter its URL and key.",
+        "coderLlmModel": "Choose a chat model for coding or enter its ID and press Enter. Leave sampling and reasoning unchanged to start.",
+        "vectorConnection": "Embeddings represent text as numbers for similarity search. To use a different provider, expand the connection and enter its URL and key.",
+        "embeddingModel": "Choose an embedding model from your provider. If missing, type its exact model ID.",
+        "embeddingDims": "Check the output dimensions in the model specification. If it returns 1024 numbers per text, enter 1024. Check again when switching models.",
+        "llmModelName": "Choose a chat model for writing and check the URL and key above. This selection applies to EasyPaper only.",
+        "primary": "In the provider list, set a primary provider for your chosen tool. Check the tool name before applying.",
+        "verified": "Validation passed. Select Next to locate Save. If you edit these values, validate again."
+      },
+      "importScope": "Review the suggested model after signing in. Leave both boxes unchecked to keep existing Claude Code and Codex connections.",
+      "modelChoice": "Choose a chat model. You can set up embeddings separately for search. Leave temperature and reasoning at their defaults to start.",
+      "failureQuestion": "What should I check if the test fails?",
+      "accessHelp": "For 401 or 403, go back and check the URL, key and region. Make sure your account can use this model.",
+      "limitHelp": "For 429, check your quota and request rate. Wait before retrying if you sent too many requests.",
+      "networkHelp": "For timeouts or a missing model, check your network, API URL and exact model ID. Keep keys out of chat.",
+      "saveQuestion": "What changes when I save?",
+      "saveScope": "Simulation uses this model. Code generation inherits it unless configured separately. Claude Code and Codex can use their own connections.",
+      "saveHelp": "If saving fails, check write access to the project and settings file. Restart a running backend to load your changes.",
+      "topicLabel": "Topic",
+      "topicQuestion": "Can I change the topic later?",
+      "topicHelp": "Open Research Topic in the tree, right-click TOPIC.md and open the source file to edit it. To set a topic later, initialize the project from the sidebar.",
+      "existingTopicTitle": "This project already has a topic",
+      "existingTopicHint": "Found TOPIC.md. Continuing keeps its contents intact.",
+      "backendQuestion": "When should I check Python?",
+      "pythonHelp": "On a new machine or after a startup error, check Python. Choose an interpreter with agentsociety2 installed, validate and save, then return here.",
+      "backendHelp": "You can browse files without starting it. If startup fails, use the command palette to find the AI Social Scientist backend logs and check the environment and port.",
+      "autoPython": "No interpreter selected",
+      "doneLabel": "Tools",
+      "saved": "Model saved",
+      "topicReady": "Topic ready",
+      "topicLater": "Topic deferred",
+      "backendReady": "Backend running",
+      "backendLater": "Backend stopped",
+      "uses": {
+        "python": "Pick an interpreter for the backend",
+        "literature": "Connect a paper search service",
+        "models": "Use a separate model for coding",
+        "embedding": "Find text with similar meanings",
+        "easypaper": "Set up writing and PDF layout checks",
+        "claude": "Keep direct access or use a gateway"
       }
     },
     "readiness": {
@@ -475,20 +646,21 @@
       "metricModel": "Simulation model",
       "metricModelOk": "Connectivity verified",
       "metricGateway": "CLI gateway",
-      "gatewayOn": "Running :{{port}}",
+      "gatewayOn": "Running · Port {{port}}",
       "modelMissing": "Not set",
       "modelUnset": "Unspecified"
     },
     "overview": {
-      "backend": "Backend service",
-      "backendRunning": "Running :{{port}}",
+      "backend": "Backend",
+      "backendRunning": "Running · Port {{port}}",
       "backendStopped": "Stopped",
-      "backendStoppedHint": "Click to start"
+      "backendStoppedHint": "Select a Python environment to start the service."
     },
     "backend": {
-      "autoStartTitle": "Startup behavior",
-      "autoStartLabel": "Start the local backend when the workspace opens",
-      "autoStartHint": "When enabled, the extension starts the backend silently after activation if the workspace configuration is ready. You can still start it manually when disabled."
+      "autoStartLabel": "Start backend automatically",
+      "autoStartHint": "User setting · Applies next time you open a project with an API key. The current service stays unchanged.",
+      "workspaceHint": "Workspace setting · Applies next time you open this workspace. The current service stays unchanged.",
+      "autoStartFailed": "Could not save the backend startup preference"
     },
     "metrics": {
       "noWorkspace": "No workspace",
@@ -663,25 +835,23 @@
     },
     "resetWorkspaceDefaults": "Reset workspace config",
     "dashboard": {
-      "editConfig": "Edit configuration",
-      "editConfigHint": "Check Gateway / backend status above first; expand to edit providers, keys, or Python (opens on CLI gateway by default).",
       "gatewayTrend": "Gateway requests (last 7 days)",
       "requestsSeries": "Requests",
-      "claudeUsageTitle": "Claude usage trend",
-      "claudeUsageSubtitle": "Input/output tokens via CLI gateway (last 7 days)",
+      "claudeUsageTitle": "Gateway usage · 7 days",
       "claudeInputSeries": "Input tokens",
       "claudeOutputSeries": "Output tokens",
       "claudeInputTotal": "In {{count}}",
       "claudeOutputTotal": "Out {{count}}",
-      "claudeUsageEmpty": "No usage yet. Trends appear after Claude Code requests flow through the gateway."
+      "claudeUsageEmpty": "No requests yet. Usage appears here when Claude Code or Codex uses the gateway.",
+      "services": "Service status",
+      "details": "Details"
     },
-    "resetClaudeDefaults": "Reset Claude config",
     "resetPersonAgentDefaults": "Restore PersonAgent defaults",
     "resetPersonAgentDefaultsHint": "Form reset to defaults. Click Save configuration to apply to .env and clear overrides.",
     "saveHint": "Claude settings are saved only when both API Key and Base URL are filled",
     "saveAndStart": "Save and Start Backend",
     "starting": "Starting backend...",
-    "validationSuccess": "Validation Successful",
+    "validationSuccess": "Validated",
     "validationFailed": "Validation Failed",
     "status": {
       "configured": "Configured",
@@ -712,10 +882,18 @@
       }
     },
     "literature": {
-      "title": "Academic Literature Search",
-      "hint": "Search the catalogue, read full text and find evidence through LiteLLM.",
-      "validateConfig": "Validate Configuration",
-      "validateSuccess": "Validation Successful"
+      "title": "Literature search",
+      "hint": "Connect the research assistant to the shared catalogue to search papers, read full text and verify citations.",
+      "library": "Open library",
+      "validateConfig": "Test connection",
+      "ready": "Saved in this workspace. Connection not tested yet.",
+      "checking": "Checking access and catalogue status…",
+      "connected": "Connected",
+      "records": "{{records}} searchable records",
+      "tools": "{{count}} tools available",
+      "draft": "Unsaved changes. The library still uses the saved settings.",
+      "save": "Save literature settings",
+      "saved": "Saved"
     },
     "noWorkspace": "No workspace detected",
     "noWorkspaceHint": "Open a project folder first. API keys are saved to that folder’s .env and cannot be saved without a folder. Suggested order: open folder → save LLM settings → initialize workspace → start backend.",
@@ -724,28 +902,24 @@
     "revalidate": "Re-validate",
     "validating": "Validating...",
     "coder": {
+      "inherited": "Using the simulation model",
+      "customize": "Configure separately",
       "shortTitle": "Coder",
       "title": "Code generation LLM",
-      "hint": "Dedicated model for code generation; leave blank to reuse the default LLM configuration above",
-      "apiKey": "Code Generation LLM API Key",
-      "apiKeyPlaceholder": "Leave blank to reuse the default LLM key above",
-      "apiBase": "Code Generation LLM API Base URL",
-      "apiBasePlaceholder": "Leave blank to reuse the default LLM API base URL above",
-      "model": "Code Generation LLM Model",
-      "modelPlaceholder": "Leave blank to reuse the default LLM model above (current: {{model}})",
+      "hint": "Dedicated model for code generation; leave blank to reuse the default LLM configuration",
+      "apiKeyPlaceholder": "Leave blank to reuse the default LLM key",
+      "apiBasePlaceholder": "Leave blank to reuse the default LLM API base URL",
+      "modelPlaceholder": "Leave blank to reuse the default LLM model (current: {{model}})",
       "thinking": "Reasoning",
-      "thinkingHint": "Code generation is the biggest token consumer, so turning reasoning off pays off most here. Leave blank to reuse the default LLM setting above."
+      "thinkingHint": "Code generation is the biggest token consumer, so turning reasoning off pays off most here. Leave blank to reuse the default LLM setting."
     },
     "advanced": {
       "embedding": {
         "shortTitle": "Embedding",
         "title": "Embedding Model",
-        "hint": "For text embedding (API key/base can be left blank to reuse the default LLM configuration above)",
-        "apiKey": "Embedding API Key",
-        "apiKeyPlaceholder": "Leave blank to reuse the default LLM key above",
-        "apiBase": "Embedding API Base URL",
-        "apiBasePlaceholder": "Leave blank to reuse the default LLM API base URL above",
-        "model": "Embedding Model Name",
+        "hint": "For text embedding (API key/base can be left blank to reuse the default LLM configuration)",
+        "apiKeyPlaceholder": "Leave blank to reuse the default LLM key",
+        "apiBasePlaceholder": "Leave blank to reuse the default LLM API base URL",
         "modelPlaceholder": "Default: text-embedding-3-large",
         "dims": "Vector Dimensions",
         "dimsPlaceholder": "1024"
@@ -774,20 +948,18 @@
       "saveSuccessNextInit": "Saved to .env. If the workspace is not initialized yet, click “Initialize Workspace” in the sidebar."
     },
     "linkedPlaceholders": {
-      "apiKey": "Leave blank to reuse the default LLM key above ({{status}})",
-      "apiBase": "Leave blank to reuse the default LLM API base URL above (current: {{base}})",
+      "apiKey": "Leave blank to reuse the default LLM key ({{status}})",
+      "apiBase": "Leave blank to reuse the default LLM API base URL (current: {{base}})",
       "configured": "configured",
       "notConfigured": "not configured"
     },
     "validation": {
       "failed": "Validation failed, please check API key and base URL",
       "emptyApiKey": "API Key or Base URL is empty",
-      "needsApiKey": "Please enter the current API key, or fill in the default LLM API key above",
-      "needsApiBase": "Please enter the current API URL, or fill in the default LLM API URL above",
+      "needsApiKey": "Please enter the current API key, or fill in the default LLM API key",
+      "needsApiBase": "Please enter the current API URL, or fill in the default LLM API URL",
       "literatureUrlRequired": "Please enter the academic literature search MCP URL",
-      "literatureValidateSuccess": "Academic literature search configuration validated",
-      "literatureValidateSuccessDesc": "Called {{tool}}. Verified {{count}} reader tools and {{records}} searchable catalogue records.",
-      "literatureAuthRequired": "API key is required",
+      "literatureAuthRequired": "Enter a key with literature access to test the connection.",
       "literatureAuthInvalid": "API key is invalid or expired",
       "literatureGatewayError": "Literature search gateway unavailable (HTTP {{status}}). Check the MCP URL and ensure your key has literature search access.",
       "invalidKey": "API Key is invalid or expired",
@@ -815,7 +987,12 @@
       "coderFormat": "Code generation control format",
       "formatHint": "Select the documented control field. Messages uses native thinking; other extra body fields are retained."
     },
-    "openWorkspace": "Open folder"
+    "openWorkspace": "Open folder",
+    "more": "More settings",
+    "resetHint": "Restore the form defaults? Changes are written to your workspace only when you save.",
+    "openBackend": "Open",
+    "startBackend": "Start",
+    "saveWorkspace": "Save .env"
   },
   "easyPaperConfig": {
     "infoTitle": "EasyPaper (Optional)",
@@ -839,7 +1016,6 @@
     "validationFailed": "Please check the form",
     "required": "This field is required",
     "vlmProvider": "VLM API protocol",
-    "visionHint": "The provider list may include text, image and other models. Choose an image-capable model and use the ID supplied by your service.",
     "copyLlmConnection": "Copy the LLM connection above",
     "loadFailed": "Failed to read EasyPaper configuration"
   },
@@ -875,11 +1051,100 @@
     "installLocationHint": "Choose where to install skills: workspace (current project only) or global (available for all projects)"
   },
   "skillManagement": {
+    "galleryView": "Card view",
+    "listView": "List view",
+    "viewMode": "View mode",
+    "catalog": {
+      "daily-guidance": {
+        "title": "Daily planning",
+        "summary": "Plan a day of activities and adjust the schedule as the day unfolds."
+      },
+      "economic-reasoning": {
+        "title": "Economic decisions",
+        "summary": "Weigh income, prices, taxes and trading opportunities before spending or trading."
+      },
+      "event": {
+        "title": "Activity events",
+        "summary": "Start and stop activities and check what an agent is doing."
+      },
+      "mobility": {
+        "title": "Urban mobility",
+        "summary": "Find nearby places, choose a destination and travel along the street network."
+      },
+      "social-media": {
+        "title": "Social media",
+        "summary": "Browse a feed, follow topics and interact with other agents through posts and replies."
+      },
+      "agentsociety-analysis": {
+        "title": "Experiment analysis",
+        "summary": "Compare experiments, plot results and trace conclusions back to evidence."
+      },
+      "agentsociety-create-agent": {
+        "title": "Agent design",
+        "summary": "Design a new agent type or revise the behavior of an existing one."
+      },
+      "agentsociety-create-dataset": {
+        "title": "Dataset publishing",
+        "summary": "Package, validate and publish a dataset for others to reuse."
+      },
+      "agentsociety-create-env-module": {
+        "title": "Environment design",
+        "summary": "Build environment rules and tools that agents can use in a simulation."
+      },
+      "agentsociety-experiment-config": {
+        "title": "Experiment setup",
+        "summary": "Turn a hypothesis into an experiment configuration and check its parameters."
+      },
+      "agentsociety-hypothesis": {
+        "title": "Research hypotheses",
+        "summary": "Form a testable hypothesis and define treatment and control groups."
+      },
+      "agentsociety-literature-search": {
+        "title": "Literature search",
+        "summary": "Find articles and preprints, verify passages and save citations."
+      },
+      "agentsociety-paper-review": {
+        "title": "Paper review",
+        "summary": "Collect independent reviews of a manuscript and combine the recommendations."
+      },
+      "agentsociety-research-pipeline": {
+        "title": "Research workflow",
+        "summary": "Start or resume a project, check its progress and plan the next step."
+      },
+      "agentsociety-run-experiment": {
+        "title": "Experiment runs",
+        "summary": "Start a simulation, monitor its progress or stop a running experiment."
+      },
+      "agentsociety-scan-modules": {
+        "title": "Module discovery",
+        "summary": "Find available agents and environment modules and verify their names."
+      },
+      "agentsociety-use-dataset": {
+        "title": "Dataset search",
+        "summary": "Search and inspect external datasets for your experiment."
+      },
+      "docx": {
+        "title": "Word documents",
+        "summary": "Read, create and edit Word documents."
+      },
+      "pdf": {
+        "title": "PDF documents",
+        "summary": "Extract text and tables, merge files or split a PDF."
+      },
+      "pptx": {
+        "title": "Presentations",
+        "summary": "Read, create and edit PowerPoint slides."
+      },
+      "xlsx": {
+        "title": "Spreadsheets",
+        "summary": "Prepare tabular data and edit workbooks and formulas."
+      }
+    },
     "title": "Skill Management",
     "subtitle": "Manage installed skills, the remote marketplace, and MCP. Configure market sources and token under page Settings.",
-    "subtitleAgent": "Installed simulation runtime skills: built-in, env modules, and workspace.",
-    "subtitleClaude": "Installed Claude / Codex directory skills and bundled templates.",
-    "subtitleIntegrations": "Sync MCP servers to Claude Code and Codex. Literature search comes from workspace config.",
+    "subtitleAgent": "Agents choose from these skills during a simulation.",
+    "subtitleClaude": "Sync templates to this project or manage installed Claude skills.",
+    "subtitleIntegrations": "Connect tools and choose which clients can use them.",
     "agentTabIntroTitle": "Agent runtime skills",
     "agentTabIntroBody": "Same discoverable catalog the simulation uses. Built-in skills ship with the product; env skills come from environment modules; workspace skills are imported or installed from the marketplace. Models select skills on demand—no manual enable/disable.",
     "claudeTabIntroTitle": "Claude folder skills",
@@ -888,7 +1153,7 @@
     "moreActions": "More",
     "claudeRefreshAll": "Refresh local list and marketplace",
     "claudeUnifiedListTitle": "Claude Directory Skills",
-    "syncVsixToWorkspace": "Sync to workspace",
+    "syncVsixToWorkspace": "Sync to project",
     "resyncVsixToWorkspace": "Sync again",
     "vsixWorkspaceSynced": "In workspace",
     "vsixWorkspacePending": "Not in workspace",
@@ -929,10 +1194,9 @@
     },
     "marketplaceErr": {
       "noSources": "No marketplace sources are configured.",
-      "noSourcesAgent": "No Agent marketplace sources yet. Open “Agent marketplace sources” in this panel and add GitHub repositories; installs go under custom/skills.",
-      "noSourcesClaude": "No Claude marketplace sources yet. Open “Claude marketplace sources”—independent from Agent—and add repos; installs go under .claude/skills.",
       "network": "Couldn’t reach the skill marketplace. Check your connection and try again.",
-      "sourceFailed": "Couldn’t load source “{{source}}”. Try again in a moment."
+      "sourceFailed": "Couldn’t load source “{{source}}”. Try again in a moment.",
+      "rateLimit": "GitHub rate limit reached. Retry later or add a GitHub token in Sources."
     },
     "marketplaceLoadIssues": "Loading notes",
     "statEnabledAgent": "Runtime",
@@ -941,9 +1205,15 @@
     "statMarketplace": "Market",
     "statClaude": "Claude",
     "searchPlaceholder": "Search skills...",
-    "agentSkillsTab": "Runtime",
+    "allSources": "All sources",
+    "importLocal": "Import skill",
+    "scanProject": "Scan workspace",
+    "syncTemplates": "Sync all templates",
+    "sourceSettings": "Sources",
+    "reviewUpdate": "Review update",
+    "agentSkillsTab": "Simulation",
     "claudeCodeSkillsTab": "Claude",
-    "marketplaceTab": "Market",
+    "marketplaceTab": "Marketplace",
     "loading": "Loading...",
     "refresh": "Refresh",
     "workspace": "Workspace",
@@ -974,11 +1244,15 @@
     "agentSkillsCount": "{{count}} total",
     "claudeCodeSkillsCount": "{{count}} total",
     "marketplaceSkillsCount": "{{count}} marketplace item(s)",
-    "noAgentSkills": "No agent skills yet. Refresh or check the messages above.",
+    "runtimeUnavailable": "Runtime skills are unavailable",
+    "openConfiguration": "Open settings",
+    "retry": "Retry",
+    "refreshAllShort": "Refresh all",
+    "noAgentSkills": "Scan the workspace, import a skill or browse the marketplace to get started.",
     "noClaudeCodeSkills": "No Claude folder skills or bundled templates yet. Install from the marketplace or sync a template.",
     "noMarketplaceSkills": "No marketplace items (check configuration and messages above)",
-    "noMarketplaceSkillsAgent": "No Agent marketplace items yet. Confirm sources under “Agent marketplace sources” and review the messages above.",
-    "noMarketplaceSkillsClaude": "No Claude marketplace items yet. Confirm sources under “Claude marketplace sources” (separate from Agent) and review the messages above.",
+    "noMarketplaceSkillsAgent": "No simulation skills. Try the AgentSociety example or add your own repository.",
+    "noMarketplaceSkillsClaude": "No skills available. Choose a source or add your own repository.",
     "viewDocumentation": "Open SKILL.md in editor",
     "scanAgentSkills": "Scan workspace for agent skills",
     "syncExtensionSkills": "Copy bundled templates into this project",
@@ -1027,12 +1301,9 @@
     "updateAvailable": "Update available",
     "updateTo": "Update to v{{version}}",
     "detailInstalledVersion": "Installed version",
-    "sourcesConfigHint": "Paste a GitHub / GitLab / Gitee URL or owner/repo. Add an optional skills directory if needed. Changes save immediately.",
     "addSource": "Add Source",
-    "noSources": "No marketplace sources configured",
     "sourceOwner": "Owner",
     "sourceRepo": "Repository",
-    "sourceBranch": "Branch",
     "sourcePath": "Skills Path",
     "sourcePlatform": "Platform",
     "sourceBaseUrl": "Custom URL (optional)",
@@ -1045,32 +1316,29 @@
     "diffAdded": "{{count}} added",
     "diffDeleted": "{{count}} deleted",
     "diffModified": "{{count}} modified",
-    "sourcesConfigHintWithDefault": "Built-in sources are already listed. Paste a repository URL to add another; use Restore built-in sources if you remove them by mistake.",
-    "resetToDefault": "Reset to Built-in",
-    "resetToDefaultTooltip": "Reset to built-in default sources (anthropics/skills, obra/superpowers, affaan-m/everything-claude-code)",
     "isDefaultSource": "Built-in",
     "helpTooltip": "View usage help",
     "helpTitle": "Skill Management Guide",
     "helpAgentTabTitle": "Agent Runtime Skills",
     "helpAgentTabDesc": "Manage skills used by Agent simulation runtime.",
     "helpAgentTabDescFull": "Same discoverable catalog the simulation uses. Built-in skills ship with the product; env skills come from environment modules; workspace skills are imported or installed from the marketplace. All catalog entries are available for on-demand selection—no manual toggles.",
-    "helpAgentZones": "Sections: Runtime built-in (from backend); Environment module skills (with env modules); Workspace skills under custom/skills/; Remote repos at the bottom for GitHub installs.",
-    "helpClaudeZones": "Sections: Bundled templates need sync first; This project lists installed skills; Remote repos at the bottom is for browsing and installing.",
-    "helpVersionManage": "For agentsociety-* skills, use More on a card to create or restore a snapshot. Update bundled skills with “Copy bundled templates into this project”.",
+    "helpAgentZones": "Filter by source, then select a name for details. Open files from the row menu.",
+    "helpClaudeZones": "Project copies appear with their templates. Copies in your user directory are listed separately.",
+    "helpVersionManage": "Create or restore snapshots from the row menu. Select Sync all templates to copy every template into this project.",
     "helpAgentEnable": "On-demand activation: Catalog skills remain available and the model decides whether to use them on each step.",
-    "helpAgentImport": "Import: Import new Agent skills from local folders.",
-    "helpAgentScan": "Scan Workspace: Rescan workspace directories to discover new skills.",
+    "helpAgentImport": "Select Import skill to add a local folder.",
+    "helpAgentScan": "Select Scan workspace after copying skill files manually.",
     "helpClaudeTabTitle": "Claude Directory Skills",
     "helpClaudeTabDesc": "Manage skills written to Claude configuration directory.",
     "helpClaudeTabDescFull": "One combined list: bundled templates appear first—use Sync to workspace to copy them into the project. Other rows are folders already on your machine. Syncing does not remove skills you installed from the marketplace.",
-    "helpClaudeSync": "Sync to Workspace: Copy bundled templates into current project.",
+    "helpClaudeSync": "Use the sync button beside a template to copy just that template.",
     "helpClaudeToggle": "Enable/Disable: Control whether Claude loads this skill directory.",
     "helpClaudeDelete": "Delete Permanently: Remove skill files from disk, cannot be undone. Use \"Disable\" to hide it temporarily.",
     "helpMarketplaceTitle": "Skill Marketplace",
     "helpMarketplaceDesc": "Discover and install skills from remote repositories.",
     "helpMarketplaceInstall": "Install: Choose to install as Agent skill (custom/skills) or Claude skill (.claude/skills).",
-    "helpMarketplaceSources": "Use Settings in the header and paste a repository URL to add a marketplace source. Claude ships with built-in sources. Add a GitHub token at the bottom of the same dialog if you hit rate limits.",
-    "helpMarketplaceUpdate": "Installed skills show Update available when a newer catalog version exists; the button names the target version.",
+    "helpMarketplaceSources": "Open Sources in the header to add a repository or provide a GitHub token for rate limits.",
+    "helpMarketplaceUpdate": "Select Review update to compare local and remote versions before updating.",
     "autoRefresh": "Auto Refresh",
     "autoRefreshOn": "Enable auto refresh (every 5 seconds)",
     "autoRefreshOff": "Disable auto refresh",
@@ -1082,17 +1350,16 @@
     "optional": "Optional",
     "saveToken": "Save Token",
     "tokenSaved": "GitHub Token saved",
-    "sourcesList": "Marketplace Sources",
     "integrationsTab": "MCP",
     "statMcp": "MCP",
     "mcpIntroTitle": "Claude Code / Codex MCP",
     "mcpIntroBody": "Client selections sync automatically to ~/.claude.json or ~/.codex/config.toml for all projects. Each client stores and refreshes its own OAuth credentials. Edit literature search URLs and keys in settings.",
     "mcpBuiltinSection": "Workspace built-in",
     "mcpBuiltinSectionHint": "Edit the literature search URL and key in Literature settings.",
-    "mcpBuiltinEmpty": "Literature MCP not configured yet (set URL and Key on the config page)",
+    "mcpBuiltinEmpty": "Literature search is not set up. Local papers are still available.",
     "mcpCustomSection": "Custom MCP",
     "mcpCustomSectionHint": "Saving or selecting a client syncs automatically. Supports local stdio and remote HTTP services.",
-    "mcpBuiltinLiteratureDesc": "Eight Literature reader tools. Check the connection in the Literature MCP configuration tab.",
+    "mcpBuiltinLiteratureDesc": "Uses the workspace settings. Test catalogue access in Literature settings.",
     "mcpRecommended": "Recommended presets",
     "mcpAddPresetAction": "Click to add",
     "mcpPresetAgentsocietyDesc": "Local FastAPI backend via uv + agentsociety2. Best for experiments and replay tools.",
@@ -1113,7 +1380,7 @@
     "mcpStdioHint": "stdio",
     "mcpSseClaudeOnly": "Claude Code only",
     "mcpRemove": "Remove",
-    "mcpEditInConfig": "Edit in config",
+    "mcpEditInConfig": "Literature settings",
     "mcpEmpty": "No MCP servers yet",
     "mcpSave": "Save",
     "mcpNameRequired": "Name is required",
@@ -1129,8 +1396,8 @@
     "helpMcpTitle": "MCP integrations",
     "helpMcpDesc": "Configure Model Context Protocol tool sources for Claude Code and Codex.",
     "helpMcpSync": "Saving writes Claude / Codex config files. Use Sync to force a refresh.",
-    "helpMcpLiterature": "Literature search MCP is read-only here. Edit URL and key under Config → Advanced → Literature.",
-    "subtitleMarketplace": "Browse remote repos and install into runtime or the Claude directory.",
+    "helpMcpLiterature": "Change the endpoint and key and test your connection in Literature MCP settings.",
+    "subtitleMarketplace": "Choose where to install skills, then browse the catalog.",
     "pageSettings": "Settings",
     "goToMarketplace": "Browse marketplace",
     "marketplaceTabTitle": "Skill marketplace",
@@ -1138,7 +1405,7 @@
     "marketplaceTargetAgent": "Install to runtime",
     "marketplaceTargetClaude": "Install to Claude",
     "searchAgentPlaceholder": "Search runtime skills…",
-    "searchClaudePlaceholder": "Search Claude skills…",
+    "searchClaudePlaceholder": "Find a skill, plugin or command",
     "searchMarketplacePlaceholder": "Search marketplace skills…",
     "detailLatestVersion": "Update to",
     "sourceUrlLabel": "Repository",
@@ -1147,8 +1414,6 @@
     "sourcePathPlaceholder": "e.g. skills or .agents/skills",
     "sourceParseInvalid": "Could not parse that repository. Paste a GitHub / GitLab / Gitee URL, or owner/repo.",
     "sourceDuplicate": "This source is already in the list",
-    "sourceRepoRoot": "Repository root",
-    "sourceSkillsDir": "Skills directory {{path}}",
     "githubTokenCollapse": "GitHub token (if you hit rate limits)",
     "skillSourcesAgentTitle": "Agent skill sources",
     "skillSourcesClaudeTitle": "Claude skill sources",
@@ -1266,7 +1531,21 @@
       "mcp_invalid_tools_response": "The endpoint returned an invalid tool list.",
       "mcp_configuration_changed": "Server settings changed. Check the endpoint again."
     },
-    "mcpCommand": "Command"
+    "mcpCommand": "Command",
+    "section": "Skill category",
+    "matches": "Results: {{total}}",
+    "sourcePicker": {
+      "presets": "Available sources",
+      "agent": "For simulations only. Review scripts and required environment modules before installing.",
+      "claude": "Enable a source to browse its skills. Install separately and check any CLI requirements.",
+      "restore": "Add missing defaults",
+      "custom": "Add another repository",
+      "example": "Simulation skill example",
+      "data": "Data analysis and visualization",
+      "huggingface": "Datasets and evaluation",
+      "openai": "Curated Codex tools",
+      "vercel": "Frontend and interaction design"
+    }
   },
   "claudeCodeConfig": {
     "gatewayClaudeBlockTitle": "Claude Code",
@@ -1417,7 +1696,6 @@
     "fetchModels": "Fetch models",
     "providerQuotaAfterSave": "Save the provider first to query quota",
     "autoMapModels": "Auto-fill mapping",
-    "autoMapDone": "Filled empty mapping fields from model IDs",
     "modelsCount": "{{count}} models loaded",
     "modelsFetchErrors": {
       "missing_credentials": "Enter Base URL and API Key first",
@@ -1484,7 +1762,7 @@
       "qianfanCodex": "Baidu Qianfan Coding Plan (Codex)"
     },
     "permissionMode": "Default Run Mode",
-    "permissionModePlaceholder": "Select run mode",
+    "permissionModePlaceholder": "Keep local settings",
     "permissionModeDefault": "Default (prompts for permissions)",
     "permissionModeBypass": "Bypass Permissions",
     "gatewayHint": "Choose how Claude Code and Codex connect. Official subscriptions use account sign-in; API providers can use the local gateway.",
@@ -1569,68 +1847,113 @@
     },
     "showGatewayLog": "View log",
     "usageDivider": "Usage Statistics",
+    "usageOpen": "Usage & budget",
+    "usageAllProviders": "All providers",
+    "usageAllModels": "All models",
+    "usageNoMatches": "No matching requests. Clear a filter or change the date range.",
+    "usageConfirmClear": "Clear local records for all dates, apps and providers?",
+    "usageCancel": "Cancel",
+    "usageKnownCost": "Known cost · USD",
+    "usageSources": "{{reported}} reported · {{estimated}} estimated · {{missing}} missing",
+    "budgetSet": "Set a budget alert",
+    "budgetHint": "Get notified at 80% and 100%. Requests keep running.",
+    "budgetHelp": "Combines local Claude and Codex costs for the calendar day or month in the extension host time zone. Alerts at 80% and 100% never interrupt requests.",
+    "budgetDaily": "Daily",
+    "budgetMonthly": "Monthly",
+    "budgetToday": "Today’s budget",
+    "budgetMonth": "This month’s budget",
+    "budgetLimit": "Budget in USD",
+    "budgetEdit": "Edit budget",
+    "budgetOff": "Turn off alerts",
+    "budgetSave": "Save budget",
+    "budgetFailed": "Could not save the budget. Please try again.",
+    "budgetScope": "Known local costs for Claude and Codex, independent of filters.",
+    "budgetLeft": "{{amount}} left",
+    "budgetReached": "Budget reached",
+    "budgetOver": "{{amount}} over budget",
+    "budgetPlanOver": "This plan would exceed the current budget by {{amount}}.",
+    "budgetMissing": "{{count}} requests lack usage or pricing and are excluded.",
+    "budgetFull": "Some records were removed by an earlier version. This period may be incomplete.",
+    "budgetConfirmClear": "Clear all local usage and reset budget progress? Your budget settings will be kept.",
+    "usagePlan": "Plan for",
+    "usagePlanHint": "Based on average cost per selected request",
+    "usagePlanSample": "Based on the average cost of {{priced}} of {{total}} requests with known charges",
+    "usagePlanEnter": "Enter the planned number of requests",
+    "usagePlanNeedRates": "Add missing model or cache rates to estimate costs",
+    "usagePlanNeedUsage": "Waiting for token counts or reported charges",
+    "usageLatest": "Showing the latest {{count}} matches.",
+    "usageUniqueModel": "Enter a unique model ID",
+    "usageValidRate": "Enter a nonnegative rate",
+    "usageRemovePrice": "Remove this price",
+    "usagePriceRefreshing": "Fetching reference rates from OpenRouter and LiteLLM…",
+    "usagePriceSources": "Last successful sources · {{sources}}",
+    "usagePriceOffline": "Update unavailable. Existing prices still apply. Check the outbound proxy or retry later.",
     "usageTitle": "Claude / Codex Usage Overview",
     "usageFilterAll": "All",
     "usageNoData": "No usage yet. Stats appear after you enable a proxy and chat.",
     "usageProbeOnlyTitle": "Only model-list requests — no chat usage",
     "usageProbeOnlyDesc": "All {{count}} record(s) come from fetching the model list, not real chats. Turn on Claude local proxy, ensure the provider has an API key, restart Claude Code, then chat again.",
-    "usageProbeOnlyEmpty": "Overview excludes model-list requests; check Request log to see them.",
     "usageClaudeRouteOffTitle": "Claude is not using the local gateway",
-    "usageClaudeRouteOffDesc": "The local gateway is running, but Claude proxy is off. Chats go direct upstream and will not appear here. Turn on Claude proxy above and restart Claude Code.",
-    "usageProbeTag": "Model list",
+    "usageClaudeRouteOffDesc": "Claude routing is off. Local sessions may still appear without proxy duration or status.",
     "usageRangeEmpty": "No usage in this time range. Switch range or view all.",
     "usageViewAll": "View all",
     "usageRefresh": "Refresh",
     "usageClear": "Clear records",
     "usageTotalRequests": "Total Requests",
     "usageTotalTokens": "Total Tokens",
-    "usageAvgTokens": "{{value}} tokens per request",
-    "usageOutputRatio": "Output is {{value}}% of effective tokens",
-    "usagePricingComplete": "Pricing matched for all requests",
-    "usagePricingCoverage": "Pricing matched {{priced}} / {{total}} requests",
     "usageCostIncludesCache": "Upstream-reported cost takes priority; otherwise USD estimates separate regular input, output, cache reads, and short/extended cache writes. Provider billing remains authoritative for long-context, processing-tier, regional, and tool surcharges.",
     "usageRangeToday": "Today",
     "usageRange7d": "7d",
     "usageRange30d": "30d",
     "usageRangeAll": "All",
     "usageCacheHitRate": "Cache hit rate",
-    "usageTokenBreakdown": "Token breakdown",
     "usageTrendTitle": "Daily trend",
     "usageChartRequests": "Requests",
     "usageChartTokens": "Tokens",
     "usageChartCost": "Cost",
     "usageTrendNeedMore": "The trend appears after usage is recorded on at least two dates",
-    "usageEstCost": "Est. Cost",
     "usageCacheRead": "Cache read",
     "usageCacheCreation": "Cache creation",
     "usageByModel": "Usage by model",
     "usageColModel": "Model",
     "usageColInput": "Input",
     "usageColOutput": "Output",
-    "usageColCost": "Est. Cost",
+    "usageColCost": "Known cost",
     "usageColRequests": "Requests",
     "usageColTime": "Time",
     "usageColProvider": "Provider",
     "usageColDuration": "Duration",
     "usageColStatus": "Status",
     "usageSuccessRate": "Success rate",
-    "usageSuccessRateHint": "Based on HTTP status in proxy request logs",
+    "usageSuccessRateHint": "With HTTP status only",
     "usageViewOverview": "Overview",
     "usageViewRequests": "Request log",
     "usageViewProviders": "By provider",
     "usageRequests": "requests",
-    "usagePricingTitle": "Model Pricing Settings",
-    "usagePricingHint": "Common models match built-in reference prices. The gateway also tries OpenRouter and LiteLLM for current observed models and caches those prices. Override relay prices here per million tokens (USD).",
+    "usagePricingTitle": "Pricing",
+    "usagePricingHint": "USD per million tokens. Reported charges take priority, then manual, remote and built-in rates. Leave unknown cache rates blank. Enter 0 for free usage.",
+    "usagePriceSource": "Source",
+    "usagePriceRemote": "Remote",
+    "usagePriceBuiltin": "Built-in",
+    "usagePriceManual": "Manual rates",
+    "usagePriceMissing": "Unmatched",
+    "usagePricingFix": "Set rates",
+    "usagePriceOverride": "Customize",
+    "usagePricingFailed": "Could not save pricing. Your edits are still here. Try again.",
+    "usagePricingSaved": "Pricing saved",
+    "usageMissingTokens": "Missing token usage: {{count}}",
+    "usageMissingPrice": "Missing model rates: {{count}}",
+    "usageMissingCache": "Missing cache rates: {{count}}",
     "usagePricingAdd": "Add pricing",
     "usagePricingModel": "Model ID",
-    "usagePricingInput": "Input price ($/M tokens)",
-    "usagePricingOutput": "Output price ($/M tokens)",
+    "usagePricingInput": "Input",
+    "usagePricingOutput": "Output",
     "usagePricingCacheRead": "Cache read",
     "usagePricingCacheCreation": "Cache write",
     "usagePricingCacheCreationLong": "Long cache write",
     "usagePricingSave": "Save pricing",
-    "usagePricingReset": "Reset to built-in defaults",
-    "usageCacheSavings": "Cache savings estimate",
+    "usagePricingReset": "Remove all overrides",
+    "usageCacheSavings": "Est. cache savings",
     "providerProtocolAuto": "Auto-detect",
     "providerProtocolOpenAiDetected": "OpenAI-compatible",
     "providerProtocolAnthropicDetected": "Anthropic",
@@ -1681,6 +2004,15 @@
       "field_unit": "Unit (e.g. CNY, USD, requests)",
       "field_divisor": "Value divisor (raw value ÷ divisor)"
     },
-    "usageLocalScope": "Local request records within the current filters. Costs use reported amounts or configured price estimates."
+    "usageLocalScope": "Deduplicated local requests. Find your balance in provider settings."
+  },
+  "documentEditor": {
+    "invalid": "Fix the configuration in the text editor before saving.",
+    "failed": "Save failed. Your changes are still here. Try again.",
+    "changed": "The file changed elsewhere. Copy any edits you need before reloading.",
+    "restore": "Revert edits",
+    "reload": "Reload file",
+    "dirty": "Unsaved",
+    "remove": "Remove item"
   }
 }

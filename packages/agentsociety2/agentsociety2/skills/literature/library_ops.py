@@ -55,6 +55,10 @@ class SyncStats:
     pdf_no_candidate: int = 0
 
     def to_dict(self) -> dict[str, int]:
+        """导出本轮文献库同步的统计信息。
+
+        :returns: 元数据更新、PDF 下载等各项操作的计数字典。
+        """
         return asdict(self)
 
 
@@ -507,7 +511,14 @@ def import_bibtex(workspace: Path, bib_path: Path) -> dict[str, Any]:
 async def read_material(
     paper_id: str, source: str | None, number: int
 ) -> dict[str, Any]:
-    """Return the catalogue contents, or the complete text of one selected section or page."""
+    """查询文献目录，或校验每次续读的位置并拼接指定章节或页面的全文。
+
+    :param paper_id: 远程馆藏中的文献标识。
+    :param source: 要读取的内容类型，传入 None 时仅查询目录。
+    :param number: 所选章节或页面的序号，查询目录时忽略。
+    :returns: 标题、目录和页数等信息，或含完整文本的字典。
+    :raises ValueError: 返回的内容位置或续读偏移量与请求不符。
+    """
     if source is None:
         detail = await call_literature_mcp_tool(
             kind="get_paper", arguments={"paper_id": paper_id}
@@ -600,6 +611,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """分发文献库同步、原文读取和 BibTeX 导入导出等命令。
+
+    :param argv: 不含程序名的命令行参数，省略时读取进程参数。
+    :returns: 处理成功为 0，命令执行出错为 1。
+    """
     parser = _build_parser()
     args = parser.parse_args(argv)
     workspace = args.workspace.expanduser().resolve()

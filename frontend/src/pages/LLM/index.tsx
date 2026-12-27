@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
+import React, { useState } from 'react';
 import { Table, Button, Card, Space, Modal, message, Tooltip, Input, Popconfirm, Form, Col, Row, Select } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { ConfigWrapper, LLMConfig } from '../../types/config';
 import { fetchCustom } from '../../components/fetch';
 import dayjs from 'dayjs';
@@ -52,38 +55,13 @@ const providerModels = {
 
 const LLM: React.FC = () => {
     const { t } = useTranslation();
-    const [llms, setLLMs] = useState<ConfigWrapper<LLMConfig[]>[]>([]);
-    const [loading, setLoading] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [isModalVisible, setIsModalVisible] = useState(false);
     const [currentLLM, setCurrentLLM] = useState<ConfigWrapper<LLMConfig[]> | null>(null);
     const [selectedProviders, setSelectedProviders] = useState<Record<number, LLMProviderType>>({});
     const [form] = Form.useForm();
 
-    // Load LLM configurations
-    const loadLLMs = useCallback(async () => {
-        setLoading(true);
-        try {
-            const res = await fetchCustom('/api/llm-configs');
-            if (!res.ok) {
-                throw new Error(await res.text());
-            }
-            const data = (await res.json()).data as ConfigWrapper<LLMConfig[]>[];
-            setLLMs(data);
-        } catch (error) {
-            message.error(t('llm.loadError', { error: JSON.stringify(error.message) }), 3);
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }, [t]);
-    // Initialize data
-    useEffect(() => {
-        const init = async () => {
-            await loadLLMs();
-        };
-        init();
-    }, [loadLLMs]);
+    const { data: llms, loading, failed, reload: loadLLMs } = useResourceList<ConfigWrapper<LLMConfig[]>>('/api/llm-configs');
 
     // Handle search
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -251,15 +229,15 @@ const LLM: React.FC = () => {
                     {
                         (record.tenant_id ?? '') !== '' && (
                             <Tooltip title={t('common.edit')}>
-                                <Button icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
+                                <Button aria-label={t('common.edit')} icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
                             </Tooltip>
                         )
                     }
                     <Tooltip title={t('common.duplicate')}>
-                        <Button icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
+                        <Button aria-label={t('common.duplicate')} icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
                     </Tooltip>
                     <Tooltip title={t('common.export')}>
-                        <Button icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
+                        <Button aria-label={t('common.export')} icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
                     </Tooltip>
                     {
                         (record.tenant_id ?? '') !== '' && (
@@ -270,7 +248,7 @@ const LLM: React.FC = () => {
                                     okText={t('common.submit')}
                                     cancelText={t('common.cancel')}
                                 >
-                                    <Button icon={<DeleteOutlined />} size="small" danger />
+                                    <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                                 </Popconfirm>
                             </Tooltip>
                         )
@@ -282,17 +260,24 @@ const LLM: React.FC = () => {
 
     return (
         <Card
-            title={t('llm.title')}
+            title={<h1>{t('llm.title')}</h1>}
             extra={<Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>{t('llm.createNew')}</Button>}
         >
-            <Input.Search
+            {failed && <LoadError retry={loadLLMs} loading={loading} />}
+            <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                aria-label={t('llm.searchPlaceholder')}
                 placeholder={t('llm.searchPlaceholder')}
                 onChange={handleSearch}
                 style={{ marginBottom: 16 }}
             />
 
             <Table
-                columns={columns}
+                scroll={filteredLLMs.length ? { x: 850 } : undefined}
+                locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+                className="resource-table"
+                columns={listColumns(columns)}
                 dataSource={filteredLLMs}
                 rowKey="id"
                 loading={loading}
@@ -313,7 +298,7 @@ const LLM: React.FC = () => {
                 >
                     <Card title={t('llm.metadataTitle')} style={{ marginBottom: 8 }}>
                         <Row gutter={16}>
-                            <Col span={8}>
+                            <Col xs={24} md={8}>
                                 <Form.Item
                                     name="name"
                                     label={t('common.name')}
@@ -322,7 +307,7 @@ const LLM: React.FC = () => {
                                     <Input placeholder={t('common.namePlaceholder')} />
                                 </Form.Item>
                             </Col>
-                            <Col span={16}>
+                            <Col xs={24} md={16}>
                                 <Form.Item
                                     name="description"
                                     label={t('common.description')}
@@ -347,12 +332,14 @@ const LLM: React.FC = () => {
                                             style={{ marginBottom: 8 }}
                                             extra={
                                                 fields.length > 1 ? (
-                                                    <MinusCircleOutlined onClick={() => remove(name)} />
+                                                    <Button type="text" danger icon={<MinusCircleOutlined />}
+                                                        aria-label={t('common.delete') + ' ' + (name + 1)}
+                                                        onClick={() => remove(name)} />
                                                 ) : null
                                             }
                                         >
                                             <Row gutter={16}>
-                                                <Col span={8}>
+                                                <Col xs={24} md={8}>
                                                     <Form.Item
                                                         {...restField}
                                                         name={[name, 'provider']}
@@ -387,7 +374,7 @@ const LLM: React.FC = () => {
                                                     </Form.Item>
                                                 </Col>
 
-                                                <Col span={8}>
+                                                <Col xs={24} md={8}>
                                                     <Form.Item
                                                         {...restField}
                                                         name={[name, 'api_key']}
@@ -398,7 +385,7 @@ const LLM: React.FC = () => {
                                                     </Form.Item>
                                                 </Col>
 
-                                                <Col span={8}>
+                                                <Col xs={24} md={8}>
                                                     {typeof selectedProviders[name] !== 'undefined' &&
                                                         selectedProviders[name].toString() === LLMProviderType.VLLM.toString() ? (
                                                         <>

@@ -209,6 +209,7 @@ _REFERENCE_ALIASES = {
     "LLMClient": "agentsociety2.config.llm_dispatcher.LLMClient",
     "ThinkingSettings": "agentsociety2.config.llm_dispatcher.ThinkingSettings",
     "QuestionItem": "agentsociety2.society.models.QuestionItem",
+    "pandas.core.frame.DataFrame": "pandas.DataFrame",
     "AgentQuestionnaireResult": "agentsociety2.society.questionnaire.AgentQuestionnaireResult",
     "ReplaySink": "agentsociety2.storage.ReplaySink",
     "ReplayProxy": "agentsociety2.storage.replay_proxy.ReplayProxy",
@@ -315,6 +316,7 @@ html_favicon = "_static/logo/favicon.svg"
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
+    "pandas": ("https://pandas.pydata.org/docs/", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest/", None),
 }
 
@@ -325,6 +327,7 @@ nitpick_ignore_regex = [
         r"py:class",
         r"litellm\.types\.llms\.openai\.ChatCompletion(?:User|Assistant|Tool|System|Function|Developer)Message",
     ),
+    (r"py:class", r"litellm\.AllMessageValues"),
     (r"py:class", r"litellm\.types\.utils\.ModelResponse"),
     (
         r"py:class",
@@ -335,7 +338,8 @@ nitpick_ignore_regex = [
     (r"py:class", r"starlette\.responses\.PlainTextResponse"),
     (r"py:exc", r"HTTPException"),
     (r"py:exc", r"duckdb\.ConversionException"),
-    (r"py:class", r"agentsociety2\.(?:agent\.base|env\.router_base)\.T"),
+    (r"py:class", r"agentsociety2\.agent\.base\.T"),
+    (r"py:class", r"(?:agentsociety2\.env\.router_base\.)?ValidatedModelT"),
     (r"py:class", r"agentsociety2\.env\.base\.F"),
     (r"py:class", r"datetime"),
     (

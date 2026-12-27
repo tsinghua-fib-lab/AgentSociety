@@ -6,7 +6,6 @@ name: Upload Python Package - Agentsociety Community
 on:
   push:
     tags:
-      # Publish on any tag starting with a `v`, e.g. v1.2.3
       - community-v*.*.*
 
 permissions:
@@ -24,5 +23,12 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: cd packages/agentsociety-community && uv build
+      - name: Check the published SDK can satisfy the community wheel
+        working-directory: packages/agentsociety-community
+        run: |
+          uv build --no-sources
+          uv venv --python 3.12
+          uv pip install --no-sources dist/*.whl
+          uv pip check
       - run: uv publish --trusted-publishing always
+        working-directory: packages/agentsociety-community

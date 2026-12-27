@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional, Any
 from fastapi import HTTPException, status
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy.orm import Mapped, mapped_column
 
 # RealXXXConfig is used to define the real pydantic model of the config used in AgentSociety
@@ -64,8 +64,7 @@ class ApiLLMConfig(BaseModel):
     updated_at: Optional[AwareDatetime] = None
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
     def validate_config(self):
         for config in self.config:
@@ -116,8 +115,7 @@ class ApiMapConfig(BaseModel):
     updated_at: Optional[AwareDatetime] = None
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
     def validate_config(self):
         real_config = RealMapConfig.model_validate(self.config)
@@ -165,8 +163,7 @@ class ApiAgentConfig(BaseModel):
     updated_at: Optional[AwareDatetime] = None
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
     def validate_config(self):
         RealAgentsConfig.model_validate(self.config)
@@ -206,8 +203,7 @@ class ApiWorkflowConfig(BaseModel):
     updated_at: Optional[AwareDatetime] = None
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
     def validate_config(self):
         for config in self.config:

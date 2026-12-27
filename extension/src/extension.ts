@@ -1,3 +1,5 @@
+import { updateLiteraturePath } from './services/literatureIndex';
+import { LiteratureIndexViewer } from './literatureIndexViewer';
 /**
  * VSCode插件主入口文件
  *
@@ -19,6 +21,7 @@
  */
 
 import * as vscode from 'vscode';
+import { registerColorTheme } from './webviewTheme';
 import * as path from 'path';
 import * as fs from 'fs';
 import { registerReplicationCommands } from './replicationCommands';
@@ -29,7 +32,8 @@ import { PrefillParamsViewProvider } from './prefillParamsViewProvider';
 import { ReplayWebviewProvider } from './replayWebviewProvider';
 import { ConfigPageViewProvider } from './configPageViewProvider';
 import { ONBOARDING_KEYS } from './onboardingState';
-import { HelpPageViewProvider } from './helpPageViewProvider';
+import { registerSkillSnapshotCommands } from './skillSnapshotCommands';
+import { registerQuickStart } from './quickStart';
 import { ApiClient } from './apiClient';
 import { ProjectDragAndDropController } from './dragAndDropController';
 import { localize, isExtensionZh } from './i18n';
@@ -117,10 +121,12 @@ function activateExtension(context: vscode.ExtensionContext) {
   const hasCompletedInitialSetup = context.globalState.get<boolean>(ONBOARDING_KEYS.hasCompletedInitialSetup);
   const hasLlmApiKey = hasConfiguredLlmApiKey();
   const needsFirstSetup = !hasCompletedInitialSetup || !hasLlmApiKey;
-  const hasWorkspace = (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const hasTopic = !!workspaceFolder && fs.existsSync(path.join(workspaceFolder.uri.fsPath, 'TOPIC.md'));
+  void vscode.commands.executeCommand('setContext', 'aiSocialScientist.topicReady', hasTopic);
   const firstSetupGuideKey = ONBOARDING_KEYS.firstSetupGuideShown;
 
-  if (!hasWorkspace) {
+  if (!workspaceFolder) {
     if (!context.globalState.get<boolean>(firstSetupGuideKey)) {
       void vscode.window
         .showInformationMessage(
@@ -141,28 +147,17 @@ function activateExtension(context: vscode.ExtensionContext) {
           }
         });
     }
-  } else if (needsFirstSetup) {
-    setTimeout(() => {
-      ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
-    }, 500);
-    if (!context.globalState.get<boolean>(firstSetupGuideKey)) {
-      void vscode.window
-        .showInformationMessage(
-          localize('extension.onboarding.setupSteps'),
-          localize('extension.onboarding.dismiss')
-        )
-        .then((choice) => {
-          if (choice !== undefined) {
-            void context.globalState.update(firstSetupGuideKey, true);
-          }
-        });
-    }
-  } else if (autoStart) {
+  } else if (autoStart && hasLlmApiKey) {
+    // A configured project may predate this installation's onboarding flag.
     backendManager.start({ silent: true }).catch((error) => {
       if (!(error instanceof BackendAccessError)) {
         console.error('Failed to auto-start backend:', error);
       }
     });
+  } else if (needsFirstSetup && !hasTopic) {
+    setTimeout(() => {
+      ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
+    }, 500);
   }
 
   // Initialize API client
@@ -200,7 +195,7 @@ function activateExtension(context: vscode.ExtensionContext) {
   const configEntryTitleBarHintKey = ONBOARDING_KEYS.configEntryTitleBarHintShown;
   // 已完成密钥配置后的轻量提示；首次未完成配置时改用上面的分步引导，避免重复弹窗
   if (
-    hasWorkspace &&
+    workspaceFolder &&
     !needsFirstSetup &&
     !context.globalState.get<boolean>(configEntryTitleBarHintKey)
   ) {
@@ -230,10 +225,15 @@ function activateExtension(context: vscode.ExtensionContext) {
     async () => {
       const topic = await vscode.window.showInputBox({
         prompt: localize('extension.initProject.prompt'),
-        placeHolder: localize('extension.initProject.placeholder')
+        placeHolder: localize('extension.initProject.placeholder'),
+        validateInput: value => value.trim() ? undefined : localize('extension.initProject.empty')
       });
-      if (topic) {
-        await projectStructureProvider.initProject(topic);
+      if (topic?.trim()) {
+        const initialized = await projectStructureProvider.initProject(topic.trim());
+        if (initialized) {
+          void vscode.commands.executeCommand('setContext', 'aiSocialScientist.topicReady', true);
+        }
+        return initialized;
       }
     }
   );
@@ -269,6 +269,18 @@ function activateExtension(context: vscode.ExtensionContext) {
   );
 
   // 删除文献命令 (使用本地文件操作)
+  function syncLiteraturePath(previous: string, next?: string): void {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) { return; }
+    try {
+      const file = updateLiteraturePath(root, previous, next);
+      if (file) { LiteratureIndexViewer.refreshIfOpen(file); }
+    } catch (error) {
+      console.error('Failed to update literature index:', error);
+      void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
+    }
+  }
+
   const deleteLiteratureCommand = vscode.commands.registerCommand(
     'aiSocialScientist.deleteLiterature',
     async (item: any) => {
@@ -307,23 +319,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         fs.unlinkSync(filePath);
         vscode.window.showInformationMessage(localize('extension.deleteLiterature.success', fileName));
 
-        // Update literature_index.json if it exists
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (workspaceFolder) {
-          const indexPath = path.join(workspaceFolder.uri.fsPath, 'papers', 'literature_index.json');
-          if (fs.existsSync(indexPath)) {
-            try {
-              const indexData = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-              const relativePath = path.relative(workspaceFolder.uri.fsPath, filePath).replace(/\\/g, '/');
-              indexData.entries = (indexData.entries || []).filter((e: any) => e.file_path !== relativePath);
-              indexData.updated_at = new Date().toISOString();
-              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
-            } catch (error) {
-              console.error('Failed to update literature index:', error);
-            }
-          }
-        }
-
+        syncLiteraturePath(filePath);
         projectStructureProvider.refresh();
       } catch (error: any) {
         vscode.window.showErrorMessage(localize('extension.deleteLiterature.failed', error.message || error));
@@ -366,29 +362,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         await vscode.workspace.fs.rename(vscode.Uri.file(item.filePath), vscode.Uri.file(newPath), { overwrite: false });
         vscode.window.showInformationMessage(localize('extension.renameLiterature.success', newName));
 
-        // Update literature_index.json if it exists
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (workspaceFolder) {
-          const indexPath = path.join(workspaceFolder.uri.fsPath, 'papers', 'literature_index.json');
-          if (fs.existsSync(indexPath)) {
-            try {
-              const indexData = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-              const oldRelativePath = path.relative(workspaceFolder.uri.fsPath, item.filePath).replace(/\\/g, '/');
-              const newRelativePath = path.join(path.dirname(oldRelativePath), newName).replace(/\\/g, '/');
-
-              const entry = (indexData.entries || []).find((e: any) => e.file_path === oldRelativePath);
-              if (entry) {
-                entry.file_path = newRelativePath;
-                entry.title = newName.replace(/\.(md|json)$/, '');
-                indexData.updated_at = new Date().toISOString();
-                fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
-              }
-            } catch (error) {
-              console.error('Failed to update literature index:', error);
-            }
-          }
-        }
-
+        syncLiteraturePath(item.filePath, newPath);
         projectStructureProvider.refresh();
       } catch (error: any) {
         vscode.window.showErrorMessage(localize('extension.renameLiterature.failed', error.message || error));
@@ -406,6 +380,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         uri = vscode.Uri.file(uriOrItem.filePath);
       }
       if (!uri) {
+        vscode.window.showErrorMessage(localize('extension.noFilePath'));
         return;
       }
       try {
@@ -553,12 +528,20 @@ function activateExtension(context: vscode.ExtensionContext) {
   context.subscriptions.push(openReplayCommand);
 
   // Register backend management commands
+  let backendSeen = false;
+  const recordBackendStart = (running: boolean) => {
+    if (running && !backendSeen) {
+      backendSeen = true;
+      void vscode.commands.executeCommand('setContext', 'aiSocialScientist.backendStarted', true);
+    }
+  };
   const startBackendCommand = vscode.commands.registerCommand(
     'aiSocialScientist.startBackend',
     async (options?: { silent?: boolean }) => {
       if (backendManager) {
         const silent = options?.silent ?? false;
         const started = await backendManager.start({ silent });
+        recordBackendStart(started);
         if (!silent) {
           if (started) {
             vscode.window.showInformationMessage(localize('extension.backend.started'));
@@ -648,45 +631,27 @@ function activateExtension(context: vscode.ExtensionContext) {
       const currentStatus = backendManager?.getCurrentStatus() ?? 'stopped';
       const items: BackendStatusMenuPick[] = [];
 
-      // 根据运行状态动态构建菜单
+      const hasFolder = Boolean(vscode.workspace.workspaceFolders?.length);
       if (currentStatus === 'running') {
-        // 运行中：显示复制URL、打开浏览器等选项
         const url = backendManager?.getBackendUrl() ?? '';
         items.push(
           { label: `$(link) ${localize('backendManager.statusBar.copyUrl')}`, description: url, commandId: 'aiSocialScientist.copyBackendUrl' },
-          { label: `$(browser) ${localize('backendManager.statusBar.openInBrowser')}`, description: url, commandId: 'aiSocialScientist.openBackendInBrowser' },
-          { label: `$(book) ${localize('backendManager.statusBar.openApiDocs')}`, description: `${url}/docs`, commandId: 'aiSocialScientist.openApiDocs' },
-          { label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' },
-          { label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' }
-        );
-      } else if (currentStatus === 'starting') {
-        // 启动中：只显示日志和状态
-        items.push(
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' },
-          { label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' }
-        );
-      } else if (currentStatus === 'error') {
-        // 错误状态：显示重启、日志、配置
-        items.push(
-          { label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' },
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
-        );
-      } else {
-        // 已停止：显示启动、配置选项
-        items.push(
-          { label: `$(play) ${localize('backendManager.statusBar.start')}`, commandId: 'aiSocialScientist.startBackend' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
+          { label: `$(browser) ${localize('backendManager.statusBar.openInBrowser')}`, commandId: 'aiSocialScientist.openBackendInBrowser' },
+          { label: `$(book) ${localize('backendManager.statusBar.openApiDocs')}`, description: `${url}/docs`, commandId: 'aiSocialScientist.openApiDocs' }
         );
       }
-
-      // 所有状态都显示日志和配置（除了上面已经添加的情况）
-      if (currentStatus === 'running') {
-        items.push(
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
-        );
+      if (hasFolder && currentStatus === 'stopped') {
+        items.push({ label: `$(play) ${localize('backendManager.statusBar.start')}`, commandId: 'aiSocialScientist.startBackend' });
+      }
+      items.push(
+        { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
+        { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
+      );
+      if (hasFolder && (currentStatus === 'running' || currentStatus === 'error')) {
+        items.push({ label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' });
+      }
+      if (currentStatus === 'running' || currentStatus === 'starting') {
+        items.push({ label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' });
       }
 
       const selected = await vscode.window.showQuickPick(items, {
@@ -705,15 +670,31 @@ function activateExtension(context: vscode.ExtensionContext) {
       if (!backendManager) {
         return { isRunning: false };
       }
-      return await backendManager.getStatus();
+      const status = await backendManager.getStatus();
+      recordBackendStart(status.isRunning);
+      return status;
     }
   );
 
+  const showGatewayUsageCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.showGatewayUsage',
+    () => ConfigPageViewProvider.showGatewayUsage(context)
+  );
+
+  registerColorTheme(context);
   const openConfigPageCommand = vscode.commands.registerCommand(
     'aiSocialScientist.openConfigPage',
-    () => {
+    (section?: unknown) => {
       ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+      if (section === 'literature') {
+        ConfigPageViewProvider.currentPanel?.navigateToAdvancedTab('literature');
+      }
     }
+  );
+
+  const openSetupWizardCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.openSetupWizard',
+    () => ConfigPageViewProvider.showSetupWizard(context)
   );
 
   const openClaudeCodeConfigCommand = vscode.commands.registerCommand(
@@ -736,7 +717,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     vscode.StatusBarAlignment.Right,
     99
   );
-  gatewayStatusBar.command = 'aiSocialScientist.openClaudeCodeConfig';
   context.subscriptions.push(gatewayStatusBar);
   context.subscriptions.push(showGatewayLogCommand);
 
@@ -747,6 +727,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
     const s = aiCliGatewayManager.getPublicStatus();
     if (s.enabled && s.running) {
+      gatewayStatusBar.command = 'aiSocialScientist.showGatewayUsage';
       const port = s.port ?? '';
       const uptime =
         s.stats?.uptimeMs !== undefined ? formatDurationMs(s.stats.uptimeMs) : '';
@@ -761,6 +742,7 @@ function activateExtension(context: vscode.ExtensionContext) {
       gatewayStatusBar.backgroundColor = undefined;
       gatewayStatusBar.show();
     } else if (s.enabled) {
+      gatewayStatusBar.command = 'aiSocialScientist.openClaudeCodeConfig';
       gatewayStatusBar.text = '$(warning) GW';
       gatewayStatusBar.tooltip = localize('aiCliGateway.statusBarStopped');
       gatewayStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
@@ -779,7 +761,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     configHealthStatusBar.refresh();
     updateGatewayStatusBar();
     languageStatusBar.refresh();
-    HelpPageViewProvider.reloadLanguageIfOpen();
     void import('./paperReviewViewer').then(({ PaperReviewViewer }) => {
       PaperReviewViewer.reloadLanguageIfOpen();
     });
@@ -795,29 +776,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
-  // ========== Help Page ==========
-  const openHelpPageCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.openHelpPage',
-    () => {
-      HelpPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
-    }
-  );
-
-  const openWalkthroughCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.openWalkthrough',
-    async () => {
-      // In the web workbench the picker updates as extension walkthroughs register.
-      if (vscode.env.uiKind === vscode.UIKind.Web) {
-        await vscode.commands.executeCommand('welcome.showAllWalkthroughs');
-        return;
-      }
-      await vscode.commands.executeCommand(
-        'workbench.action.openWalkthrough',
-        `${context.extension.id}#aiSocialScientist.gettingStarted`,
-        false
-      );
-    }
-  );
+  const openWalkthroughCommand = registerQuickStart(context.extension.id);
 
   // ========== Skill Marketplace（编辑器区域面板，避免侧边栏过窄） ==========
   const openSkillMarketplaceCommand = vscode.commands.registerCommand(
@@ -866,85 +825,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     'aiSocialScientist.updateExtensionSkills',
     async () => {
       await projectStructureProvider.updateExtensionSkills();
-    }
-  );
-
-  const snapshotCurrentSkillCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.snapshotCurrentSkill',
-    async (presetSkillName?: string) => {
-      const wf = vscode.workspace.workspaceFolders?.[0];
-      if (!wf) {
-        vscode.window.showErrorMessage('请先打开工作区文件夹');
-        return;
-      }
-      const skillManager = projectStructureProvider.getBundledSkillManager();
-      const skillNames = skillManager.listManagedSkills();
-      if (skillNames.length === 0) {
-        vscode.window.showWarningMessage('未发现可快照的 agentsociety-* skill');
-        return;
-      }
-      const skill =
-        presetSkillName && skillNames.includes(presetSkillName)
-          ? presetSkillName
-          : await vscode.window.showQuickPick(skillNames, {
-            placeHolder: 'Snapshot Current Skill: 选择要快照的 skill',
-          });
-      if (!skill) {
-        return;
-      }
-      const tag = await vscode.window.showInputBox({
-        prompt: `输入快照 tag（仅字母/数字/. _ -）`,
-        placeHolder: `如 stable-${new Date().toISOString().slice(0, 10)}`,
-        validateInput: (v) => (/^[A-Za-z0-9._-]+$/.test(v.trim()) ? null : '非法字符'),
-      });
-      if (!tag) {
-        return;
-      }
-      const result = skillManager.createSnapshot(wf.uri.fsPath, skill, tag);
-      if (result.success) {
-        vscode.window.showInformationMessage(result.message);
-      } else {
-        vscode.window.showErrorMessage(result.message);
-      }
-    }
-  );
-
-  const restoreSkillSnapshotCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.restoreSkillSnapshot',
-    async (presetSkillName?: string) => {
-      const wf = vscode.workspace.workspaceFolders?.[0];
-      if (!wf) {
-        vscode.window.showErrorMessage('请先打开工作区文件夹');
-        return;
-      }
-      const skillManager = projectStructureProvider.getBundledSkillManager();
-      const skill =
-        presetSkillName && skillManager.listManagedSkills().includes(presetSkillName)
-          ? presetSkillName
-          : await vscode.window.showQuickPick(skillManager.listManagedSkills(), {
-            placeHolder: 'Restore Skill Snapshot: 选择要恢复的 skill',
-          });
-      if (!skill) {
-        return;
-      }
-      const snapshots = skillManager.listSnapshots(skill);
-      if (snapshots.length === 0) {
-        vscode.window.showWarningMessage(`技能 ${skill} 没有可用快照`);
-        return;
-      }
-      const picked = await vscode.window.showQuickPick(
-        snapshots.map((s) => ({ label: s.id, description: s.label })),
-        { placeHolder: '选择要恢复的快照' }
-      );
-      if (!picked) {
-        return;
-      }
-      const result = skillManager.restoreSnapshot(wf.uri.fsPath, skill, picked.label);
-      if (result.success) {
-        vscode.window.showInformationMessage(result.message);
-      } else {
-        vscode.window.showErrorMessage(result.message);
-      }
     }
   );
 
@@ -1092,6 +972,26 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
+  const previewDataFileCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.previewDataFile',
+    async (target?: vscode.Uri | { filePath: string }) => {
+      const extensions = ['csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml'];
+      const uri = target && 'filePath' in target ? vscode.Uri.file(target.filePath)
+        : target ?? vscode.window.activeTextEditor?.document.uri;
+      let file = uri && ['file', 'vscode-remote'].includes(uri.scheme) ? uri.fsPath : '';
+      if (!extensions.includes(path.extname(file).slice(1).toLowerCase())) {
+        const selected = await vscode.window.showOpenDialog({
+          canSelectMany: false, filters: { [isExtensionZh() ? '数据文件' : 'Data files']: extensions },
+        });
+        if (!selected?.length) { return; }
+        file = selected[0].fsPath;
+      }
+      const command = /\.[ct]sv$/i.test(file) ? 'aiSocialScientist.viewCsvFile'
+        : /\.ya?ml$/i.test(file) ? 'aiSocialScientist.viewYamlFile' : 'aiSocialScientist.viewJsonFile';
+      await vscode.commands.executeCommand(command, file);
+    }
+  );
+
   // JSON 文件可视化命令
   const viewJsonFileCommand = vscode.commands.registerCommand(
     'aiSocialScientist.viewJsonFile',
@@ -1099,6 +999,10 @@ function activateExtension(context: vscode.ExtensionContext) {
       const filePath = typeof filePathOrItem === 'string' ? filePathOrItem : filePathOrItem?.filePath;
       if (!filePath || !fs.existsSync(filePath)) {
         vscode.window.showErrorMessage(localize('extension.noFilePath'));
+        return;
+      }
+      if (filePath.toLowerCase().endsWith('.jsonl')) {
+        await JsonViewer.show(filePath);
         return;
       }
       if (!filePath.toLowerCase().endsWith('.json')) {
@@ -1246,10 +1150,11 @@ function activateExtension(context: vscode.ExtensionContext) {
     copyBackendUrlCommand,
     openBackendInBrowserCommand,
     openApiDocsCommand,
+    showGatewayUsageCommand,
     openConfigPageCommand,
+    openSetupWizardCommand,
     openClaudeCodeConfigCommand,
     showGatewayLogCommand,
-    openHelpPageCommand,
     openWalkthroughCommand,
     openSkillMarketplaceCommand,
     openSkillSourcesSettingsCommand,
@@ -1258,10 +1163,10 @@ function activateExtension(context: vscode.ExtensionContext) {
     toggleLanguageCommand,
     openAgentSkillDocCommand,
     updateExtensionSkillsCommand,
-    snapshotCurrentSkillCommand,
-    restoreSkillSnapshotCommand,
+    registerSkillSnapshotCommands(projectStructureProvider.getBundledSkillManager()),
     viewStepsYamlCommand,
     viewPidStatusCommand,
+    previewDataFileCommand,
     viewJsonFileCommand,
     viewYamlFileCommand,
     viewAnalysisHarnessStatusCommand,

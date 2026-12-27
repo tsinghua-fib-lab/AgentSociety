@@ -1,7 +1,9 @@
-import { useAsyncResource } from '../../hooks/useAsyncResource';
-import React, { useState, useCallback } from 'react';
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
+import React, { useState } from 'react';
 import { Table, Button, Card, Space, Modal, message, Tooltip, Input, Popconfirm, Upload, Alert } from 'antd';
-import { DeleteOutlined, DownloadOutlined, UploadOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import { SearchOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { fetchCustom } from '../../components/fetch';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
@@ -15,20 +17,7 @@ const ProfileList: React.FC = () => {
     const [fileList, setFileList] = useState([]);
     const [description, setDescription] = useState('');
 
-    // Load profiles
-    const loadResource = useCallback(async (): Promise<ApiAgentProfile[]> => {
-        const response = await fetchCustom('/api/agent-profiles');
-        if (!response.ok) throw new Error(await response.text());
-        const data = await response.json();
-        return data.data || [];
-    }, []);
-    const handleLoadError = useCallback((error: unknown) => {
-        console.error('Failed to load profiles:', error);
-        message.error(t('profile.messages.loadFailed'));
-    }, [t]);
-    const { data: profiles, loading, reload: loadProfiles } = useAsyncResource(
-        loadResource, handleLoadError, [],
-    );
+    const { data: profiles, loading, failed, reload: loadProfiles } = useResourceList<ApiAgentProfile>('/api/agent-profiles');
 
     // Handle search
     const handleSearch = (e) => {
@@ -168,7 +157,7 @@ const ProfileList: React.FC = () => {
                 <Space>
                     <Tooltip title={t('profile.table.download')}>
                         <Button
-                            icon={<DownloadOutlined />}
+                            aria-label={t('profile.table.download')} icon={<DownloadOutlined />}
                             size="small"
                             onClick={() => handleDownload(record.id, record.name)}
                         />
@@ -182,7 +171,7 @@ const ProfileList: React.FC = () => {
                                     okText={t('common.submit')}
                                     cancelText={t('common.cancel')}
                                 >
-                                    <Button icon={<DeleteOutlined />} size="small" danger />
+                                    <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                                 </Popconfirm>
                             </Tooltip>
                         )
@@ -194,7 +183,7 @@ const ProfileList: React.FC = () => {
 
     return (
         <Card
-            title={t('profile.title')}
+            title={<h1>{t('profile.title')}</h1>}
             extra={
                 <Space>
                     <Button
@@ -227,14 +216,21 @@ const ProfileList: React.FC = () => {
                 style={{ marginBottom: 16 }}
             />
 
-            <Input.Search
+            {failed && <LoadError retry={loadProfiles} loading={loading} />}
+            <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                aria-label={t('profile.searchPlaceholder')}
                 placeholder={t('profile.searchPlaceholder')}
                 onChange={handleSearch}
                 style={{ marginBottom: 16 }}
             />
 
             <Table
-                columns={columns}
+                scroll={filteredProfiles.length ? { x: 850 } : undefined}
+                locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+                className="resource-table"
+                columns={listColumns(columns)}
                 dataSource={filteredProfiles}
                 rowKey="id"
                 loading={loading}

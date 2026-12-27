@@ -134,6 +134,10 @@ dispatcher：``LLMClient`` 是可序列化的连接配置，只携带 ``model_na
 AIMD（加性增、乘性减）调整，用于控制该进程内 LLM 请求 fan-out。token usage 也按
 ``LLMClient`` 实例本地累计，再通过 Ray Task 返回值合并。
 
+默认情况下，注册模块和读取实验状态都不会加载 LiteLLM。若智能体第一轮就需要调用模型，可在类中设置 ``preload_llm = True`` 。Ray 工作进程会在创建或检查工作区时提前导入客户端库，与环境启动重叠。预加载不会发起模型请求，也不会跨任务复用路由器。
+
+同一实验内，每批智能体可以把限流后的起始并发传给下一轮。短批次即使没有积累到完整的 AIMD 采样窗口，也会根据限流比例和实际在途峰值退避。负载达到当前上限且没有新的限流或慢请求时，下一轮逐步恢复。各批次独立调整，重新启动实验时从配置值开始。跨进程总量仍由共享配额控制。
+
 默认配置可直接使用；需要调参时主要关注以下环境变量（详见 :doc:`installation`）：
 
 .. list-table::
@@ -144,11 +148,11 @@ AIMD（加性增、乘性减）调整，用于控制该进程内 LLM 请求 fan-
      - 默认
      - 含义
    * - ``AGENTSOCIETY_LLM_RAY_MAX_WORKERS``
-     - 机器 CPU 核数
+     - 由 Ray 检测，考虑容器配额
      - ``ray.init(num_cpus=...)`` 的 CPU 预算，封顶每 tick 同时运行的 ``step_agent_batch`` Ray Task 数。
    * - ``AGENTSOCIETY_LLM_RAY_CONCURRENCY``
      - 16
-     - 每个本地 ``LLMClient`` 的 AIMD 初始并发；无人工上下限，自动逼近 API 真实容量。
+     - 每个本地 ``LLMClient`` 的 AIMD 初始并发。启用共享配额时，本地并发也受该配额限制。
    * - ``AGENTSOCIETY_BATCH_SIZE``
      - 256
      - 每个 ``step_agent_batch`` Ray Task 处理的 agent 数；CLI ``--batch-size`` 可覆盖。

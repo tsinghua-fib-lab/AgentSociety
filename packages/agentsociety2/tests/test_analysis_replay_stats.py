@@ -288,3 +288,86 @@ def test_experiment_counts_authoritative_timeline_or_legacy_snapshots(tmp_path):
         '{"step":1,"value":1}\n{"step":2,"value":2}\n'
     )
     assert _read_replay_summary(replay) == (3, 2)
+
+
+@pytest.mark.parametrize("source", ["sqlite", "replay"])
+def test_quick_stats_honors_explicit_limit_and_preserves_full_default(tmp_path, source):
+    import sqlite3
+    from contextlib import closing
+
+    from agentsociety2.skills.analysis.output import EDAGenerator
+
+    if source == "replay":
+        db = _write_replay(tmp_path, values=(1.0, 3.0, 50.0))
+        shard = db / "demo_metric.aa.jsonl"
+        rows = shard.read_text().splitlines()
+        shard.write_text("\n".join(reversed(rows)) + "\n")
+    else:
+        db = tmp_path / "data.db"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE demo_metric (condition TEXT, value REAL)")
+            conn.executemany(
+                "INSERT INTO demo_metric VALUES (?, ?)", [("a", 1), ("a", 3), ("b", 50)]
+            )
+            conn.commit()
+
+    generator = EDAGenerator()
+    limited = generator.generate_quick_stats(db, max_rows=2)
+    assert "first 2 of 3 rows" in limited
+    assert "avg=2.0" in limited and "'a'(2)" in limited
+    assert "'b'(1)" not in limited and "Row 3:" not in limited
+    full = generator.generate_quick_stats(db)
+    assert "avg=18.0" in full and "'b'(1)" in full
+    assert "first 2 of 3 rows" not in full
+    output = tmp_path / "data"
+    generator.generate_eda_bundle(db, output, profiles=["quick-stats"], max_rows=2)
+    assert (output / "eda_quick_stats.md").read_text() == limited
+    with pytest.raises(ValueError, match="positive integer"):
+        generator.generate_quick_stats(db, max_rows=-1)
+
+
+def test_limited_summary_is_stable_and_samples_the_same_rows_across_tied_shards(
+    tmp_path,
+):
+    db = _write_replay(tmp_path)
+    metadata = db / "_schema.json"
+    schema = json.loads(metadata.read_text())
+    schema["datasets"]["demo.metric"]["default_order"] = ["step"]
+    metadata.write_text(json.dumps(schema))
+    for shard in range(4):
+        start = shard * 1000
+        path = db / f"demo_metric.a{chr(97 + shard)}.jsonl"
+        path.write_text(
+            "".join(
+                json.dumps({"agent_id": i, "step": 1, "condition": "a", "value": i})
+                + "\n"
+                for i in range(start, start + 1000)
+            )
+        )
+    reader = DataReader(db)
+    columns = reader.read_schema()
+    for _ in range(4):
+        stats = reader.compute_stats(columns, max_rows=10)
+        values = stats.numeric_stats["demo_metric"]["value"]
+        assert values == {"min": 0, "max": 9, "avg": 4.5, "count": 10}
+        assert [r["value"] for r in stats.sample_data["demo_metric"]] == list(range(5))
+        sample = reader.read_sample_data(limit=10)
+        assert [r["value"] for r in sample["demo_metric"]] == list(range(10))
+
+
+def test_limited_reader_rebuilds_snapshot_after_first_write_and_schema_change(tmp_path):
+    from contextlib import closing
+
+    db = _write_replay(tmp_path, values=())
+    shard = db / "demo_metric.aa.jsonl"
+    shard.write_bytes(b"")
+    with closing(ReplayReader(db, max_rows=2)) as reader:
+        dataset = reader.get_dataset_by_id("demo.metric")
+        assert reader.count_dataset_rows(dataset) == 0
+        shard.write_text('{"step":1,"agent_id":1,"condition":"a","value":1}\n')
+        assert reader.count_dataset_rows(dataset) == 1
+        shard.write_text(shard.read_text() * 3)
+        metadata = db / "_schema.json"
+        metadata.write_text(metadata.read_text() + " ")
+        dataset = reader.get_dataset_by_id("demo.metric")
+        assert reader.count_dataset_rows(dataset) == 2

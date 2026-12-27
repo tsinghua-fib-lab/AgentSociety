@@ -35,6 +35,6 @@ Browser regressions use fixtures; they verify rendering and interactions, not a 
 
 ## Dependency maintenance
 
-Keep `@deck.gl/widgets` and `rc-field-form`: DeckGL and Pro Components import them during bundling even though application code does not. Verify removals with `npm ci` and a production build, then run the browser tests. Plotly's React type declarations belong to development dependencies.
+Keep `@deck.gl/widgets` and the `@luma.gl/webgpu` peer dependency for DeckGL. Import table components and types from `@ant-design/pro-components` v3 to match Ant Design 6. Run `npm ls --all` after dependency updates to catch missing or incompatible peers. Verify removals with `npm ci` and a production build, then run the browser tests. Plotly's React type declarations belong to development dependencies.
 
 For documentation-only checks, install the lightweight workspace with `npm ci --workspace tests/docs --include-workspace-root=false`, then run `npm run test:docs`. It shares the frontend lockfile; the dashboard build still uses the full `npm ci`.

@@ -37,6 +37,12 @@ READER_TOOLS = (
 
 
 def normalize_literature_mcp_url(mcp_url: str) -> str:
+    """校验文献网关的 HTTPS 地址并统一根 MCP 路径的尾斜线。
+
+    :param mcp_url: 不含凭据、查询参数和片段的网关地址。
+    :returns: 通过格式检查的网关 URL。
+    :raises ValueError: 协议、主机或 MCP 路径不符合要求。
+    """
     url = urlsplit(mcp_url.strip())
     host = (url.hostname or "").lower().rstrip(".")
     try:
@@ -93,6 +99,17 @@ async def call_literature_mcp_tool(
     api_key: str | None = None,
     timeout: float = 120,
 ) -> dict[str, Any]:
+    """分页发现并调用网关中的文献工具，按需提取随响应返回的 PDF。
+
+    :param kind: 要调用的文献工具类型。
+    :param arguments: 发送给工具的参数字典。
+    :param mcp_url: 文献 MCP 网关地址，省略时读取配置。
+    :param api_key: 网关认证密钥，省略时读取配置。
+    :param timeout: HTTP 请求超时时间，单位为秒。
+    :returns: 工具返回的 JSON 对象，附带 PDF 时可包含其 Base64 数据。
+    :raises RuntimeError: 网关工具报告执行错误。
+    :raises ValueError: 网关配置或返回数据格式无效。
+    """
     url = normalize_literature_mcp_url(
         mcp_url or Config.get_literature_search_mcp_url()
     )
@@ -169,9 +186,19 @@ async def call_literature_mcp_tool(
 
 
 async def call_literature_search_mcp(**kwargs: Any) -> dict[str, Any]:
+    """使用文献检索工具查询远程馆藏。
+
+    :param kwargs: 传给文献工具调用器的检索参数及连接选项。
+    :returns: 检索工具返回的结构化结果。
+    """
     return await call_literature_mcp_tool(kind="search", **kwargs)
 
 
 def mcp_gateway_origin(mcp_url: str) -> str:
+    """从校验后的网关地址提取来源。
+
+    :param mcp_url: 文献网关的 MCP 地址。
+    :returns: 仅含 HTTPS 协议、主机和可选端口的地址。
+    """
     url = urlsplit(normalize_literature_mcp_url(mcp_url))
     return f"{url.scheme}://{url.netloc}"

@@ -20,6 +20,7 @@
  */
 
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as path from 'path';
 import * as fs from 'fs';
 import { ApiClient } from './apiClient';
@@ -104,6 +105,7 @@ export class PrefillParamsViewProvider {
     this._apiClient = apiClient;
 
     // 设置Webview的HTML内容
+    syncWebviewTheme(this._panel);
     syncWebviewLanguage(this._panel, () => localize('prefillParams.groupTitle'));
     this._panel.webview.html = this._getHtmlForWebview(this._panel.webview);
 
@@ -511,7 +513,7 @@ export class PrefillParamsViewProvider {
       }
     </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
     <div id="root"></div>
     <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>

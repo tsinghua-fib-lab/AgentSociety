@@ -44,6 +44,9 @@
             return f"Moved to {location}"
 """
 
+from importlib import import_module
+from typing import TYPE_CHECKING
+
 from .base import (
     EnvBase,
     tool,
@@ -51,12 +54,14 @@ from .base import (
 from .benchmark import EnvRouterBenchmarkData
 from .env_router_proxy import EnvRouterProxy, create_env_router_proxy
 from .router_base import RouterBase
-from .router_codegen import CodeGenRouter
-from .router_plan_execute import PlanExecuteRouter
-from .router_react import ReActRouter
-from .router_search_tool import SearchToolRouter
-from .router_two_tier_plan_execute import TwoTierPlanExecuteRouter
-from .router_two_tier_react import TwoTierReActRouter
+
+if TYPE_CHECKING:
+    from .router_codegen import CodeGenRouter
+    from .router_plan_execute import PlanExecuteRouter
+    from .router_react import ReActRouter
+    from .router_search_tool import SearchToolRouter
+    from .router_two_tier_plan_execute import TwoTierPlanExecuteRouter
+    from .router_two_tier_react import TwoTierReActRouter
 
 __all__ = [
     "CodeGenRouter",
@@ -72,3 +77,24 @@ __all__ = [
     "create_env_router_proxy",
     "tool",
 ]
+
+_ROUTERS = {
+    "CodeGenRouter": ".router_codegen",
+    "PlanExecuteRouter": ".router_plan_execute",
+    "ReActRouter": ".router_react",
+    "SearchToolRouter": ".router_search_tool",
+    "TwoTierPlanExecuteRouter": ".router_two_tier_plan_execute",
+    "TwoTierReActRouter": ".router_two_tier_react",
+}
+
+
+def __getattr__(name: str):
+    if name not in _ROUTERS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(_ROUTERS[name], __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

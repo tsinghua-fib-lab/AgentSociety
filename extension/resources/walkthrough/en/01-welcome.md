@@ -1,45 +1,25 @@
 ## Welcome to AI Social Scientist
 
-**AgentSociety²** is an Integrated Research Environment (IRE) for executable social science: research questions, theories, silicon participants, environments, interventions, measurements, and claims live in one inspectable, revisable, and reproducible workspace.
+**AgentSociety²** is an Integrated Research Environment (IRE) for executable social science. Turn a hypothesis into a simulation experiment and keep the study design, run logs and analysis in one workspace. You can trace each claim back to the evidence.
 
-![AgentSociety 2 dual-role research environment](../images/agentsociety2-dual-role.png)
+### Do commuters take the bus more often when it rains?
 
-*Figure: AgentSociety² couples AI Social Scientists and Silicon Participants in one closed loop. The upper role organizes experiments; the lower role returns behavioral feedback. Researchers review design and interpretation. Original figure from the [AgentSociety 2 paper](https://arxiv.org/abs/2607.11895).*
+As the **researcher**, you decide what to compare. For example, have the same commuters travel on sunny and rainy days, keeping fares and distances fixed.
 
-### Three collaborating roles
+**AI Social Scientist** helps you review the literature, form a hypothesis and design the experiment. Once you approve the plan, the assistant can run the simulation and compare bus ridership across the two groups.
 
-| Role | Responsibility |
-|------|----------------|
-| **Human researcher** | Frames the question and judges key transitions such as hypotheses, interventions, validity, and claim release |
-| **AI Social Scientist** | Coordinates literature, hypotheses, experiment design, simulation, analysis, and manuscript drafting |
-| **Silicon Participants** | Perceive, reason, and act in configurable environments to produce measurable behavioral feedback |
+**Silicon Participants** play the commuters in this simulation. You can replay their travel choices and judge whether the results support your hypothesis.
 
-### The AI Social Scientist in seven stages
+### Start your first study
 
-The AI Social Scientist is the research-orchestration role at the center of the IRE. Its seven-stage workflow keeps each transition visible: topic scoping, hypothesis generation, experiment design, simulation configuration, runtime execution, result analysis, and manuscript drafting.
+1. Open a project folder and [connect a model](command:aiSocialScientist.openSetupWizard) with recommended settings or your own key.
+2. [Initialize the project](command:aiSocialScientist.initProject) to save the commuter question or your own question in `TOPIC.md`. Skip this if the file exists.
+3. [Open AI Chat](command:aiSocialScientist.openChat) and ask the assistant to propose two groups and what to measure. Review the plan before running the experiment.
 
-![Seven-stage AI Social Scientist workflow](../images/ai-social-scientist-workflow.png)
+### Returning to a project?
 
-*Figure: the seven AI Social Scientist stages from the [AgentSociety 2 paper](https://arxiv.org/abs/2607.11895). Each stage should leave reviewable artifacts; check that the next stage has the inputs it needs.*
+[Show project tree](command:projectStructureView.focus) · [Import workspace ZIP](command:aiSocialScientist.importWorkspaceZip) · [Read the documentation](https://agentsociety2.readthedocs.io/en/latest/)
 
-“Executable” matters: an idea does not stay confined to a conversation. It becomes inspectable artifacts such as `TOPIC.md`, hypothesis packages, experiment configs, run records, analysis reports, and manuscript material. You can review intermediate outputs, change parameters, revisit stages, and rerun the study.
+![AI Social Scientist coordinates experiments while Silicon Participants make choices in the simulation](../images/agentsociety2-dual-role.png)
 
-### What you can do
-
-| Stage | Workspace capability |
-|-------|----------------------|
-| Literature & question | Maintain `TOPIC.md`, a literature library, and data assets |
-| Hypothesis & design | Form testable hypotheses, groups, interventions, and measures |
-| Social simulation | Configure agents, environments, and steps for multi-scale experiments |
-| Analysis & writing | Inspect runs, replay, charts, reports, and manuscript material |
-| Extension | Install research skills, agent runtime skills, and Claude/Codex skills |
-
-### Fastest path
-
-1. **Enter the workspace**: trust the folder and change the display language if needed.
-2. **Learn the layout**: find the project tree, editor, AI Chat, and status bar.
-3. **Save model settings**: enter the Simulation LLM endpoint, key and model, then validate and save.
-4. **Initialize and start**: create the research structure and `TOPIC.md`, then start the backend as needed.
-5. **Run a research loop**: begin with a concrete question and ask the AI Social Scientist for the next reviewable artifact.
-
-The remaining steps follow this path. Use the glossary appendix whenever a term is unfamiliar.
+*[AgentSociety 2, Figure 2](https://arxiv.org/abs/2607.11895)*

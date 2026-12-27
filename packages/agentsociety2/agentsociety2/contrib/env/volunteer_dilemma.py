@@ -31,7 +31,10 @@ class VolunteerDilemmaEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明环境工具能否并发调用。
+
+        :returns: 始终为真，选择提交与历史查询通过同一把异步锁互斥。
+        """
         return True
 
     _env_state_columns: ClassVar[list[ColumnDef]] = [
@@ -49,11 +52,11 @@ class VolunteerDilemmaEnv(EnvBase):
         benefit_b: int = 100,
         cost_c: int = 40,
     ):
-        """Initialize environment
+        """设置志愿者困境的结算规则。
 
-        :param num_agents: Number of agents (default: 4)
-        :param benefit_b: Benefit for everyone if someone volunteers (default: 100)
-        :param cost_c: Cost for a volunteer (default: 40)
+        :param num_agents: 每轮需要提交选择的参与者人数。
+        :param benefit_b: 至少一人自愿时，每人获得的公共收益。
+        :param cost_c: 每位志愿者需额外承担的成本。
         """
         super().__init__()
 
@@ -71,7 +74,11 @@ class VolunteerDilemmaEnv(EnvBase):
         self._step_counter: int = 0
 
     async def to_workspace(self, workspace_path=None) -> None:
-        """写入 ``state/ENV_STATE.json`` （原子写）。"""
+        """将轮次、历史、未结算选择和步数原子写入 ``state/ENV_STATE.json``。
+
+        :param workspace_path: 要绑定的环境目录，省略时沿用已绑定的目录。
+        :raises RuntimeError: 未指定目录且环境尚未绑定工作区。
+        """
         if workspace_path is not None:
             self._bind_workspace(workspace_path)
         if self._workspace_root is None:
@@ -92,7 +99,11 @@ class VolunteerDilemmaEnv(EnvBase):
         )
 
     async def restore(self, workspace_path) -> bool:
-        """从 ``state/ENV_STATE.json`` 恢复。"""
+        """从工作区恢复已结算的历史及本轮尚未结算的选择。
+
+        :param workspace_path: 包含 ``state/ENV_STATE.json`` 的环境目录。
+        :returns: 恢复成功时为真，状态文件不存在时为假。
+        """
         self._bind_workspace(workspace_path)
         state_path = self._workspace_root / _STATE_REL
         if not state_path.is_file():
@@ -106,7 +117,10 @@ class VolunteerDilemmaEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """Return AI-readable initialization guidance for this environment module"""
+        """提供志愿者困境环境的初始化说明。
+
+        :returns: 供模型参考的博弈规则、参数说明和配置示例。
+        """
         description = f"""{cls.__name__}: Volunteer's Dilemma game environment module.
 
 **Description:** Manages a Volunteer's Dilemma game where agents choose to volunteer or stand by. If at least one agent volunteers, all agents receive benefit, but volunteers pay a cost.
@@ -129,7 +143,10 @@ class VolunteerDilemmaEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述志愿者困境环境。
+
+        :returns: 描述群体志愿决策的英文简介。
+        """
         return "Volunteer's Dilemma game environment for group volunteer decisions."
 
     @tool(readonly=False)
@@ -150,14 +167,6 @@ class VolunteerDilemmaEnv(EnvBase):
                 validated_choice = "Stand by"
 
             self._pending_choices[agent_name] = validated_choice
-
-            # 记录提交日志用于调试
-            import sys
-
-            print(
-                f"[ENV DEBUG] {agent_name} submitted: {validated_choice} (pending: {len(self._pending_choices)}/{self.num_agents})",
-                file=sys.stderr,
-            )
 
             return SubmitChoiceResponse(
                 agent_name=agent_name,
@@ -180,7 +189,10 @@ class VolunteerDilemmaEnv(EnvBase):
             return self.round_history.copy()
 
     async def init(self, start_datetime: datetime):
-        """Initialize the environment"""
+        """开始新对局，清空历史与待结算选择，并重置轮次和步数。
+
+        :param start_datetime: 对局开始时的仿真时间。
+        """
         await super().init(start_datetime)
         self.round_number = 0
         self.round_history.clear()
@@ -188,13 +200,10 @@ class VolunteerDilemmaEnv(EnvBase):
         self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """记录本步状态，收齐选择后结算一轮，否则保留已提交的选择。
 
-        Executes a round if all agents have submitted their choices.
-
-        :param tick: The number of ticks of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒），轮次由提交人数决定。
+        :param t: 本步开始时的仿真时间，用于标记环境状态。
         """
         async with self._lock:
             self.t = t

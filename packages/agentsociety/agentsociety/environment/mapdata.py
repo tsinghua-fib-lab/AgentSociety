@@ -1,20 +1,19 @@
 import os
 import pickle
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
+from typing import Any, Literal, overload
 
-import numpy as np
 import pyproj
 import shapely
-from google.protobuf.json_format import MessageToDict
 from pycityproto.city.map.v2 import map_pb2
 from pydantic import BaseModel, Field
 from shapely.geometry import Point, Polygon
 
 from ..logger import get_logger
-from ..s3 import S3Config, S3Client
+from ..s3 import S3Client, S3Config
 from .utils.const import POI_CATG_DICT
+from .utils.protobuf import pb2dict
 
-__all__ = ["MapData", "MapConfig"]
+__all__ = ["MapConfig", "MapData"]
 
 
 class MapConfig(BaseModel):
@@ -41,7 +40,7 @@ class MapData:
             s3client = S3Client(s3config)
         map_data = None
         # 1. try to load from cache
-        cache_path = config.file_path+'.cache'
+        cache_path = config.file_path + ".cache"
         exists = (
             s3client.exists(cache_path)
             if s3client is not None
@@ -65,45 +64,9 @@ class MapData:
                 with open(config.file_path, "rb") as f:
                     pb = map_pb2.Map().FromString(f.read())
 
-            jsons = []
-            # add header
-            jsons.append(
-                {
-                    "class": "header",
-                    "data": MessageToDict(
-                        pb.header,
-                        including_default_value_fields=True,
-                        preserving_proto_field_name=True,
-                        use_integers_for_enums=True,
-                    ),
-                }
-            )
-            # add aois
-            for aoi in pb.aois:
-                jsons.append(
-                    {
-                        "class": "aoi",
-                        "data": MessageToDict(
-                            aoi,
-                            including_default_value_fields=True,
-                            preserving_proto_field_name=True,
-                            use_integers_for_enums=True,
-                        ),
-                    }
-                )
-            # add pois
-            for poi in pb.pois:
-                jsons.append(
-                    {
-                        "class": "poi",
-                        "data": MessageToDict(
-                            poi,
-                            including_default_value_fields=True,
-                            preserving_proto_field_name=True,
-                            use_integers_for_enums=True,
-                        ),
-                    }
-                )
+            jsons = [{"class": "header", "data": pb2dict(pb.header)}]
+            jsons.extend({"class": "aoi", "data": pb2dict(aoi)} for aoi in pb.aois)
+            jsons.extend({"class": "poi", "data": pb2dict(poi)} for poi in pb.pois)
             map_data = self._parse_map(jsons)
             get_logger().info("Finish parse pb file")
             if not exists:
@@ -128,7 +91,7 @@ class MapData:
         - projection (string): PROJ.4 投影字符串，用以支持xy坐标到其他坐标系的转换。PROJ.4 projection string to support the conversion of xy coordinates to other coordinate systems.
         """
 
-        self.aois: Dict[int, dict] = map_data["aois"]
+        self.aois: dict[int, dict] = map_data["aois"]
         """
         地图中的AOI集合（aoi），字典的值包含如下属性:
         AOI collection (aoi) in the map, the value of the dictionary contains the following attributes:
@@ -145,7 +108,7 @@ class MapData:
         - shapely_lnglat (shapely.geometry.Polygon): AOI的形状（经纬度坐标系）。Shape of polygon (in latitude and longitude).
         """
 
-        self.pois: Dict[int, dict] = map_data["pois"]
+        self.pois: dict[int, dict] = map_data["pois"]
         """
         地图中的POI集合（poi），字典的值包含如下属性:
         POI collection (poi) in the map, the value of the dictionary contains the following attributes:
@@ -177,7 +140,7 @@ class MapData:
     def get_poi(self, poi_id: int):
         return self.pois[poi_id]
 
-    def _parse_map(self, m: List[Any]) -> Dict[str, Any]:
+    def _parse_map(self, m: list[Any]) -> dict[str, Any]:
         # client = MongoClient(uri)
         # m = list(client[db][coll].find({}))
         get_logger().info("Start parse map data")
@@ -197,26 +160,21 @@ class MapData:
                 header = data
         assert header is not None, "header is None"
         get_logger().info("Finish parse map data - classify")
-        projector = pyproj.Proj(header["projection"])  #
+        projector = pyproj.Proj(header["projection"])
         # 处理Aoi的Geos
         get_logger().info("Start process aoi geos")
         for aoi in aois.values():
+            positions = aoi["positions"]
             if "area" not in aoi:
-                # 不是多边形aoi
-                aoi["shapely_xy"] = Point(
-                    aoi["positions"][0]["x"], aoi["positions"][0]["y"]
-                )
+                x, y = positions[0]["x"], positions[0]["y"]
+                aoi["shapely_xy"] = Point(x, y)
+                aoi["shapely_lnglat"] = Point(projector(x, y, inverse=True))
             else:
-                aoi["shapely_xy"] = Polygon(
-                    [(one["x"], one["y"]) for one in aoi["positions"]]
-                )
-            xys = np.array([[one["x"], one["y"]] for one in aoi["positions"]])
-            lngs, lats = projector(xys[:, 0], xys[:, 1], inverse=True)
-            lnglat_positions = list(zip(lngs, lats))
-            if "area" not in aoi:
-                aoi["shapely_lnglat"] = Point(lnglat_positions[0])
-            else:
-                aoi["shapely_lnglat"] = Polygon(lnglat_positions)
+                coords = [(point["x"], point["y"]) for point in positions]
+                aoi["shapely_xy"] = Polygon(coords)
+                xs, ys = zip(*coords)
+                lngs, lats = projector(xs, ys, inverse=True)
+                aoi["shapely_lnglat"] = Polygon(zip(lngs, lats))
         get_logger().info("Finish process aoi geos in MapData")
         # 处理Poi的Geos
         get_logger().info("Start process poi geos in MapData")
@@ -261,31 +219,31 @@ class MapData:
     @overload
     def query_pois(
         self,
-        center: Union[Tuple[float, float], Point],
-        radius: Optional[float] = None,
-        category_prefix: Optional[str] = None,
-        limit: Optional[int] = None,
+        center: tuple[float, float] | Point,
+        radius: float | None = None,
+        category_prefix: str | None = None,
+        limit: int | None = None,
         return_distance: Literal[False] = False,
-    ) -> List[Any]: ...
+    ) -> list[Any]: ...
 
     @overload
     def query_pois(
         self,
-        center: Union[Tuple[float, float], Point],
-        radius: Optional[float] = None,
-        category_prefix: Optional[str] = None,
-        limit: Optional[int] = None,
+        center: tuple[float, float] | Point,
+        radius: float | None = None,
+        category_prefix: str | None = None,
+        limit: int | None = None,
         return_distance: Literal[True] = True,
-    ) -> List[Tuple[Any, float]]: ...
+    ) -> list[tuple[Any, float]]: ...
 
     def query_pois(
         self,
-        center: Union[Tuple[float, float], Point],
-        radius: Optional[float] = None,
-        category_prefix: Optional[str] = None,
-        limit: Optional[int] = None,
+        center: tuple[float, float] | Point,
+        radius: float | None = None,
+        category_prefix: str | None = None,
+        limit: int | None = None,
         return_distance: bool = True,
-    ) -> Union[List[Tuple[Any, float]], List[Any]]:
+    ) -> list[tuple[Any, float]] | list[Any]:
         """
         查询center点指定半径内类别满足前缀的poi（按距离排序）。Query the POIs whose categories satisfy the prefix within the specified radius of the center point (sorted by distance).
 
@@ -339,11 +297,11 @@ class MapData:
 
     def query_aois(
         self,
-        center: Union[Tuple[float, float], Point],
+        center: tuple[float, float] | Point,
         radius: float,
-        urban_land_uses: Optional[List[str]] = None,
-        limit: Optional[int] = None,
-    ) -> List[Tuple[Any, float]]:
+        urban_land_uses: list[str] | None = None,
+        limit: int | None = None,
+    ) -> list[tuple[Any, float]]:
         """
         查询center点指定半径内城市用地满足条件的aoi（按距离排序）。Query the AOIs whose urban land use within the specified radius of the center point meets the conditions (sorted by distance).
 

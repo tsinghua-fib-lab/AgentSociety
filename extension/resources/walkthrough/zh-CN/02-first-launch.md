@@ -1,6 +1,6 @@
 ## 进入工作区
 
-在 Coder / code-server 中，第一次打开或工作区刚重启时，按下面顺序处理即可。
+[打开文件夹](command:workbench.action.files.openFolder)，为这项研究单独选一个目录。收到同事的项目压缩包时，可以直接[导入工作区](command:aiSocialScientist.importWorkspaceZip)。
 
 ### 工作区启动中
 

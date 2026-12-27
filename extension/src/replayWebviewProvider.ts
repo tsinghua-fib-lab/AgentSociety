@@ -12,6 +12,7 @@
  */
 
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as path from 'path';
 import { getCurrentLanguageCode, localize, syncWebviewLanguage } from './i18n';
 import { BackendAccessError, type BackendService } from './services/backendService';
@@ -99,6 +100,7 @@ export class ReplayWebviewProvider {
     this.experimentId = experimentId;
 
     // Set webview content
+    syncWebviewTheme(this.panel);
     syncWebviewLanguage(this.panel, () => replayTitle(this.experimentId, this.repetition));
     this.panel.webview.html = this.getHtmlForWebview();
 
@@ -930,7 +932,7 @@ export class ReplayWebviewProvider {
         }
     </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
     <div id="root"></div>
     <script src="${scriptUri}"></script>
 </body>

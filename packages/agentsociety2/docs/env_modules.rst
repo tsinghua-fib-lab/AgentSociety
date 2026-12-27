@@ -3,6 +3,8 @@
 
 环境模块保存仿真世界的状态，并通过 ``@tool`` 方法提供观察、查询和操作。智能体通过 ``ask_env`` 提出请求，由环境路由器选择并调用工具。
 
+查找已有工具时，请按环境浏览 :doc:`env_modules/reference`，核对参数、返回值和调用后发生的状态变化。
+
 先阅读 :doc:`env_modules/routing` 理解模块与路由器的分工，再编写工具。带动态状态的模块还需要实现保存与恢复，才能在实验中断后继续运行。
 
 .. grid:: 1 1 3 3
@@ -36,6 +38,7 @@
 
    env_modules/routing
    env_modules/tools
+   env_modules/reference
    env_modules/persistence
 
 .. raw:: html

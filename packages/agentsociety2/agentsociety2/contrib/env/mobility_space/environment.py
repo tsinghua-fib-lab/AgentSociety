@@ -195,6 +195,10 @@ class MobilitySpace(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
+        """声明城市出行的工具并发约束。
+
+        :returns: 不同人员可并发请求路径规划，同一人的操作需串行执行。
+        """
         # Routing is HTTP (aiohttp async POST to a standalone routing server)
         # which handles concurrent requests natively. Mutable state is per-agent
         # (_persons / _person_trajectories / _person_visited_aois are keyed by
@@ -223,6 +227,10 @@ class MobilitySpace(EnvBase):
 
     @classmethod
     def skill_dirs(cls) -> list[Path]:
+        """查找随环境提供的城市出行技能。
+
+        :returns: 技能目录列表，未安装对应目录时为空。
+        """
         skills_dir = Path(__file__).parent / "agent_skills"
         return [skills_dir] if skills_dir.is_dir() else []
 
@@ -233,13 +241,12 @@ class MobilitySpace(EnvBase):
         persons: list[MobilityPersonInit] | list[dict],
         poi_search_limit: int = 10,
     ):
-        """
-        Initialize the Environment.
+        """加载地图与人员初始位置，准备路径规划程序。
 
-        :param file_path: The path to the map file.
-        :param home_dir: The home directory of the environment.
-        :param persons: The persons to initialize the environment with. Can be a list of MobilityPersonInit objects or dicts.
-        :param poi_search_limit: The limit of POIs to search.
+        :param file_path: 地图文件路径。
+        :param home_dir: 存放路径规划程序和轨迹数据的工作目录。
+        :param persons: 人员初始信息对象或对应字典的列表。
+        :param poi_search_limit: 搜索附近兴趣点时的数量限制。
         """
         super().__init__()
 
@@ -317,8 +324,10 @@ class MobilitySpace(EnvBase):
         self._step_counter: int = 0
 
     def get_aoi_as_position(self, aoi_id: int) -> Position:
-        """
-        Get the position of an AOI.
+        """以区域几何中心表示所在位置。
+
+        :param aoi_id: 地图中的区域编号。
+        :returns: 包含区域编号、平面坐标和经纬度的位置。
         """
         aoi = self._map.get_aoi(aoi_id)
         assert aoi is not None
@@ -332,8 +341,10 @@ class MobilitySpace(EnvBase):
         )
 
     def get_poi_as_position(self, poi_id: int) -> Position:
-        """
-        Get the position of a POI.
+        """查询兴趣点及所属区域。
+
+        :param poi_id: 地图中的兴趣点编号。
+        :returns: 包含兴趣点、所属区域、平面坐标和经纬度的位置。
         """
         poi = self._map.get_poi(poi_id)
         assert poi is not None
@@ -351,10 +362,9 @@ class MobilitySpace(EnvBase):
     # ============================================================================
 
     def record_person_position(self, person_id: int):
-        """
-        Record the current position of a person to their trajectory.
+        """按首次到达顺序记录不重复的坐标，并收集到访区域。
 
-        :param person_id: The ID of the person
+        :param person_id: 要记录的人员编号，未登记时跳过。
         """
         if person_id not in self._persons:
             return
@@ -377,46 +387,40 @@ class MobilitySpace(EnvBase):
             self._person_visited_aois[person_id].add(person.position.aoi_id)
 
     def get_person_trajectory(self, person_id: int) -> list[tuple[float, float]]:
-        """
-        Get the recorded trajectory of a person.
+        """查询已记录的轨迹点。
 
-        :param person_id: The ID of the person
-
-        :returns: List of (x, y) coordinates
+        :param person_id: 人员编号。
+        :returns: 按首次到达顺序排列的平面坐标列表，无记录时为空。
         """
         return self._person_trajectories.get(person_id, [])
 
     def get_person_visited_aois(self, person_id: int) -> set[int]:
-        """
-        Get the set of AOIs visited by a person.
+        """查询某人到访过的区域。
 
-        :param person_id: The ID of the person
-
-        :returns: Set of AOI IDs
+        :param person_id: 人员编号。
+        :returns: 去重后的区域编号集合，无记录时为空。
         """
         return self._person_visited_aois.get(person_id, set())
 
     def get_all_persons_trajectories(self) -> dict[int, list[tuple[float, float]]]:
-        """
-        Get trajectories for all persons.
+        """按人员汇总轨迹。
 
-        :returns: Dict mapping person_id to list of (x, y) coordinates
+        :returns: 人员编号到轨迹列表的映射，列表与环境共享。
         """
         return self._person_trajectories.copy()
 
     def get_all_persons_visited_aois(self) -> dict[int, set[int]]:
-        """
-        Get visited AOIs for all persons.
+        """汇总所有人的到访区域。
 
-        :returns: Dict mapping person_id to set of AOI IDs
+        :returns: 按人员编号索引的区域集合副本。
         """
         return {pid: aois.copy() for pid, aois in self._person_visited_aois.items()}
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置城市出行。
+
+        :returns: 地图、路径规划目录、人员和兴趣点搜索参数。
         """
         # Get JSON schemas for nested models
         person_init_schema = MobilityPersonInit.model_json_schema()
@@ -457,12 +461,17 @@ class MobilitySpace(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述城市出行。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Mobility environment for urban navigation, location tracking, and POI/AOI movement."
 
     async def init(self, start_datetime: datetime) -> Any:
-        """
-        Initialize the environment including the routing.
+        """在本地启动路径规划进程并等待端口就绪。
+
+        :param start_datetime: 仿真开始时间。
+        :raises RuntimeError: 本地路径规划服务未能在超时前启动。
         """
         await super().init(start_datetime)
         # =========================
@@ -502,11 +511,13 @@ class MobilitySpace(EnvBase):
 
     @property
     def map(self):
+        """当前用于定位和规划路径的城市地图。"""
         assert self._map is not None, "Map not initialized"
         return self._map
 
     @property
     def projector(self):
+        """地图坐标转换器，可在平面坐标和经纬度之间转换。"""
         return self._map.projector
 
     def _get_around_pois(
@@ -647,6 +658,12 @@ class MobilitySpace(EnvBase):
         ]
 
     def mobility_person(self, person_id: int) -> MobilityPerson:
+        """按编号查找出行人员。
+
+        :param person_id: 人员编号。
+        :returns: 环境中维护的人员对象。
+        :raises ValueError: 人员编号未登记。
+        """
         if person_id not in self._persons:
             raise ValueError(f"Person {person_id} not found")
         return self._persons[person_id]
@@ -674,7 +691,10 @@ class MobilitySpace(EnvBase):
         return pos
 
     def anchor_idle_position(self, person: MobilityPerson) -> None:
-        """Fill aoi/poi on idle positions left on a lane after stop_trip or mid-route."""
+        """为停在路上的人员补充附近的兴趣点或区域。
+
+        :param person: 待定位的人员，行进中或已有区域位置时跳过。
+        """
         if person.status != "idle":
             return
         pos = person.position
@@ -740,6 +760,12 @@ class MobilitySpace(EnvBase):
         person.target = None
 
     async def stop_trip(self, person_id: int) -> dict:
+        """在当前路径进度处停止行程，并尝试定位到附近地点。
+
+        :param person_id: 人员编号。
+        :returns: 操作状态和是否中断了行程的标记 ``was_moving``。
+        :raises ValueError: 人员编号未登记。
+        """
         if person_id not in self._persons:
             raise ValueError(f"Person {person_id} not found")
         person = self._persons[person_id]
@@ -754,6 +780,12 @@ class MobilitySpace(EnvBase):
         return {"status": "ok", "was_moving": True}
 
     async def finish_trip(self, person_id: int) -> dict:
+        """将行进中的人员直接移至目的地。
+
+        :param person_id: 人员编号。
+        :returns: 操作状态与 ``was_moving`` 标记，实际到达时另含 ``finished=True``。
+        :raises ValueError: 人员编号未登记。
+        """
         if person_id not in self._persons:
             raise ValueError(f"Person {person_id} not found")
         person = self._persons[person_id]
@@ -1099,7 +1131,7 @@ class MobilitySpace(EnvBase):
         }
 
     async def close(self):
-        """Terminate the simulation process and export trajectory data."""
+        """导出轨迹，关闭路径规划会话并终止本地进程。"""
         try:
             self._export_trajectory_data()
         finally:
@@ -1133,11 +1165,10 @@ class MobilitySpace(EnvBase):
         )
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """按行进速度和时间推进沿途位置，到达终点后结束行程。
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         # Update all moving persons
         for person in self._persons.values():

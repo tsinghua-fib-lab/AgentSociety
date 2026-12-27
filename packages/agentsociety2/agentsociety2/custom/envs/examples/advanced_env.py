@@ -25,6 +25,10 @@ class AdvancedEnv(EnvBase):
     """
 
     def __init__(self, config: AdvancedEnvConfig | dict = None):
+        """设置初始资源总量，并清空各智能体的贡献和消耗记录。
+
+        :param config: 资源环境配置对象或字典，省略时使用默认配置。
+        """
         super().__init__()
         if config is None:
             config = AdvancedEnvConfig()
@@ -42,6 +46,7 @@ class AdvancedEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
+        """返回资源管理环境的初始化参数、可用工具和配置示例。"""
         return """AdvancedEnv: 高级资源管理环境示例
 
 展示带有资源管理、多 Agent 交互的环境模块。
@@ -159,7 +164,11 @@ class AdvancedEnv(EnvBase):
         }
 
     async def step(self, tick: int, t: datetime):
-        """环境步骤 - 资源再生"""
+        """更新环境时钟并按再生率补充资源。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        """
         self.t = t
 
         # 资源自然再生

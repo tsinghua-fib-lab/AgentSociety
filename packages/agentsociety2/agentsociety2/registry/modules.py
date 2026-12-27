@@ -119,41 +119,12 @@ def _discover_contrib_env_modules() -> dict[str, type[EnvBase]]:
 
     :returns: ``{class_name: class}`` 映射。
     """
-    modules = {}
+    # The public exports list the environments, including those implemented
+    # in subpackages. Walking their internals also imports unrelated training
+    # code (torch, sklearn, ...) in every Ray process.
+    from agentsociety2.contrib import env
 
-    try:
-        from agentsociety2.contrib import env as env_package
-
-        # Walk through all modules in contrib.env
-        for _importer, modname, _ispkg in pkgutil.walk_packages(
-            env_package.__path__, env_package.__name__ + "."
-        ):
-            if modname.startswith("__"):
-                continue
-
-            try:
-                module = importlib.import_module(modname)
-
-                # Find EnvBase subclasses in this module
-                for name, obj in vars(module).items():
-                    if (
-                        isinstance(obj, type)
-                        and issubclass(obj, EnvBase)
-                        and obj is not EnvBase
-                        and obj.__module__ == modname
-                    ):
-                        # Use class name directly as the key
-                        if name and name not in modules:
-                            modules[name] = obj
-                            logger.debug(f"Discovered env module: {name}")
-
-            except Exception as e:
-                logger.debug(f"Failed to import {modname}: {e}")
-
-    except ImportError as e:
-        logger.warning(f"Failed to import contrib.env: {e}")
-
-    return modules
+    return {name: getattr(env, name) for name in env.__all__}
 
 
 def _discover_contrib_agents() -> dict[str, type[AgentBase]]:
@@ -286,9 +257,7 @@ def scan_and_register_custom_modules(
 
     from agentsociety2.backend.services.custom.scanner import CustomModuleScanner
 
-    scanner = CustomModuleScanner(
-        str(workspace_path), validate_workspace_root=False
-    )
+    scanner = CustomModuleScanner(str(workspace_path), validate_workspace_root=False)
     scan_result = scanner.scan_all()
     scan_result = register_scanned_custom_modules(scan_result, registry)
 
@@ -349,53 +318,45 @@ def resolve_agent_module_key(agent_type: str) -> str | None:
     return get_registry().resolve_agent_module_key(agent_type)
 
 
+def describe_module(
+    name: str, cls: type[AgentBase | EnvBase], *, fallback: str = ""
+) -> dict[str, Any]:
+    """收集单个模块的展示信息，允许第三方类缺少说明。
+
+    :param name: 模块在注册表中的名称。
+    :param cls: 智能体类或环境模块类。
+    :param fallback: 无法生成描述时使用的文字。
+    :returns: 类型、类名、用途、初始化说明和自定义标记。
+    """
+    try:
+        description = cls.description()
+    except Exception:
+        description = fallback
+    try:
+        init_description = cls.init_description()
+    except Exception:
+        init_description = ""
+    return {
+        "type": name,
+        "class_name": cls.__name__,
+        "description": description if isinstance(description, str) else fallback,
+        "init_description": init_description
+        if isinstance(init_description, str)
+        else "",
+        "is_custom": getattr(cls, "_is_custom", False),
+    }
+
+
 def list_all_modules() -> dict[str, list[dict[str, Any]]]:
     """列出所有已注册模块（含描述与是否 custom 标记）。"""
     registry = get_registry()
-
-    env_modules = []
-    for module_type, module_class in registry.list_env_modules():
-        try:
-            description = module_class.description()
-        except Exception:
-            description = ""
-        try:
-            init_description = module_class.init_description()
-        except Exception:
-            init_description = ""
-        env_modules.append(
-            {
-                "type": module_type,
-                "class_name": module_class.__name__,
-                "description": description,
-                "init_description": init_description,
-                "is_custom": getattr(module_class, "_is_custom", False),
-            }
-        )
-
-    agents = []
-    for agent_type, agent_class in registry.list_agent_modules():
-        try:
-            description = agent_class.description()
-        except Exception:
-            description = ""
-        try:
-            init_description = agent_class.init_description()
-        except Exception:
-            init_description = ""
-        agents.append(
-            {
-                "type": agent_type,
-                "class_name": agent_class.__name__,
-                "description": description,
-                "init_description": init_description,
-                "is_custom": getattr(agent_class, "_is_custom", False),
-            }
-        )
-
     return {
-        "env_modules": env_modules,
-        "agents": agents,
+        "env_modules": [
+            describe_module(name, cls) for name, cls in registry.list_env_modules()
+        ],
+        "agents": [
+            describe_module(name, cls) for name, cls in registry.list_agent_modules()
+        ],
     }
 
 

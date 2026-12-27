@@ -116,22 +116,24 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff>=0.11.13",
     "mypy>=1.14.0",
+    "types-psutil>=7.2.2",
     "types-shapely>=2.0.0",
     "pre-commit>=3.8.0",
     "matplotlib>=3.10.0",
 ]
+# Sphinx 9.2 supports patched Docutils and requires Python 3.13.
 docs = [
-    "sphinx>=9.1.1,<9.2; python_version >= '3.12'",
-    "sphinx>=8.2.3,<9; python_version < '3.12'",
-    "jieba>=0.42.1",
-    "sphinx-autobuild>=2024.9.19",
-    "furo>=2024.8.6",
-    "soupsieve>=4.0.0",
-    "sphinx-design>=0.7,<0.9",
-    "sphinx-copybutton>=0.5.2,<0.6",
-    "myst-parser>=5.0.0",
-    "sphinx-intl>=2.4.0",
-    "linkify-it-py>=2.0.0",
+    "sphinx>=9.2,<9.3; python_version >= '3.13'",
+    "docutils>=0.23.1,<0.24; python_version >= '3.13'",
+    "jieba>=0.42.1; python_version >= '3.13'",
+    "sphinx-autobuild>=2024.9.19; python_version >= '3.13'",
+    "furo>=2024.8.6; python_version >= '3.13'",
+    "soupsieve>=4.0.0; python_version >= '3.13'",
+    "sphinx-design>=0.7,<0.9; python_version >= '3.13'",
+    "sphinx-copybutton>=0.5.2,<0.6; python_version >= '3.13'",
+    "myst-parser>=5.2.1; python_version >= '3.13'",
+    "sphinx-intl>=2.4.0; python_version >= '3.13'",
+    "linkify-it-py>=2.0.0; python_version >= '3.13'",
 ]
 # EDA and advanced analysis (optional, for analysis skill)
 # statsmodels for advanced statistical analysis (time series, regression, etc.)
@@ -220,6 +222,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    "runtime_process: subprocess cleanup and Ray cold-import integration checks",
     "network: hits public bibliographic APIs (Crossref, doi.org, arXiv)",
 ]
 filterwarnings = [

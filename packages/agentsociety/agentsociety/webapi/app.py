@@ -1,8 +1,8 @@
-import os
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -30,28 +30,35 @@ async def empty_get_tenant_id(_: Request) -> str:
 
 
 def _try_load_commercial_features(
-    app: FastAPI, commercial: Dict[str, Any],
+    app: FastAPI,
+    commercial: dict[str, Any],
 ) -> None:
-    """try to load commercial features"""
+    """启用认证时必须加载认证提供方，避免配置失败后退回默认租户。"""
+    auth_config = commercial.get("auth", {})
+    if auth_config.get("enabled", False):
+        from ..commercial import get_auth_provider
+
+        try:
+            provider = get_auth_provider(auth_config)
+        except ValidationError:
+            raise RuntimeError(
+                "Invalid commercial authentication configuration"
+            ) from None
+        if not provider:
+            raise RuntimeError("Commercial authentication is enabled but unavailable")
+        app.state.casdoor = provider["casdoor"]
+        app.state.get_tenant_id = provider["auth_function"]
+        app.include_router(provider["router"], prefix="/api")
+        logger.info("Commercial authentication enabled")
+
     try:
         from ..commercial import is_available
+
         if not is_available():
             logger.debug("Commercial features not available, using open source version")
             return
 
         logger.info("Loading commercial features...")
-        # Authentication
-        auth_config = commercial.get("auth", {})
-        if auth_config.get("enabled", False):
-            from ..commercial import get_auth_provider
-
-            auth_provider = get_auth_provider(auth_config)
-            if auth_provider:
-                app.state.casdoor = auth_provider["casdoor"]
-                app.state.get_tenant_id = auth_provider["auth_function"]
-                app.include_router(auth_provider["router"], prefix="/api")
-                logger.info("Commercial authentication enabled")
-
         # Executor
         executor_config = commercial.get("executor", {})
         k8s_config = executor_config.get("kubernetes", {})
@@ -76,16 +83,16 @@ def _try_load_commercial_features(
 
     except ImportError as e:
         logger.info(f"Commercial features not available: {e}")
-    except Exception as e:
-        logger.warning(f"Failed to load commercial features: {e}")
+    except Exception as e:  # noqa: BLE001 - optional plugins must not prevent API startup
+        logger.warning("Optional commercial feature unavailable (%s)", type(e).__name__)
 
 
 def create_app(
     db_dsn: str,
     read_only: bool,
     env: EnvConfig,
-    more_state: Dict[str, Any] = {},
-    commercial: Dict[str, Any] = {},
+    more_state: dict[str, Any] | None = None,
+    commercial: dict[str, Any] | None = None,
 ):
 
     # https://fastapi.tiangolo.com/advanced/events/#use-case
@@ -94,14 +101,6 @@ def create_app(
         # Init database when app starts
         engine = create_async_engine(db_dsn)
         session_factory = async_sessionmaker(engine)
-        # test the postgres connection
-        try:
-            async with engine.connect() as conn:
-                pass
-        except Exception as e:
-            raise Exception(
-                f"Failed to connect to database: {e}. Please check the connection string: {db_dsn}"
-            )
         # save session_factory to app state
         app.state.get_db = session_factory
 
@@ -115,13 +114,16 @@ def create_app(
             app.state.get_tenant_id = empty_get_tenant_id
 
         # save more_state to app state
-        for k, v in more_state.items():
+        for k, v in (more_state or {}).items():
             if not hasattr(app.state, k):
                 setattr(app.state, k, v)
 
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        yield
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            yield
+        finally:
+            await engine.dispose()
 
     # create FastAPI app
     app = FastAPI(
@@ -133,7 +135,7 @@ def create_app(
     )
 
     # try to load commercial features
-    _try_load_commercial_features(app, commercial)
+    _try_load_commercial_features(app, commercial or {})
 
     # add CORS middleware
     app.add_middleware(
@@ -167,13 +169,15 @@ def create_app(
 
     # serve frontend files
     frontend_path = Path(_parent_dir) / "_dist"
-    app.mount("/", StaticFiles(directory=frontend_path, html=True))
+    index = frontend_path / "index.html"
+    if index.is_file():
+        app.mount("/", StaticFiles(directory=frontend_path, html=True))
 
     # 404 handler, redirect all 404 to index.html except /api
     @app.exception_handler(404)
     async def not_found_handler(request: Request, exc: HTTPException):
-        if not request.url.path.startswith("/api"):
-            return FileResponse(frontend_path / "index.html")
+        if not request.url.path.startswith("/api") and index.is_file():
+            return FileResponse(index)
         # change the exception to JSONResponse
         return JSONResponse(
             status_code=exc.status_code,

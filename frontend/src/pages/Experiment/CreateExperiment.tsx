@@ -1,108 +1,41 @@
-import React, { useState, useEffect } from 'react';
-import { Card, Button, Select, Space, Typography, Divider, message, Row, Col, Spin, Form, Input } from 'antd';
-import { useNavigate } from 'react-router';
+import LoadError from '../../components/LoadError';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import React, { useState } from 'react';
+import { Alert, Card, Button, Select, Space, Typography, Divider, message, Row, Col, Spin, Form, Input } from 'antd';
+import { useExperimentStartup } from './useExperimentStartup';
 import { ApiOutlined, TeamOutlined, GlobalOutlined, NodeIndexOutlined } from '@ant-design/icons';
-import { fetchCustom } from '../../components/fetch';
+import { fetchCustom, loadList } from '../../components/fetch';
 import { useTranslation } from 'react-i18next';
 import { ConfigWrapper, LLMConfig, MapConfig, AgentsConfig, ExpConfig } from '../../types/config';
 
 const { Text } = Typography;
 const { Option } = Select;
 
+async function loadConfigurations() {
+    return Promise.all([
+        loadList<ConfigWrapper<LLMConfig[]>>('/api/llm-configs'),
+        loadList<ConfigWrapper<AgentsConfig>>('/api/agent-configs'),
+        loadList<ConfigWrapper<ExpConfig>>('/api/workflow-configs'),
+        loadList<ConfigWrapper<MapConfig>>('/api/map-configs'),
+    ]);
+}
+
 const CreateExperiment: React.FC = () => {
     const { t } = useTranslation();
-    // State declarations
-    const [llms, setLLMs] = useState<ConfigWrapper<LLMConfig[]>[]>([]);
-    const [agents, setAgents] = useState<ConfigWrapper<AgentsConfig>[]>([]);
-    const [workflows, setWorkflows] = useState<ConfigWrapper<ExpConfig>[]>([]);
-    const [maps, setMaps] = useState<ConfigWrapper<MapConfig>[]>([]);
+    const { data, loading: fetching, failed, reload } = useAsyncResource(
+        loadConfigurations, console.error, [[], [], [], []],
+    );
+    const [llms, agents, workflows, maps] = data;
     const [loading, setLoading] = useState(false);
-    const [selectedLLM, setSelectedLLM] = useState<string>('');
-    const [selectedAgent, setSelectedAgent] = useState<string>('');
-    const [selectedWorkflow, setSelectedWorkflow] = useState<string>('');
-    const [selectedMap, setSelectedMap] = useState<string>('');
-    const [experimentName, setExperimentName] = useState<string>('');
-    const [experimentRunning, setExperimentRunning] = useState(false);
-    const [, setExperimentId] = useState<string | null>(null);
-    const [statusCheckInterval, setStatusCheckInterval] = useState<NodeJS.Timeout | null>(null);
-    const [experimentStatus, setExperimentStatus] = useState<string | null>(null);
-    const navigate = useNavigate();
+    const missing = [
+        !llms.length && t('experiment.llmTitle'),
+        !agents.length && t('experiment.agentTitle'),
+        !workflows.length && t('experiment.workflowTitle'),
+        !maps.length && t('experiment.mapTitle'),
+    ].filter(Boolean);
+
+    const { watchStartup, waiting: experimentRunning, initializing } = useExperimentStartup();
     const [form] = Form.useForm();
-
-    // Load all configurations
-    useEffect(() => {
-        const loadConfigurations = async () => {
-            setLoading(true);
-            try {
-                // Load all configurations
-                const llmConfigsRes = await fetchCustom('/api/llm-configs');
-                if (!llmConfigsRes.ok) {
-                    throw new Error('Failed to fetch LLM configurations');
-                }
-                const llmConfigs = (await llmConfigsRes.json()).data;
-                const agtsRes = await fetchCustom('/api/agent-configs');
-                if (!agtsRes.ok) {
-                    throw new Error('Failed to fetch agent configurations');
-                }
-                const agts = (await agtsRes.json()).data;
-                const wkfsRes = await fetchCustom('/api/workflow-configs');
-                if (!wkfsRes.ok) {
-                    throw new Error('Failed to fetch workflow configurations');
-                }
-                const wkfs = (await wkfsRes.json()).data;
-                const mpsRes = await fetchCustom('/api/map-configs');
-                if (!mpsRes.ok) {
-                    throw new Error('Failed to fetch map configurations');
-                }
-                const mps = (await mpsRes.json()).data;
-
-                setLLMs(llmConfigs);
-                setAgents(agts);
-                setWorkflows(wkfs);
-                setMaps(mps);
-
-                // Set defaults if available
-                if (llmConfigs.length > 0) setSelectedLLM(llmConfigs[0].id);
-                if (agts.length > 0) setSelectedAgent(agts[0].id);
-                if (wkfs.length > 0) setSelectedWorkflow(wkfs[0].id);
-                if (mps.length > 0) setSelectedMap(mps[0].id);
-            } catch (error) {
-                message.error(t('experiment.messages.loadFailed'));
-                console.error(error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        loadConfigurations();
-    }, [t]);
-
-    // Clean up interval timer
-    useEffect(() => {
-        return () => {
-            if (statusCheckInterval) {
-                clearInterval(statusCheckInterval);
-            }
-        };
-    }, [statusCheckInterval]);
-
-    // Handle navigation to create new configuration pages
-    const handleCreateNew = (type: 'llm' | 'agent' | 'workflow' | 'map') => {
-        switch (type) {
-            case 'llm':
-                navigate('/llms');
-                break;
-            case 'agent':
-                navigate('/agents');
-                break;
-            case 'workflow':
-                navigate('/workflows');
-                break;
-            case 'map':
-                navigate('/maps');
-                break;
-        }
-    };
 
     // Render option content with name and description
     const renderOptionContent = (item: ConfigWrapper<unknown>) => (
@@ -113,31 +46,30 @@ const CreateExperiment: React.FC = () => {
     );
 
     // Handle form submission to start experiment
-    const handleSubmit = async () => {
+    const handleSubmit = async (values: {
+        experimentName: string, llm: string, agent: string, map: string, workflow: string,
+    }) => {
         setLoading(true);
         try {
-            // Validate form
-            await form.validateFields();
-
             // Build configuration from selected components
-            const llm = llms.find(llm => llm.id === selectedLLM);
+            const llm = llms.find(llm => llm.id === values.llm);
             if (!llm) {
                 throw new Error('LLM not found');
             }
-            const map = maps.find(map => map.id === selectedMap);
+            const map = maps.find(map => map.id === values.map);
             if (!map) {
                 throw new Error('Map not found');
             }
-            const agent = agents.find(agent => agent.id === selectedAgent);
+            const agent = agents.find(agent => agent.id === values.agent);
             if (!agent) {
                 throw new Error('Agent not found');
             }
-            const workflow = workflows.find(workflow => workflow.id === selectedWorkflow);
+            const workflow = workflows.find(workflow => workflow.id === values.workflow);
             if (!workflow) {
                 throw new Error('Workflow not found');
             }
             const config = {
-                exp_name: experimentName,
+                exp_name: values.experimentName,
                 llm: {
                     tenant_id: llm.tenant_id,
                     id: llm.id,
@@ -170,80 +102,11 @@ const CreateExperiment: React.FC = () => {
             }
 
             const data = await response.json();
-            const newExperimentId = data.data.id;
-
-            setExperimentId(newExperimentId);
-            setExperimentRunning(true);
-            message.success(t('experiment.messages.startSuccess', { id: newExperimentId }));
-
-            // Start polling for pod status
-            const interval = setInterval(async () => {
-                try {
-                    const statusResponse = await fetchCustom(`/api/run-experiments/${newExperimentId}/status`);
-                    if (!statusResponse.ok) {
-                        throw new Error('Failed to fetch experiment status');
-                    }
-                    const statusData = await statusResponse.json();
-                    const status = statusData.data;
-                    if (status !== 'Running') {
-                        setExperimentStatus(status);
-                    }
-
-                    if (status === 'Running') {
-                        try {
-                            // Pod is running, now check experiment initialization
-                            const experimentResponse = await fetchCustom(`/api/experiments/${newExperimentId}`);
-                            
-                            if (experimentResponse.status === 404) {
-                                // 404 is expected during initialization, continue waiting
-                                setExperimentStatus('Initializing experiment data...');
-                                return;
-                            }
-                            
-                            if (!experimentResponse.ok) {
-                                throw new Error('Failed to fetch experiment details');
-                            }
-
-                            const experimentData = await experimentResponse.json();
-                            const experiment = experimentData.data;
-
-                            // Check if experiment is fully initialized
-                            if (experiment.status !== 0) {
-                                clearInterval(interval);
-                                message.success(t('experiment.messages.initSuccess'));
-                                navigate('/console');
-                            } else {
-                                setExperimentStatus('Initializing experiment data...');
-                            }
-                        } catch (error) {
-                            if (error.response?.status === 404) {
-                                // 404 error is expected during initialization, continue waiting
-                                setExperimentStatus('Initializing experiment data...');
-                                return;
-                            }
-                            throw error;
-                        }
-                    } else if (status === 'Failed' || status === 'Error') {
-                        clearInterval(interval);
-                        message.error(t('experiment.messages.startFailed', { error: status }));
-                        setExperimentRunning(false);
-                    }
-                } catch (error) {
-                    // Only handle non-404 errors as failures
-                    if (error.response?.status !== 404) {
-                        console.error('Error checking experiment status:', error);
-                        message.error(t('experiment.messages.statusCheckFailed'));
-                        clearInterval(interval);
-                        setExperimentRunning(false);
-                    }
-                }
-            }, 2000);
-
-            setStatusCheckInterval(interval);
+            watchStartup(data.data.id);
+            message.success(t('experiment.messages.startSuccess'));
         } catch (error) {
             message.error(t('experiment.messages.startFailed', { error: error.message }), 3);
             console.error(error);
-            setExperimentRunning(false);
         } finally {
             setLoading(false);
         }
@@ -251,6 +114,7 @@ const CreateExperiment: React.FC = () => {
 
     return (
         <Form
+            className="page-row"
             form={form}
             layout="vertical"
             onFinish={handleSubmit}
@@ -258,16 +122,19 @@ const CreateExperiment: React.FC = () => {
                 experimentName: '',
             }}
         >
-            <Card title={t('experiment.createTitle')} extra={
+            <Card title={<h1>{t('experiment.createTitle')}</h1>} extra={
                 <Button
                     type="primary"
                     htmlType="submit"
                     loading={loading}
-                    disabled={experimentRunning}
+                    disabled={experimentRunning || fetching || failed || !!missing.length}
                 >
                     {t('experiment.startButton')}
                 </Button>
             }>
+                {failed && <LoadError retry={reload} loading={fetching} />}
+                {!failed && !fetching && missing.length > 0 &&
+                    <Alert type="info" showIcon message={t('experiment.missing', { items: missing.join(', ') })} />}
                 <Form.Item
                     name="experimentName"
                     label={t('experiment.nameLabel')}
@@ -275,32 +142,29 @@ const CreateExperiment: React.FC = () => {
                 >
                     <Input
                         placeholder={t('experiment.namePlaceholder')}
-                        onChange={(e) => setExperimentName(e.target.value)}
                         disabled={experimentRunning}
                     />
                 </Form.Item>
 
                 <Divider titlePlacement="left">{t('experiment.componentsTitle')}</Divider>
 
-                <Row gutter={[16, 16]}>
-                    <Col span={12}>
+                {fetching ? <Spin /> : <Row gutter={[16, 16]}>
+                    <Col xs={24} md={12}>
                         <Card
                             title={<Space><ApiOutlined /> {t('experiment.llmTitle')}</Space>}
-                            extra={<Button type="link" onClick={() => handleCreateNew('llm')}>{t('experiment.createNew')}</Button>}
+                            extra={<Button type="link" href="/llms">{t('experiment.createNew')}</Button>}
                         >
                             <Space direction="vertical" style={{ width: '100%' }}>
-                                <Text>{t('experiment.selectLLM')}</Text>
                                 <Form.Item
+                                    label={t('experiment.selectLLM')}
                                     name="llm"
                                     rules={[{ required: true, message: t('experiment.llmRequired') }]}
-                                    initialValue={selectedLLM}
+                                    initialValue={llms[0]?.id}
                                 >
                                     <Select
                                         placeholder={t('experiment.selectLLMPlaceholder')}
                                         style={{ width: '100%' }}
                                         loading={loading}
-                                        value={selectedLLM || undefined}
-                                        onChange={setSelectedLLM}
                                         optionLabelProp="label"
                                         disabled={experimentRunning}
                                     >
@@ -315,24 +179,22 @@ const CreateExperiment: React.FC = () => {
                         </Card>
                     </Col>
 
-                    <Col span={12}>
+                    <Col xs={24} md={12}>
                         <Card
                             title={<Space><GlobalOutlined /> {t('experiment.mapTitle')}</Space>}
-                            extra={<Button type="link" onClick={() => handleCreateNew('map')}>{t('experiment.createNew')}</Button>}
+                            extra={<Button type="link" href="/maps">{t('experiment.createNew')}</Button>}
                         >
                             <Space direction="vertical" style={{ width: '100%' }}>
-                                <Text>{t('experiment.selectMap')}</Text>
                                 <Form.Item
+                                    label={t('experiment.selectMap')}
                                     name="map"
                                     rules={[{ required: true, message: t('experiment.mapRequired') }]}
-                                    initialValue={selectedMap}
+                                    initialValue={maps[0]?.id}
                                 >
                                     <Select
                                         placeholder={t('experiment.selectMapPlaceholder')}
                                         style={{ width: '100%' }}
                                         loading={loading}
-                                        value={selectedMap || undefined}
-                                        onChange={setSelectedMap}
                                         optionLabelProp="label"
                                         disabled={experimentRunning}
                                     >
@@ -347,24 +209,22 @@ const CreateExperiment: React.FC = () => {
                         </Card>
                     </Col>
 
-                    <Col span={12}>
+                    <Col xs={24} md={12}>
                         <Card
                             title={<Space><TeamOutlined /> {t('experiment.agentTitle')}</Space>}
-                            extra={<Button type="link" onClick={() => handleCreateNew('agent')}>{t('experiment.createNew')}</Button>}
+                            extra={<Button type="link" href="/agents">{t('experiment.createNew')}</Button>}
                         >
                             <Space direction="vertical" style={{ width: '100%' }}>
-                                <Text>{t('experiment.selectAgent')}</Text>
                                 <Form.Item
+                                    label={t('experiment.selectAgent')}
                                     name="agent"
                                     rules={[{ required: true, message: t('experiment.agentRequired') }]}
-                                    initialValue={selectedAgent}
+                                    initialValue={agents[0]?.id}
                                 >
                                     <Select
                                         placeholder={t('experiment.selectAgentPlaceholder')}
                                         style={{ width: '100%' }}
                                         loading={loading}
-                                        value={selectedAgent || undefined}
-                                        onChange={setSelectedAgent}
                                         optionLabelProp="label"
                                         disabled={experimentRunning}
                                     >
@@ -379,24 +239,22 @@ const CreateExperiment: React.FC = () => {
                         </Card>
                     </Col>
 
-                    <Col span={12}>
+                    <Col xs={24} md={12}>
                         <Card
                             title={<Space><NodeIndexOutlined /> {t('experiment.workflowTitle')}</Space>}
-                            extra={<Button type="link" onClick={() => handleCreateNew('workflow')}>{t('experiment.createNew')}</Button>}
+                            extra={<Button type="link" href="/workflows">{t('experiment.createNew')}</Button>}
                         >
                             <Space direction="vertical" style={{ width: '100%' }}>
-                                <Text>{t('experiment.selectWorkflow')}</Text>
                                 <Form.Item
+                                    label={t('experiment.selectWorkflow')}
                                     name="workflow"
                                     rules={[{ required: true, message: t('experiment.workflowRequired') }]}
-                                    initialValue={selectedWorkflow}
+                                    initialValue={workflows[0]?.id}
                                 >
                                     <Select
                                         placeholder={t('experiment.selectWorkflowPlaceholder')}
                                         style={{ width: '100%' }}
                                         loading={loading}
-                                        value={selectedWorkflow || undefined}
-                                        onChange={setSelectedWorkflow}
                                         optionLabelProp="label"
                                         disabled={experimentRunning}
                                     >
@@ -410,7 +268,7 @@ const CreateExperiment: React.FC = () => {
                             </Space>
                         </Card>
                     </Col>
-                </Row>
+                </Row>}
 
                 <Divider />
 
@@ -418,28 +276,7 @@ const CreateExperiment: React.FC = () => {
                     <div style={{ textAlign: 'center', marginTop: 16 }}>
                         <Spin size="large" />
                         <div style={{ marginTop: 16 }}>
-                            <Text>
-                                {t('experiment.statusLabel')}: {' '}
-                                <Text strong type={
-                                    experimentStatus === 'Running' ? 'warning' :
-                                    experimentStatus?.includes('Initializing') ? 'warning' :
-                                    experimentStatus === 'Failed' || experimentStatus === 'Error' ? 'danger' :
-                                    'warning'
-                                }>
-                                    {experimentStatus === 'Running' ? t('experiment.statusStarting') :
-                                     experimentStatus === 'Failed' ? t('experiment.statusFailed') :
-                                     experimentStatus === 'Error' ? t('experiment.statusError') :
-                                     experimentStatus || t('experiment.statusPreparing')}
-                                </Text>
-                            </Text>
-                        </div>
-                        <div style={{ marginTop: 8 }}>
-                            <Text type="secondary">
-                                {experimentStatus === 'Running' ? t('experiment.statusStartingDesc') :
-                                 experimentStatus?.includes('Initializing') ? t('experiment.statusInitializingDesc') :
-                                 experimentStatus === 'Failed' || experimentStatus === 'Error' ? t('experiment.statusFailedDesc') :
-                                 t('experiment.statusPreparingDesc')}
-                            </Text>
+                            <Text>{t(initializing ? 'experiment.statusInitializingDesc' : 'experiment.statusPreparingDesc')}</Text>
                         </div>
                     </div>
                 )}

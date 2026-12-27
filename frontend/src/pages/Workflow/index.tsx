@@ -1,7 +1,10 @@
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Table, Button, Card, Space, Modal, message, Tooltip, Input, Popconfirm, Form, Col, Row, InputNumber, Select, Divider, Alert } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined, MinusCircleOutlined, QuestionCircleOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined, ExportOutlined, MinusCircleOutlined, QuestionCircleOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { ConfigWrapper, WorkflowStepConfig, AgentFilterConfig } from '../../types/config';
 import { WorkflowType } from '../../utils/enums';
 import { fetchCustom } from '../../components/fetch';
@@ -60,8 +63,6 @@ const getTargetAgentSuggestions = () => {
 
 const WorkflowList: React.FC = () => {
     const { t } = useTranslation();
-    const [workflows, setWorkflows] = useState<ConfigWrapper<WorkflowStepConfig[]>[]>([]);
-    const [loading, setLoading] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [isModalVisible, setIsModalVisible] = useState(false);
     const [currentWorkflow, setCurrentWorkflow] = useState<ConfigWrapper<WorkflowStepConfig[]> | null>(null);
@@ -125,30 +126,7 @@ const WorkflowList: React.FC = () => {
         fetchSurveyList();
     }, []);
 
-    // Load workflow configurations
-    const loadWorkflows = useCallback(async () => {
-        setLoading(true);
-        try {
-            const res = await fetchCustom('/api/workflow-configs');
-            if (!res.ok) {
-                throw new Error(await res.text());
-            }
-            const data = (await res.json()).data as ConfigWrapper<WorkflowStepConfig[]>[];
-            setWorkflows(data);
-        } catch (error) {
-            message.error(t('workflow.messages.loadFailed') + `: ${JSON.stringify(error.message)}`, 3);
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }, [t]);
-    // Initialize data
-    useEffect(() => {
-        const init = async () => {
-            await loadWorkflows();
-        };
-        init();
-    }, [loadWorkflows]);
+    const { data: workflows, loading, failed, reload: loadWorkflows } = useResourceList<ConfigWrapper<WorkflowStepConfig[]>>('/api/workflow-configs');
 
     // Handle search
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -593,15 +571,15 @@ const WorkflowList: React.FC = () => {
                     {
                         (record.tenant_id ?? '') !== '' && (
                             <Tooltip title={t('common.edit')}>
-                                <Button icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
+                                <Button aria-label={t('common.edit')} icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
                             </Tooltip>
                         )
                     }
                     <Tooltip title={t('common.duplicate')}>
-                        <Button icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
+                        <Button aria-label={t('common.duplicate')} icon={<CopyOutlined />} size="small" onClick={() => handleDuplicate(record)} />
                     </Tooltip>
                     <Tooltip title={t('common.export')}>
-                        <Button icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
+                        <Button aria-label={t('common.export')} icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
                     </Tooltip>
                     {
                         (record.tenant_id ?? '') !== '' && (
@@ -612,7 +590,7 @@ const WorkflowList: React.FC = () => {
                                     okText={t('common.submit')}
                                     cancelText={t('common.cancel')}
                                 >
-                                    <Button icon={<DeleteOutlined />} size="small" danger />
+                                    <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                                 </Popconfirm>
                             </Tooltip>
                         )
@@ -624,17 +602,24 @@ const WorkflowList: React.FC = () => {
 
     return (
         <Card
-            title={t('workflow.title')}
+            title={<h1>{t('workflow.title')}</h1>}
             extra={<Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>{t('workflow.createNew')}</Button>}
         >
-            <Input.Search
+            {failed && <LoadError retry={loadWorkflows} loading={loading} />}
+            <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                aria-label={t('workflow.searchPlaceholder')}
                 placeholder={t('workflow.searchPlaceholder')}
                 onChange={handleSearch}
                 style={{ marginBottom: 8 }}
             />
 
             <Table
-                columns={columns}
+                scroll={filteredWorkflows.length ? { x: 850 } : undefined}
+                locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+                className="resource-table"
+                columns={listColumns(columns)}
                 dataSource={filteredWorkflows}
                 rowKey="id"
                 loading={loading}
@@ -662,7 +647,7 @@ const WorkflowList: React.FC = () => {
                         headStyle={{ padding: '8px 12px' }}
                     >
                         <Row gutter={8}>
-                            <Col span={8}>
+                            <Col xs={24} md={8}>
                                 <Form.Item
                                     name="name"
                                     label={t('common.name')}
@@ -672,7 +657,7 @@ const WorkflowList: React.FC = () => {
                                     <Input placeholder={t('common.namePlaceholder')} />
                                 </Form.Item>
                             </Col>
-                            <Col span={16}>
+                            <Col xs={24} md={16}>
                                 <Form.Item
                                     name="description"
                                     label={t('common.description')}
@@ -719,7 +704,7 @@ const WorkflowList: React.FC = () => {
                                         <>
                                             {/* 基本配置行 */}
                                             <Row gutter={8} align="middle" style={{ marginBottom: 8 }}>
-                                                <Col span={4}>
+                                                <Col xs={24} md={4}>
                                                     <Form.Item
                                                         {...restField}
                                                         name={[name, 'type']}
@@ -844,7 +829,7 @@ const WorkflowList: React.FC = () => {
                                                         />
                                                     </Form.Item>
                                                 </Col>
-                                                <Col span={7}>
+                                                <Col xs={24} md={7}>
                                                     <Form.Item
                                                         {...restField}
                                                         name={[name, 'description']}
@@ -865,7 +850,7 @@ const WorkflowList: React.FC = () => {
                                                         if (stepType === WorkflowType.RUN) {
                                                             return (
                                                                 <>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'days']}
@@ -877,7 +862,7 @@ const WorkflowList: React.FC = () => {
                                                                             <InputNumber min={0} style={{ width: '100%' }} />
                                                                         </Form.Item>
                                                                     </Col>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'ticks_per_step']}
@@ -896,7 +881,7 @@ const WorkflowList: React.FC = () => {
                                                         if (stepType === WorkflowType.STEP) {
                                                             return (
                                                                 <>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'steps']}
@@ -909,7 +894,7 @@ const WorkflowList: React.FC = () => {
                                                                             <InputNumber min={1} style={{ width: '100%' }} />
                                                                         </Form.Item>
                                                                     </Col>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'ticks_per_step']}
@@ -928,7 +913,7 @@ const WorkflowList: React.FC = () => {
                                                         if (stepType === WorkflowType.ENVIRONMENT_INTERVENE) {
                                                             return (
                                                                 <>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'key']}
@@ -940,7 +925,7 @@ const WorkflowList: React.FC = () => {
                                                                             <Input placeholder={t('workflow.enterEnvironmentKey')} />
                                                                         </Form.Item>
                                                                     </Col>
-                                                                    <Col span={6}>
+                                                                    <Col xs={24} md={6}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'value']}
@@ -959,7 +944,7 @@ const WorkflowList: React.FC = () => {
                                                         if ([WorkflowType.INTERVIEW, WorkflowType.SURVEY, WorkflowType.UPDATE_STATE_INTERVENE, WorkflowType.MESSAGE_INTERVENE, WorkflowType.SAVE_CONTEXT].includes(stepType)) {
                                                             return (
                                                                 <>
-                                                                    <Col span={12}>
+                                                                    <Col xs={24} md={12}>
                                                                         <Form.Item
                                                                             label={t('workflow.targetAgentMode')}
                                                                             tooltip={t('workflow.targetAgentModeTooltip')}
@@ -976,7 +961,7 @@ const WorkflowList: React.FC = () => {
                                                                         </Form.Item>
                                                                     </Col>
                                                                     {targetAgentModes[name] === 'list' ? (
-                                                                        <Col span={12}>
+                                                                        <Col xs={24} md={12}>
                                                                             <Form.Item
                                                                                 {...restField}
                                                                                 name={[name, 'target_agent']}
@@ -992,7 +977,7 @@ const WorkflowList: React.FC = () => {
                                                                         </Col>
                                                                     ) : (
                                                                         <>
-                                                                            <Col span={12}>
+                                                                            <Col xs={24} md={12}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'target_agent']}
@@ -1015,7 +1000,7 @@ const WorkflowList: React.FC = () => {
                                                                                     />
                                                                                 </Form.Item>
                                                                             </Col>
-                                                                            <Col span={12}>
+                                                                            <Col xs={24} md={12}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'agent_class']}
@@ -1049,7 +1034,7 @@ const WorkflowList: React.FC = () => {
                                                                         </>
                                                                     )}
                                                                     {stepType === WorkflowType.INTERVIEW && (
-                                                                        <Col span={12}>
+                                                                        <Col xs={24} md={12}>
                                                                             <Form.Item
                                                                                 {...restField}
                                                                                 name={[name, 'interview_message']}
@@ -1063,7 +1048,7 @@ const WorkflowList: React.FC = () => {
                                                                         </Col>
                                                                     )}
                                                                     {stepType === WorkflowType.SURVEY && (
-                                                                        <Col span={12}>
+                                                                        <Col xs={24} md={12}>
                                                                             <Form.Item
                                                                                 {...restField}
                                                                                 name={[name, 'survey']}
@@ -1084,7 +1069,7 @@ const WorkflowList: React.FC = () => {
                                                                     )}
                                                                     {stepType === WorkflowType.UPDATE_STATE_INTERVENE && (
                                                                         <>
-                                                                            <Col span={6}>
+                                                                            <Col xs={24} md={6}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'key']}
@@ -1096,7 +1081,7 @@ const WorkflowList: React.FC = () => {
                                                                                     <Input placeholder={t('workflow.enterEnvironmentKey')} />
                                                                                 </Form.Item>
                                                                             </Col>
-                                                                            <Col span={6}>
+                                                                            <Col xs={24} md={6}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'value']}
@@ -1111,7 +1096,7 @@ const WorkflowList: React.FC = () => {
                                                                         </>
                                                                     )}
                                                                     {stepType === WorkflowType.MESSAGE_INTERVENE && (
-                                                                        <Col span={12}>
+                                                                        <Col xs={24} md={12}>
                                                                             <Form.Item
                                                                                 {...restField}
                                                                                 name={[name, 'intervene_message']}
@@ -1126,7 +1111,7 @@ const WorkflowList: React.FC = () => {
                                                                     )}
                                                                     {stepType === WorkflowType.SAVE_CONTEXT && (
                                                                         <>
-                                                                            <Col span={6}>
+                                                                            <Col xs={24} md={6}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'key']}
@@ -1138,7 +1123,7 @@ const WorkflowList: React.FC = () => {
                                                                                     <Input placeholder={t('workflow.enterContextKey')} />
                                                                                 </Form.Item>
                                                                             </Col>
-                                                                            <Col span={6}>
+                                                                            <Col xs={24} md={6}>
                                                                                 <Form.Item
                                                                                     {...restField}
                                                                                     name={[name, 'save_as']}
@@ -1159,7 +1144,7 @@ const WorkflowList: React.FC = () => {
                                                         if (stepType === WorkflowType.FUNCTION) {
                                                             return (
                                                                 <>
-                                                                    <Col span={12}>
+                                                                    <Col xs={24} md={12}>
                                                                         <Form.Item
                                                                             {...restField}
                                                                             name={[name, 'func']}
@@ -1184,10 +1169,11 @@ const WorkflowList: React.FC = () => {
                                                         return null;
                                                     }}
                                                 </Form.Item>
-                                                <Col span={1}>
+                                                <Col xs={24} md={1}>
                                                     <Button
                                                         type="text"
                                                         danger
+                                                        aria-label={t('common.delete') + ' ' + (name + 1)}
                                                         icon={<MinusCircleOutlined />}
                                                         onClick={() => remove(name)}
                                                         size="small"

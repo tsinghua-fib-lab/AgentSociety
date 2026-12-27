@@ -79,7 +79,10 @@ class SelfReferenceEffectEnv(EnvBase):
 
     @classmethod
     def is_concurrency_safe(cls) -> bool:
-        """Tools mutate shared state under an internal ``asyncio.Lock``."""
+        """声明自我参照效应实验的工具并发约束。
+
+        :returns: 允许并发调用，异步锁保护编码评分与再认判断。
+        """
         return True
 
     _agent_state_columns: ClassVar[list[ColumnDef]] = [
@@ -95,12 +98,11 @@ class SelfReferenceEffectEnv(EnvBase):
         encoding_traits: list[dict[str, Any]] | None = None,
         recognition_traits: list[str] | None = None,
     ):
-        """
-        Initialize the Self-Reference Effect environment.
+        """准备编码与再认阶段的特质词。
 
-        :param agent_ids: List of agent IDs participating in the experiment
-        :param encoding_traits: List of trait dictionaries for encoding phase Each dict should have: {"trait": str, "identity": str, "valence": int} If None, will use default trait list
-        :param recognition_traits: List of trait adjectives for recognition phase If None, will use traits from encoding phase plus new traits
+        :param agent_ids: 参与实验的智能体编号列表。
+        :param encoding_traits: 含 ``trait``、``identity`` 和 ``valence`` 的词条列表，省略时生成默认词表。
+        :param recognition_traits: 再认词表，省略时在编码词表中加入新词。
         """
         super().__init__()
 
@@ -198,9 +200,9 @@ class SelfReferenceEffectEnv(EnvBase):
 
     @classmethod
     def init_description(cls) -> str:
-        """
-        Return AI-readable initialization guidance for this environment module.
-        Includes parameter descriptions and JSON schemas for data models.
+        """说明如何配置自我参照效应实验。
+
+        :returns: 特质词编码和再认任务的配置说明。
         """
         description = f"""{cls.__name__}: Self-Reference Effect experiment environment module.
 
@@ -222,7 +224,10 @@ class SelfReferenceEffectEnv(EnvBase):
 
     @classmethod
     def description(cls) -> str:
-        """Return a short module description."""
+        """概述自我参照效应实验。
+
+        :returns: 模块目录中展示的英文简介。
+        """
         return "Self-Reference Effect experiment environment for encoding and recognition memory tasks."
 
     @tool(readonly=False)
@@ -488,8 +493,9 @@ class SelfReferenceEffectEnv(EnvBase):
             }
 
     async def init(self, start_datetime: datetime):
-        """
-        Initialize the environment module.
+        """清空两个阶段的作答，重建编码词集合。
+
+        :param start_datetime: 仿真开始时间。
         """
         await super().init(start_datetime)
         async with self._lock:
@@ -499,11 +505,10 @@ class SelfReferenceEffectEnv(EnvBase):
             self._step_counter = 0
 
     async def step(self, tick: int, t: datetime):
-        """
-        Run forward one step.
+        """保存各人的编码评分、再认判断及两阶段的完成数量。
 
-        :param tick: The number of ticks (1 tick = 1 second) of this simulation step.
-        :param t: The current datetime of the simulation after this step with the ticks.
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         async with self._lock:
             self.current_datetime = t
@@ -533,10 +538,9 @@ class SelfReferenceEffectEnv(EnvBase):
         self._step_counter += 1
 
     def get_results(self) -> dict[str, Any]:
-        """
-        Get all results (synchronous method for result extraction).
+        """获取编码评分与再认判断的副本。
 
-        :returns: Dictionary containing encoding ratings and recognition judgments for all agents.
+        :returns: 分别按参与者编号分组的 ``encoding_ratings`` 与 ``recognition_judgments``。
         """
         return {
             "encoding_ratings": {

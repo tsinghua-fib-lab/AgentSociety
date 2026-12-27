@@ -4,7 +4,7 @@ Cursor / coding agents: start here. Full architecture and module map live in [CL
 
 ## Active scope
 
-Only these paths are in active CI, security scanning, and Dependabot scope:
+Active application paths are listed below. See the [scope manifest](.github/agentsociety2-scope.yml) for CI scripts, workflows and workspace files.
 
 | Path | Role |
 | ---- | ---- |
@@ -13,7 +13,7 @@ Only these paths are in active CI, security scanning, and Dependabot scope:
 | `extension/` | VS Code extension |
 | `frontend/` | React web UI |
 
-Legacy (`packages/agentsociety`, `agentsociety-community`, `agentsociety-benchmark`, `packages/agentsociety/docs`) is reference-only. See [`.github/agentsociety2-scope.yml`](./.github/agentsociety2-scope.yml).
+Legacy (`packages/agentsociety`, `agentsociety-community`, `agentsociety-benchmark`, `packages/agentsociety/docs`) is reference-only.
 
 ## Repository layout
 
@@ -37,24 +37,13 @@ For dependency-bot and CodeQL triage, use [$agentsociety-maintain](.agents/skill
 
 ## Setup
 
-```bash
-# Python 3.11.5 through 3.13, from the workspace root
-uv sync --locked --package agentsociety2 --no-default-groups --extra dev
-
-# Extension
-cd extension && npm ci && npm run lint && npm run build
-
-# Frontend
-cd frontend && npm ci && npm run lint && npm run build
-```
-
-Required env vars: `AGENTSOCIETY_LLM_API_KEY`, `AGENTSOCIETY_LLM_API_BASE`. Default model when unset: `gpt-5.5`. See `.env.example`.
+Follow [Development setup](CONTRIBUTING.md#development-setup) from the repository root. Offline checks need no model credentials. For a simulation or the standalone backend, set `AGENTSOCIETY_LLM_API_KEY` before importing the SDK and configure the provider as described in [Installation](packages/agentsociety2/docs/installation.rst).
 
 ## Before you change code
 
 1. **Scope** — stay inside AS2 paths unless explicitly asked for legacy.
 2. **Import** — use `import agentsociety2`; do not treat `packages/agentsociety2/` as a runtime path.
-3. **Tests** — `cd packages/agentsociety2 && uv run pytest` for behavior changes.
+3. **Tests** — `make ci-python-test` for behavior changes.
 4. **Lockfiles** — run `uv lock` at repo root when Python deps change; use `npm ci` (not `npm install`) in extension/frontend.
 5. **Telemetry** — set `MEM0_TELEMETRY=False` and `ANONYMIZED_TELEMETRY=False` in tests.
 6. **Commits** — Conventional Commits (`feat`, `fix`, `docs`, `chore`, `ci`, …). Release tag: `agentsociety2-vX.Y.Z`.
@@ -67,7 +56,7 @@ Required env vars: `AGENTSOCIETY_LLM_API_KEY`, `AGENTSOCIETY_LLM_API_BASE`. Defa
 | PersonAgent | `agentsociety2/agent/` | metadata-first skill loop; built-in: daily-guidance |
 | Env routers | `agentsociety2/env/` | ReAct, PlanExecute, CodeGen, TwoTier variants |
 | Analysis harness | `agentsociety2/skills/analysis/harness/` | phase gates, EDA embed, experience memory (`draft-reflection` / `promote-reflection`) |
-| Backend API | `agentsociety2/backend/run.py` | FastAPI on `:8001`, separate from CLI |
+| Backend API | `agentsociety2/backend/run.py` | [FastAPI](packages/agentsociety2/docs/api/http.rst) defaults to `127.0.0.1:8001` |
 | Paper workflow | external `paper-toolkit` plugin | built-in `paper` skill removed in 2.5.2 |
 
 ## Local verification (pre-push)

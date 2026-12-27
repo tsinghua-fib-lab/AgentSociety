@@ -59,7 +59,12 @@ class SimpleAgent(AgentBase):
 
     @classmethod
     def create(cls, workspace_path: Path, profile: dict, config: dict) -> None:
-        """Create the initial agent workspace."""
+        """创建示例智能体的工作区，初始化档案和步数。
+
+        :param workspace_path: 保存配置和 ``AGENT.json`` 的目录。
+        :param profile: 含智能体编号与名称的档案。
+        :param config: 写入 ``config.json`` 的配置。
+        """
         workspace_path = Path(workspace_path)
         workspace_path.mkdir(parents=True, exist_ok=True)
         (workspace_path / "config.json").write_text(
@@ -85,14 +90,22 @@ class SimpleAgent(AgentBase):
     async def from_workspace(
         cls, workspace_path: Path, service_proxy: Any
     ) -> "SimpleAgent":
-        """Reconstruct a ready SimpleAgent from its workspace."""
+        """从工作区重建示例智能体。
+
+        :param workspace_path: 包含 ``AGENT.json`` 的目录。
+        :param service_proxy: 本次运行的共享服务句柄。
+        :returns: 已恢复档案和步数并绑定服务的智能体。
+        """
         agent = cls()
         await agent.restore(workspace_path, service_proxy)
         return agent
 
     async def restore(self, workspace_path: Path, service_proxy: Any) -> None:
-        """Restore agent state from AGENT.json (no super() — example agents
-        don't use the skill/workspace runtime that AgentBase.restore binds)."""
+        """恢复档案和步数。示例只绑定共享服务，不启动技能运行时。
+
+        :param workspace_path: 包含 ``AGENT.json`` 的目录。
+        :param service_proxy: 要绑定到当前实例的共享服务句柄。
+        """
         workspace_path = Path(workspace_path)
         meta = json.loads((workspace_path / "AGENT.json").read_text(encoding="utf-8"))
         self._id = int(meta.get("agent_id", meta.get("id", 0)))
@@ -103,7 +116,10 @@ class SimpleAgent(AgentBase):
         self._step_count = int(meta.get("step_count", 0))
 
     async def to_workspace(self, workspace_path: Path) -> None:
-        """Write current dynamic state back to the workspace."""
+        """将当前档案和步数写回 ``AGENT.json``。
+
+        :param workspace_path: 已创建的智能体工作区。
+        """
         workspace_path = Path(workspace_path)
         (workspace_path / "AGENT.json").write_text(
             json.dumps(
@@ -142,13 +158,11 @@ class SimpleAgent(AgentBase):
             return f"抱歉，我无法回答这个问题：{e!s}"
 
     async def step(self, tick: int, t: datetime) -> str:
-        """
-        执行一个仿真步骤
+        """执行一个智能体仿真步。
 
-        :param tick: 时间刻度（秒）
-        :param t: 当前仿真时间
-
-        :returns: 步骤描述
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        :returns: 本步的执行摘要。
         """
         self._step_count += 1
         # 查询环境状态

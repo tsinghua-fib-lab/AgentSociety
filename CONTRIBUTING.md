@@ -21,7 +21,8 @@ Open merge requests on GitLab for code changes. GitHub Issues/Discussions are fi
 
 CI, security scanning, and dependency bots focus on **AgentSociety 2** only:
 
-- `packages/agentsociety2/`
+- `packages/agentsociety2/` and `examples/v2/daily_mobility/`
+- `scripts/ci/` and the workspace manifests
 - `extension/`
 - `frontend/`
 
@@ -37,35 +38,27 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # From the workspace root, install the locked SDK development environment
 uv sync --locked --package agentsociety2 --no-default-groups --extra dev
-# Include --extra docs in the same command when building Sphinx
+# For Sphinx builds, add --python 3.13 --extra docs to the command above.
+# On older Python versions the docs extra installs no documentation tools.
 ```
 
-### Extension
+### Extension and frontend
+
+Use the Node version in each project's `.nvmrc`. From the repository root, install each project from its own lockfile.
 
 ```bash
-cd extension
-npm ci
-npm run dev          # watch TypeScript + webview
-npm run lint
-npm run build
-npm audit --audit-level=high
+(cd extension && npm ci)
+(cd frontend && npm ci)
+make ci-extension ci-frontend
 ```
 
-### Frontend
-
-```bash
-cd frontend
-npm ci
-npm run lint
-npm run build
-npm audit --audit-level=high
-```
+Run `npm run dev` in the project you are editing. To reproduce CI dependency reports, run `npm audit --audit-level=high --registry=https://registry.npmjs.org` in each directory. The configured mirror may not provide the audit endpoint.
 
 ## Maintainer triage
 
 In a repository session, invoke `$agentsociety-maintain` to review bot PRs and CodeQL findings, validate targeted fixes in a new local branch, and prepare the changes for review. The skill includes commands for read-only GitHub intake, image smoke tests and before/after measurements. [Maintenance skill](.agents/skills/agentsociety-maintain/SKILL.md)
 
-Treat mirror PRs as review inputs. Start a local maintenance branch from `develop`. After local tests and diff review, integrate the verified changes into `develop`, the branch for online packaging and testing. Check the GitLab pipeline for the candidate commit and, for image changes, test its build in the Coder test workspace. Once the candidate passes online verification, open a GitLab MR from `develop` into `main`. [CI and Coder testing](scripts/ci/README.md)
+Treat mirror PRs as review inputs. Start a local maintenance branch from `develop`. After local tests and diff review, integrate the verified changes into `develop`, the branch for online packaging and testing. Check the GitLab pipeline for the candidate commit and, for image changes, test its build in the Coder test workspace. Once the candidate passes online verification, open the GitLab MR directly from `develop` into `main` and keep the source branch after merge. Record the verified commit SHA in the MR so reviewers can track later pushes to `develop` without maintaining a separate review branch. [CI and Coder testing](scripts/ci/README.md)
 
 The SDK manifest and root `uv.lock` form one workspace. Run `uv lock --check` before using a frozen CI install.
 
@@ -159,7 +152,7 @@ cd extension && npm run package:check
 | CodeQL            | `codeql.yml` (scoped paths)   |
 | Publish on tag    | `agentsociety2-publish.yml`   |
 
-GitHub Actions and GitLab CI call the same root Makefile targets. Their correspondence, offline test settings, and pinned CodeQL runner are documented in [scripts/ci/README.md](./scripts/ci/README.md). CI configuration checks detect drift between the two platforms.
+GitHub Actions and GitLab CI call the same root Makefile targets. SDK pull requests test Python 3.12. On main and develop, SDK changes run the full offline suite on Python 3.11–3.13. Run `make ci-python-test` locally for the full suite on your interpreter. Their correspondence, offline test settings, and pinned CodeQL runner are documented in [scripts/ci/README.md](./scripts/ci/README.md). CI configuration checks detect drift between the two platforms.
 
 Local checks before pushing (install Python dev/docs dependencies and both Node projects first):
 
@@ -171,11 +164,13 @@ make check
 make ci-docs-build ci-docs-browser
 ```
 
-`make check` runs CI configuration checks, Python lint/types/offline tests, extension checks, and frontend lint/build/browser tests. Browser regressions run locally during development; GitHub and GitLab CI retain frontend lint/build, SDK and extension checks, strict bilingual documentation builds, and release validation. CI does not install or run browsers. Use `make check-frontend` for frontend-only checks and `make ci-docs-browser` after changing documentation interactions. Network tests are opt-in; the default suite uses no model credentials. `AS2_PYTHON` selects an existing Python environment, while `PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an existing Chromium installation. Run `make ci-package` separately to check the SDK distributions.
+`make check` runs CI configuration checks, Python lint/types/offline tests, generated OpenAPI types, extension checks, and frontend lint/build/browser tests. Browser regressions run locally during development; GitHub and GitLab CI retain frontend lint/build, SDK and extension checks, strict bilingual documentation builds, and release validation. CI does not install or run browsers. Run the [extension Webview suite](extension/docs/DEVELOPMENT.md#测试与检查) separately after changing the workbench UI. Use `make check-frontend` for frontend-only checks and `make ci-docs-browser` after changing documentation interactions. Network tests are opt-in; the default suite uses no model credentials. `AS2_PYTHON` selects an existing Python environment, while `PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an existing Chromium installation. Run `make ci-package` separately to check the SDK distributions.
 
 Extension-only iteration: `make dev` / `make rebuild` (see `make help`). Frontend has aggregate `make lint-frontend` / `make build-frontend` targets but no dev-watch target — run `npm run dev` inside `frontend/`.
 
 ## Code style
+
+Write Chinese docstrings for public SDK interfaces. Use Sphinx fields such as `:param name:`, `:returns:` and `:raises ValueError:` to explain units, boundary conditions and failure cases. Keep type information in annotations. Update the [English translations](READTHEDOCS.md) for pages generated by autodoc.
 
 For SDK code that parses model output, validates analysis artifacts, or writes workspace state, start with the existing helpers and examples in the [development guide](packages/agentsociety2/docs/development.rst).
 

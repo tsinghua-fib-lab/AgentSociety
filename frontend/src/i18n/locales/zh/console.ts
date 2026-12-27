@@ -1,5 +1,7 @@
 export default {
     table: {
+        simulationTime: "模拟时间",
+        records: "实验记录",
         id: "ID",
         name: "名称",
         numDay: "天数",
@@ -22,7 +24,7 @@ export default {
         "4": "已停止"
     },
     buttons: {
-        goto: "查看",
+        goto: "回放",
         stop: "停止",
         detail: "详情",
         viewLog: "查看日志",

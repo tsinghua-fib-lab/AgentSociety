@@ -2,7 +2,7 @@ import asyncio
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Literal, Optional, Union
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastembed import SparseTextEmbedding
 
@@ -10,19 +10,21 @@ from ..environment import Environment
 from ..logger import get_logger
 from ..utils.decorators import lock_decorator
 from ..vectorstore import VectorStore
-from ..agent.memory_config_generator import MemoryConfig
+
+if TYPE_CHECKING:
+    from ..agent.memory_config_generator import MemoryConfig
 
 __all__ = [
     "KVMemory",
-    "StreamMemory",
     "Memory",
+    "StreamMemory",
 ]
 
 
 class KVMemory:
     def __init__(
         self,
-        memory_config: MemoryConfig,
+        memory_config: "MemoryConfig",
         embedding: SparseTextEmbedding,
     ):
         """
@@ -80,7 +82,7 @@ class KVMemory:
 
     @lock_decorator
     async def search(
-        self, query: str, top_k: int = 3, filter: Optional[dict] = None
+        self, query: str, top_k: int = 3, filter: dict | None = None
     ) -> str:
         """
         Search for relevant memories based on the provided query.
@@ -96,19 +98,21 @@ class KVMemory:
         filter_dict = {}
         if filter is not None:
             filter_dict.update(filter)
-        top_results: list[tuple[str, float, dict]] = (
-            await self._vectorstore.similarity_search(
-                query=query,
-                k=top_k,
-                filter=filter_dict,
-            )
+        top_results: list[
+            tuple[str, float, dict]
+        ] = await self._vectorstore.similarity_search(
+            query=query,
+            k=top_k,
+            filter=filter_dict,
         )
         # formatted results
         formatted_results = []
         for content, score, metadata in top_results:
             formatted_results.append(f"- {content} ")
 
-        return "Nothing" if len(formatted_results) == 0 else "\n".join(formatted_results)
+        return (
+            "Nothing" if len(formatted_results) == 0 else "\n".join(formatted_results)
+        )
 
     def should_embed(self, key: str) -> bool:
         return (
@@ -120,7 +124,7 @@ class KVMemory:
     async def get(
         self,
         key: Any,
-        default_value: Optional[Any] = None,
+        default_value: Any | None = None,
     ) -> Any:
         """
         Retrieve a value from the memory.
@@ -148,7 +152,7 @@ class KVMemory:
         self,
         key: Any,
         value: Any,
-        mode: Union[Literal["replace"], Literal["merge"]] = "replace",
+        mode: Literal["replace", "merge"] = "replace",
     ) -> None:
         """
         Update a value in the memory and refresh embeddings if necessary.
@@ -188,7 +192,7 @@ class KVMemory:
                 semantic_text = self._generate_semantic_text(key, value)
 
                 # Delete old embedding if it exists
-                if key in self._key_to_doc_id and self._key_to_doc_id[key]:
+                if self._key_to_doc_id.get(key):
                     await self._vectorstore.delete_documents(
                         to_delete_ids=[self._key_to_doc_id[key]],
                     )
@@ -227,7 +231,7 @@ class KVMemory:
                 semantic_text = self._generate_semantic_text(key, self._data[key])
 
                 # Delete old embedding if it exists
-                if key in self._key_to_doc_id and self._key_to_doc_id[key]:
+                if self._key_to_doc_id.get(key):
                     await self._vectorstore.delete_documents(
                         to_delete_ids=[self._key_to_doc_id[key]],
                     )
@@ -276,8 +280,8 @@ class MemoryNode:
     t: int
     location: str
     description: str
-    cognition_id: Optional[int] = None  # ID related to cognitive memory
-    id: Optional[int] = None  # Unique ID for the memory node
+    cognition_id: int | None = None  # ID related to cognitive memory
+    id: int | None = None  # Unique ID for the memory node
 
 
 class StreamMemory:
@@ -294,7 +298,7 @@ class StreamMemory:
 
     def __init__(
         self,
-        environment: Optional[Environment],
+        environment: Environment | None,
         status_memory: KVMemory,
         embedding: SparseTextEmbedding,
         max_len: int = 1000,
@@ -315,15 +319,12 @@ class StreamMemory:
         self._vectorstore = VectorStore(embedding)
 
     async def add(self, topic: str, description: str) -> int:
-        """
-        A generic method for adding a memory node and returning the memory node ID.
+        """将事件追加到记忆流，并按当前仿真时间建立检索索引。
 
-        - **Args**:
-            - `topic` (str): The topic associated with the memory node.
-            - `description` (str): Description of the memory.
-
-        - **Returns**:
-            - `int`: The unique ID of the newly added memory node.
+        :param topic: 用于筛选事件的主题。
+        :param description: 事件描述，也是向量检索的文本。
+        :returns: 当前记忆流中从零递增的事件编号。
+        :raises ValueError: 仿真环境尚未初始化。
         """
         if self._environment is None:
             raise ValueError("Environment is not initialized")
@@ -352,6 +353,7 @@ class StreamMemory:
         await self._vectorstore.add_documents(
             documents=[description],
             extra_tags={
+                "type": "stream",
                 "topic": topic,
                 "day": day,
                 "time": t,
@@ -360,7 +362,7 @@ class StreamMemory:
 
         return current_id
 
-    async def get_related_cognition(self, memory_id: int) -> Union[MemoryNode, None]:
+    async def get_related_cognition(self, memory_id: int) -> MemoryNode | None:
         """
         Retrieve the related cognition memory node by its ID.
 
@@ -427,23 +429,19 @@ class StreamMemory:
     async def search(
         self,
         query: str,
-        topic: Optional[str] = None,
+        topic: str | None = None,
         top_k: int = 3,
-        day_range: Optional[tuple[int, int]] = None,
-        time_range: Optional[tuple[int, int]] = None,
+        day_range: tuple[int, int] | None = None,
+        time_range: tuple[int, int] | None = None,
     ) -> str:
-        """
-        Search stream memory with optional filters and return formatted results.
+        """筛选并检索记忆流，按仿真时间从新到旧展示命中事件。
 
-        - **Args**:
-            - `query` (str): The text to use for searching.
-            - `topic` (Optional[str], optional): Filter memories by this topic. Defaults to None.
-            - `top_k` (int, optional): Number of top relevant memories to return. Defaults to 3.
-            - `day_range` (Optional[tuple[int, int]], optional): Tuple of start and end days for filtering. Defaults to None.
-            - `time_range` (Optional[tuple[int, int]], optional): Tuple of start and end times for filtering. Defaults to None.
-
-        - **Returns**:
-            - `str`: Formatted string of the search results.
+        :param query: 用于向量检索的查询文本。
+        :param topic: 可选的事件主题。
+        :param top_k: 按相似度选取的最大事件数。
+        :param day_range: 仿真日的闭区间。
+        :param time_range: 日内秒数的闭区间。
+        :returns: 格式化的事件列表，没有匹配事件时返回 ``Nothing``。
         """
         filter_dict: dict[str, Any] = {"type": "stream"}
 
@@ -503,12 +501,14 @@ class StreamMemory:
                 f"- [{memory_topic}]: {content} [day: {memory_day}, time: {memory_time}, "
                 f"location: {memory_location}]{cognition_info}"
             )
-        return "Nothing" if len(formatted_results) == 0 else "\n".join(formatted_results)
+        return (
+            "Nothing" if len(formatted_results) == 0 else "\n".join(formatted_results)
+        )
 
     async def search_today(
         self,
         query: str = "",  # Optional query text
-        topic: Optional[str] = None,
+        topic: str | None = None,
         top_k: int = 100,  # Default to a larger number to ensure all memories of the day are retrieved
     ) -> str:
         """Search all memory events from today
@@ -584,9 +584,9 @@ class Memory:
 
     def __init__(
         self,
-        environment: Optional[Environment],
+        environment: Environment | None,
         embedding: SparseTextEmbedding,
-        memory_config: MemoryConfig,
+        memory_config: "MemoryConfig",
     ) -> None:
         """
         Initializes the Memory with a unified memory configuration.

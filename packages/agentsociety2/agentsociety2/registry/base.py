@@ -7,13 +7,15 @@ import os
 import threading
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Self, cast
+from typing import Any, Self, TypeVar, cast
 
 from agentsociety2.agent.base import AgentBase
 from agentsociety2.env.base import EnvBase
 from agentsociety2.logger import get_logger
 
 logger = get_logger()
+
+_Module = TypeVar("_Module")
 
 
 class ModuleRegistry:
@@ -38,6 +40,7 @@ class ModuleRegistry:
             return cast(Self, cls._instance)
 
     def __init__(self):
+        """首次构造时初始化注册表、线程锁和惰性加载状态。"""
         with self._instance_lock:
             if self._initialized:
                 return
@@ -45,6 +48,7 @@ class ModuleRegistry:
             self._env_modules: dict[str, type[EnvBase]] = {}
             self._agent_modules: dict[str, type[AgentBase]] = {}
             self._workspace_path: Path | None = None
+            self._worker_run: tuple[Path, Path | None] | None = None
             # Ray workers are reused across batches; guard lazy discovery and
             # workspace switches so concurrent tasks cannot interleave
             # half-loaded registries.
@@ -112,15 +116,7 @@ class ModuleRegistry:
         :param module_class: 环境模块类。
         :param is_custom: 是否为自定义模块。
         """
-        with self._lock:
-            if module_type in self._env_modules and not is_custom:
-                logger.debug(
-                    f"Env module '{module_type}' already registered, skipping"
-                )
-                return
-
-            self._env_modules[module_type] = module_class
-        logger.debug(f"Registered env module: {module_type} -> {module_class.__name__}")
+        self._register_module(self._env_modules, module_type, module_class, is_custom)
 
     def register_agent_module(
         self, agent_type: str, agent_class: type[AgentBase], is_custom: bool = False
@@ -131,13 +127,27 @@ class ModuleRegistry:
         :param agent_class: agent 类。
         :param is_custom: 是否为自定义 agent。
         """
-        with self._lock:
-            if agent_type in self._agent_modules and not is_custom:
-                logger.debug(f"Agent '{agent_type}' already registered, skipping")
-                return
+        self._register_module(self._agent_modules, agent_type, agent_class, is_custom)
 
-            self._agent_modules[agent_type] = agent_class
-        logger.debug(f"Registered agent: {agent_type} -> {agent_class.__name__}")
+    def _register_module(
+        self,
+        modules: dict[str, type[_Module]],
+        key: str,
+        cls: type[_Module],
+        is_custom: bool,
+    ) -> None:
+        with self._lock:
+            if is_custom:
+                self._ensure_builtin_loaded()
+                previous = modules.get(key)
+                if previous is not None and not getattr(previous, "_is_custom", False):
+                    raise ValueError(
+                        f"Custom module '{key}' conflicts with a built-in module"
+                    )
+            elif key in modules:
+                return
+            modules[key] = cls
+        logger.debug("Registered module %s -> %s", key, cls.__name__)
 
     @staticmethod
     def _normalize_module_key(key: str) -> str:
@@ -148,9 +158,7 @@ class ModuleRegistry:
         """
         return "".join(ch for ch in str(key).lower() if ch.isalnum())
 
-    def _lookup_module(
-        self, modules: dict[str, type], module_type: str
-    ) -> type | None:
+    def _lookup_module(self, modules: dict[str, type], module_type: str) -> type | None:
         """先精确匹配，再按归一化标识匹配。
 
         :param modules: 已注册模块映射。
@@ -172,9 +180,7 @@ class ModuleRegistry:
         if module_type in modules:
             return module_type
         wanted = self._normalize_module_key(module_type)
-        matches = [
-            key for key in modules if self._normalize_module_key(key) == wanted
-        ]
+        matches = [key for key in modules if self._normalize_module_key(key) == wanted]
         return matches[0] if len(matches) == 1 else None
 
     def resolve_env_module_key(self, module_type: str) -> str | None:
@@ -223,17 +229,68 @@ class ModuleRegistry:
         with self._lock:
             return self._lookup_module(self._agent_modules, agent_type)
 
-    def list_env_modules(self) -> list[tuple[str, type[EnvBase]]]:
-        """返回已注册环境模块列表，并在访问时触发惰性加载。"""
-        self._ensure_loaded()
-        with self._lock:
-            return list(self._env_modules.items())
+    def bind_run(self, run_dir: Path) -> None:
+        """绑定最近的自定义模块工作区，驱动进程和 Ray 任务使用同一规则。
 
-    def list_agent_modules(self) -> list[tuple[str, type[AgentBase]]]:
-        """返回已注册 agent 列表，并在访问时触发惰性加载。"""
-        self._ensure_loaded()
+        :param run_dir: 实验目录，优先使用本目录及祖先中最近的 custom 目录。
+        """
+        run_dir = run_dir.resolve()
+        root = next(
+            (p for p in (run_dir, *run_dir.parents) if (p / "custom").is_dir()),
+            None,
+        )
         with self._lock:
-            return list(self._agent_modules.items())
+            if self._worker_run != (run_dir, root):
+                self.clear_custom_modules()
+                self._workspace_path = root
+            self._ensure_loaded()
+            self._worker_run = (run_dir, root)
+
+    def get_run_agent_module(
+        self, agent_type: str, run_dir: Path
+    ) -> type[AgentBase] | None:
+        """在同一把锁下切换 Ray 任务的实验目录并查找智能体。
+
+        :param agent_type: 注册名或归一化名称。
+        :param run_dir: 实验目录。
+        :returns: 当前实验可用的类，未注册时返回 None。
+        """
+        with self._lock:
+            self.bind_run(run_dir)
+            return self._lookup_module(self._agent_modules, agent_type)
+
+    def _list_modules(
+        self, modules: dict[str, type[_Module]], include_custom: bool
+    ) -> list[tuple[str, type[_Module]]]:
+        """只查询内置类时不扫描工作区，也不返回先前注册的自定义类。"""
+        with self._lock:
+            self._ensure_builtin_loaded()
+            if include_custom:
+                self._ensure_custom_loaded()
+                return list(modules.items())
+            return [
+                (name, cls)
+                for name, cls in modules.items()
+                if not getattr(cls, "_is_custom", False)
+            ]
+
+    def list_env_modules(
+        self, *, include_custom: bool = True
+    ) -> list[tuple[str, type[EnvBase]]]:
+        """返回已注册环境模块列表，并在访问时触发惰性加载。
+
+        :param include_custom: 是否发现并列出工作区自定义模块。
+        """
+        return self._list_modules(self._env_modules, include_custom)
+
+    def list_agent_modules(
+        self, *, include_custom: bool = True
+    ) -> list[tuple[str, type[AgentBase]]]:
+        """返回已注册 agent 列表，并在访问时触发惰性加载。
+
+        :param include_custom: 是否发现并列出工作区自定义模块。
+        """
+        return self._list_modules(self._agent_modules, include_custom)
 
     def set_workspace(self, workspace_path: Path) -> None:
         """设置 workspace 路径（用于 custom 模块发现）。
@@ -241,6 +298,7 @@ class ModuleRegistry:
         :param workspace_path: workspace 目录。
         """
         with self._lock:
+            self._worker_run = None
             self._workspace_path = Path(workspace_path).expanduser().resolve()
             # Reset custom loaded flag so modules will be discovered on next access
             self._custom_loaded = False
@@ -288,26 +346,12 @@ class ModuleRegistry:
 
     def clear_custom_modules(self) -> None:
         """清除 registry 中所有 custom 模块。"""
-        to_remove = [
-            mt
-            for mt, mc in self._env_modules.items()
-            if getattr(mc, "_is_custom", False)
-        ]
-        for mt in to_remove:
-            del self._env_modules[mt]
-
-        to_remove = [
-            at
-            for at, ac in self._agent_modules.items()
-            if getattr(ac, "_is_custom", False)
-        ]
-        for at in to_remove:
-            del self._agent_modules[at]
-
-        # Reset custom loaded flag so modules will be re-discovered on next access
-        self._custom_loaded = False
-
-        logger.info(f"Cleared {len(to_remove)} custom modules")
+        with self._lock:
+            for modules in (self._env_modules, self._agent_modules):
+                for key, cls in list(modules.items()):
+                    if getattr(cls, "_is_custom", False):
+                        del modules[key]
+            self._custom_loaded = False
 
     def get_module_info(self, module_type: str, kind: str) -> dict[str, Any]:
         """获取模块信息（会触发惰性加载）。
@@ -329,17 +373,7 @@ class ModuleRegistry:
                 "error": f"Module '{module_type}' not found",
             }
 
-        # Try to get AI-facing descriptions
-        description = ""
-        init_description = ""
-        try:
-            description = cls.description()
-        except Exception:
-            description = f"{cls.__name__}"
-        try:
-            init_description = cls.init_description()
-        except Exception:
-            init_description = ""
+        from .modules import describe_module
 
         # Get constructor signature
         params = {}
@@ -364,12 +398,8 @@ class ModuleRegistry:
 
         return {
             "success": True,
-            "type": module_type,
-            "class_name": cls.__name__,
-            "description": description,
-            "init_description": init_description,
+            **describe_module(module_type, cls, fallback=cls.__name__),
             "parameters": params,
-            "is_custom": getattr(cls, "_is_custom", False),
         }
 
 

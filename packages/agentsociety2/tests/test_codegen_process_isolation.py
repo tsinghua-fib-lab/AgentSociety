@@ -146,3 +146,67 @@ async def test_slow_tools_remain_concurrent_without_numerical_worker_slots():
     assert peak == 5
     assert [r["results"]["value"] for r in results] == list(range(5))
     assert not hasattr(router, "_codegen_pool")
+
+
+async def test_worker_receive_scans_fragments_once_and_preserves_next_frame(
+    monkeypatch,
+):
+    from agentsociety2.env import codegen_process
+
+    class CountingBuffer(bytearray):
+        scanned = 0
+
+        def find(self, needle, start=0):
+            position = super().find(needle, start)
+            self.scanned += (len(self) if position < 0 else position + 1) - start
+            return position
+
+    worker = object.__new__(codegen_process.Worker)
+    worker.buffer = CountingBuffer()
+    worker.process = SimpleNamespace(stdout=SimpleNamespace(fileno=lambda: 0))
+    first = '{"value":"测试"}\n'.encode()
+    second = b'{"event":"ready"}\n'
+    chunks = iter([first[:11], None, first[11:-1], b"\n" + second])
+
+    def read(fd, size):
+        chunk = next(chunks)
+        if chunk is None:
+            raise BlockingIOError
+        return chunk
+
+    async def wait_for_data(fd):
+        await asyncio.sleep(0)
+
+    worker._readable = wait_for_data
+    monkeypatch.setattr(codegen_process, "os", SimpleNamespace(read=read))
+
+    assert await worker.receive() == {"value": "测试"}
+    assert worker.buffer == second
+    assert await worker.receive() == {"event": "ready"}
+    assert not worker.buffer
+    assert worker.buffer.scanned == len(first) + len(second)
+
+
+async def test_worker_receive_byte_limit_and_eof(monkeypatch):
+    from agentsociety2.env import codegen_process
+
+    worker = object.__new__(codegen_process.Worker)
+    worker.process = SimpleNamespace(
+        stdout=SimpleNamespace(fileno=lambda: 0), poll=lambda: None
+    )
+    worker.buffer = bytearray(b"123")
+    monkeypatch.setattr(codegen_process, "MAX_MESSAGE_BYTES", 4)
+    chunks = iter([b"\n", b"1234", b""])
+
+    def read(fd, size):
+        chunk = next(chunks)
+        assert len(chunk) <= size
+        return chunk
+
+    monkeypatch.setattr(codegen_process, "os", SimpleNamespace(read=read))
+    assert await worker.receive() == 123
+    with pytest.raises(ValueError, match="Worker message exceeds"):
+        await worker.receive()
+    worker.buffer.clear()
+    with pytest.raises(RuntimeError, match="closed its channel"):
+        await worker.receive()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Experiment progress tracker for AgentSociety research workflows.
 
 Manages a single workspace governance file: `.agentsociety/progress.json`.
@@ -13,6 +12,7 @@ Commands:
     reroute             Reopen an earlier stage and invalidate downstream work
     set-verification    Set a stage verification status
     next-action         Suggest the next recommended action
+    handoff             Leave a short note for the next session
     where-am-i          Determine current pipeline position (with legacy fallback)
 """
 
@@ -384,6 +384,7 @@ def cmd_update_stage(args: argparse.Namespace) -> int:
 
     stage = progress["stages"][args.stage]
     prev_status = stage["status"]
+    prev_verification = stage["verification_status"]
     previous_current_stage = progress["workspace"]["current_stage"]
     stage["status"] = args.status
 
@@ -434,6 +435,15 @@ def cmd_update_stage(args: argparse.Namespace) -> int:
     elif args.status in {"in_progress", "failed"}:
         progress["workspace"]["current_stage"] = args.stage
 
+    workspace = progress["workspace"]
+    if previous_current_stage != workspace["current_stage"] or (
+        args.stage == previous_current_stage
+        and (
+            prev_status != args.status
+            or prev_verification != stage["verification_status"]
+        )
+    ):
+        workspace.pop("handoff", None)
     _finish_active_reroute_stage(progress, args.stage, args.status)
     _append_transition(
         progress,
@@ -515,6 +525,7 @@ def cmd_reroute(args: argparse.Namespace) -> int:
     }
     workspace["current_stage"] = args.stage
     workspace["active_reroute"] = active_reroute
+    progress["workspace"].pop("handoff", None)
     event = _append_transition(
         progress,
         "reroute",
@@ -542,10 +553,7 @@ def cmd_reroute(args: argparse.Namespace) -> int:
             )
         )
     else:
-        print(
-            f"Rerouted {from_stage} → {args.stage} "
-            f"(revision round {revision_round})"
-        )
+        print(f"Rerouted {from_stage} → {args.stage} (revision round {revision_round})")
         print(f"Marked for revision: {', '.join(invalidated_stages)}")
     return 0
 
@@ -567,6 +575,12 @@ def cmd_set_verification(args: argparse.Namespace) -> int:
         return 1
 
     previous_status = progress["stages"][args.stage]["verification_status"]
+    workspace = progress["workspace"]
+    if (
+        args.stage == workspace["current_stage"]
+        and previous_status != args.verification_status
+    ):
+        workspace.pop("handoff", None)
     progress["stages"][args.stage]["verification_status"] = args.verification_status
     _append_transition(
         progress,
@@ -619,9 +633,9 @@ def _detect_stage_from_files(workspace: Path) -> str:
         return "literature_search"
     try:
         index = json.loads(literature_index.read_text(encoding="utf-8"))
-        if not index.get("papers"):
+        if not isinstance(index, dict) or not index.get("papers"):
             return "literature_search"
-    except Exception:
+    except (OSError, ValueError):
         return "literature_search"
 
     hypothesis_dirs = sorted(workspace.glob("hypothesis_*/HYPOTHESIS.md"))
@@ -650,6 +664,105 @@ def _detect_stage_from_files(workspace: Path) -> str:
     return "generate_paper"
 
 
+def _run_path(workspace: Path, value: str) -> Path:
+    """Resolve a relative run directory inside this workspace.
+
+    :param workspace: Research workspace root.
+    :param value: Workspace-relative run directory.
+    :returns: Resolved run directory.
+    :raises ValueError: The directory is outside the workspace.
+    """
+    path = Path(value)
+    root = workspace.resolve()
+    run = (root / path).resolve()
+    if path.is_absolute() or not run.is_relative_to(root):
+        raise ValueError("Expected a run directory inside the workspace")
+    return run
+
+
+def cmd_handoff(args: argparse.Namespace) -> int:
+    """Replace the current stage note without advancing the research pipeline.
+
+    :param args: Parsed handoff arguments.
+    :returns: Zero on success, one for missing state or invalid input.
+    """
+    progress = _read_progress(args.workspace)
+    if progress is None:
+        print("No progress.json found. Run 'init' first.")
+        return 1
+    note = {
+        "saved_at": _now_iso(),
+        "done": args.done.strip(),
+        "next": args.next.strip(),
+    }
+    if not note["done"] or not note["next"]:
+        print("Both --done and --next must contain text.")
+        return 1
+    if args.blocker:
+        note["blocker"] = args.blocker.strip()
+    if args.run_dir:
+        try:
+            run = _run_path(args.workspace, args.run_dir)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"Invalid run directory: {exc}")
+            return 1
+        if not run.is_dir():
+            print("Run directory does not exist.")
+            return 1
+        note["run_dir"] = run.relative_to(args.workspace.resolve()).as_posix()
+    workspace = progress["workspace"]
+    decisions = dict(workspace.get("decisions", {}))
+    for key in args.forget:
+        if key.strip() not in decisions:
+            print(f"Unknown decision: {key}")
+            return 1
+        del decisions[key.strip()]
+    for item in args.decision:
+        key, _, value = item.partition("=")
+        key, value = key.strip(), value.strip()
+        if not key or not value or len(key) > 48 or len(value) > 240:
+            print("Use --decision KEY=VALUE (1–48 and 1–240 characters).")
+            return 1
+        decisions[key] = value
+    if len(decisions) > 12:
+        print("Keep at most 12 project decisions. Remove old ones with --forget KEY.")
+        return 1
+    if decisions:
+        workspace["decisions"] = decisions
+    else:
+        workspace.pop("decisions", None)
+    workspace["handoff"] = note
+    _write_progress(args.workspace, progress)
+    print("Handoff saved. Read it with 'where-am-i --json'.")
+    return 0
+
+
+def _checkpoint_status(workspace: Path, run_dir: str) -> dict[str, Any]:
+    """Read only the small cursor file. The simulation runner validates resume.
+
+    :param workspace: Research workspace root.
+    :param run_dir: Relative run directory recorded by the previous session.
+    :returns: Latest committed step and whether a write is in progress.
+    """
+    try:
+        run = _run_path(workspace, run_dir)
+        path = run / "SOCIETY_STEP.json"
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 16384:
+            cursor = _read_json(path)
+            if isinstance(cursor, dict) and "pending_update" in cursor:
+                step = cursor.get("step_count")
+                if type(step) is int and step >= 0:
+                    return {
+                        "step_count": step,
+                        "status": "committed"
+                        if cursor["pending_update"] is None
+                        else "incomplete",
+                    }
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return {"status": "unknown"}
+
+
 def cmd_where_am_i(args: argparse.Namespace) -> int:
     progress = _read_progress(args.workspace)
 
@@ -670,6 +783,15 @@ def cmd_where_am_i(args: argparse.Namespace) -> int:
             "verification_status": stage_info.get("verification_status", "not_started"),
             "next_recommended_actions": _compute_next_actions(progress),
         }
+        if workspace.get("decisions"):
+            result["decisions"] = workspace["decisions"]
+        note = workspace.get("handoff")
+        if isinstance(note, dict):
+            result["handoff"] = note
+            if isinstance(note.get("run_dir"), str):
+                result["checkpoint"] = _checkpoint_status(
+                    args.workspace, note["run_dir"]
+                )
         if stage_info.get("error"):
             result["stage_error"] = stage_info["error"]
     else:
@@ -679,6 +801,25 @@ def cmd_where_am_i(args: argparse.Namespace) -> int:
             "current_stage": stage,
             "note": "No progress.json found. Detected from workspace files.",
         }
+
+    # A crash may leave no note. Report candidate runs without selecting or
+    # restarting one, even if a replay schema was already created at startup.
+    if "checkpoint" not in result and (stage == "run_experiment" or progress is None):
+        paths = sorted(
+            args.workspace.glob("hypothesis_*/experiment_*/run/SOCIETY_STEP.json")
+        )
+        if paths:
+            runs = []
+            for path in paths[:10]:
+                relative = path.parent.relative_to(args.workspace).as_posix()
+                runs.append(
+                    {
+                        "run_dir": relative,
+                        **_checkpoint_status(args.workspace, relative),
+                    }
+                )
+            result["runs"] = runs
+            result["run_count"] = len(paths)
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -691,6 +832,19 @@ def cmd_where_am_i(args: argparse.Namespace) -> int:
             print(f"Current experiment: {result['current_experiment_id']}")
         if result.get("verification_status"):
             print(f"Verification: {result['verification_status']}")
+        if "decisions" in result:
+            print("Project decisions:")
+            for key, value in result["decisions"].items():
+                print(f"  {key}: {value}")
+        if "handoff" in result:
+            for key, value in result["handoff"].items():
+                print(f"{key}: {value}")
+        if "runs" in result:
+            print(f"Run directories ({result['run_count']} total):")
+            for run in result["runs"]:
+                print(json.dumps(run, ensure_ascii=False))
+        if "checkpoint" in result:
+            print("Checkpoint:", json.dumps(result["checkpoint"]))
         if result.get("stage_error"):
             print(f"Stage error: {result['stage_error']}")
 
@@ -737,7 +891,8 @@ def main() -> int:
         "--reason", required=True, help="Auditable reason for the reroute"
     )
     p_reroute.add_argument(
-        "--source-artifact", help="Review or analysis artifact that motivated the reroute"
+        "--source-artifact",
+        help="Review or analysis artifact that motivated the reroute",
     )
     p_reroute.add_argument("--json", action="store_true", help="JSON output")
 
@@ -749,6 +904,30 @@ def main() -> int:
 
     p_next = sub.add_parser("next-action", help="Suggest the next recommended action")
     p_next.add_argument("--json", action="store_true", help="JSON output")
+
+    p_handoff = sub.add_parser(
+        "handoff", help="Leave a short note for the next session"
+    )
+    p_handoff.add_argument("--done", required=True, help="Verified work and evidence")
+    p_handoff.add_argument("--next", required=True, help="Next action to consider")
+    p_handoff.add_argument(
+        "--decision",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Save or replace a confirmed project decision across stages (repeatable)",
+    )
+    p_handoff.add_argument(
+        "--forget",
+        action="append",
+        default=[],
+        metavar="KEY",
+        help="Remove a superseded project decision (repeatable)",
+    )
+    p_handoff.add_argument("--blocker", help="Open question or decision")
+    p_handoff.add_argument(
+        "--run-dir", help="Existing workspace-relative run directory"
+    )
 
     p_wai = sub.add_parser("where-am-i", help="Determine current pipeline position")
     p_wai.add_argument("--json", action="store_true", help="JSON output")
@@ -765,6 +944,7 @@ def main() -> int:
         "reroute": cmd_reroute,
         "set-verification": cmd_set_verification,
         "next-action": cmd_next_action,
+        "handoff": cmd_handoff,
         "where-am-i": cmd_where_am_i,
     }
 

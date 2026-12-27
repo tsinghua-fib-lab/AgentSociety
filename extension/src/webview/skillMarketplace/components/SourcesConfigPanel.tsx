@@ -1,21 +1,12 @@
 import * as React from 'react';
-import { Button, Collapse, Input, Space, Tag, Tooltip, Typography, message } from 'antd';
-import { DeleteOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
+import { Button, Collapse, Input, Switch, message } from 'antd';
+import { DeleteOutlined, GithubOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import type { VscodeThemePalette } from '../../theme';
 import type { SkillSourceConfig } from '../types';
-import {
-  formatSkillSourceRepo,
-  parseSkillSourceInput,
-  skillSourceKey,
-} from '../../../skillMarketplace/parseSkillSourceInput';
-import { ListCard } from './ListCard';
-import { SKILL_UI } from '../uiTokens';
-
-const { Text } = Typography;
+import { formatSkillSourceRepo, parseSkillSourceInput, skillSourceKey } from '../../../skillMarketplace/parseSkillSourceInput';
 
 type Props = {
-  palette: VscodeThemePalette;
+  target: 'agent' | 'claudeCode';
   sources: SkillSourceConfig[];
   defaultSources: SkillSourceConfig[];
   loading: boolean;
@@ -25,187 +16,117 @@ type Props = {
   onSaveSources: (sources: SkillSourceConfig[]) => void;
 };
 
-function platformLabel(platform: SkillSourceConfig['platform']): string {
-  if (platform === 'gitlab') {
-    return 'GitLab';
-  }
-  if (platform === 'gitee') {
-    return 'Gitee';
-  }
-  return 'GitHub';
+function preset(id: string, owner: string, repo: string, skillsPath: string) {
+  const source: SkillSourceConfig = { owner, repo, branch: 'main', platform: 'github', skillsPath };
+  return { id, source };
 }
 
-function isDefaultSource(source: SkillSourceConfig, defaults: SkillSourceConfig[]): boolean {
-  const key = skillSourceKey(source);
-  return defaults.some((item) => skillSourceKey(item) === key);
-}
+// Catalogs are opt-in. A CLI skill is not automatically a simulation skill.
+const suggestions = {
+  agent: [
+    preset('example', 'tsinghua-fib-lab', 'AgentSociety', 'packages/agentsociety2/agentsociety2/custom/skills/examples'),
+  ],
+  claudeCode: [
+    preset('data', 'anthropics', 'knowledge-work-plugins', 'data/skills'),
+    preset('huggingface', 'huggingface', 'skills', 'skills'),
+    preset('openai', 'openai', 'skills', 'skills/.curated'),
+    preset('vercel', 'vercel-labs', 'agent-skills', 'skills'),
+  ],
+};
 
 export function SourcesConfigPanel({
-  palette,
-  sources,
-  defaultSources,
-  loading,
-  githubToken,
-  onGithubTokenChange,
-  onSaveGithubToken,
-  onSaveSources,
+  target, sources, defaultSources, loading, githubToken, onGithubTokenChange, onSaveGithubToken, onSaveSources,
 }: Props) {
   const { t } = useTranslation();
-  const [repoInput, setRepoInput] = React.useState('');
-  const [pathInput, setPathInput] = React.useState('');
-  const hasDefaults = defaultSources.length > 0;
+  const [repo, setRepo] = React.useState('');
+  const [path, setPath] = React.useState('');
+  const active = new Set(sources.map(skillSourceKey));
+  const options = [
+    ...defaultSources.map(source => ({ id: 'default', source })),
+    ...suggestions[target],
+  ];
+  const known = new Set(options.map(item => skillSourceKey(item.source)));
+  const custom = sources.filter(source => !known.has(skillSourceKey(source)));
+  const missing = defaultSources.filter(source => !active.has(skillSourceKey(source)));
+  const remove = (key: string) => onSaveSources(sources.filter(source => skillSourceKey(source) !== key));
 
-  const handleAdd = () => {
-    const parsed = parseSkillSourceInput(repoInput, pathInput);
-    if (!parsed.ok) {
-      message.error(t('skillManagement.sourceParseInvalid'));
-      return;
-    }
-    if (sources.some((item) => skillSourceKey(item) === skillSourceKey(parsed.source))) {
-      message.warning(t('skillManagement.sourceDuplicate'));
-      return;
-    }
-    setRepoInput('');
-    setPathInput('');
+  function add() {
+    if (loading) { return; }
+    const parsed = parseSkillSourceInput(repo, path);
+    if (!parsed.ok) { return message.error(t('skillManagement.sourceParseInvalid')); }
+    if (active.has(skillSourceKey(parsed.source))) { return message.warning(t('skillManagement.sourceDuplicate')); }
     onSaveSources([...sources, parsed.source]);
-  };
+    setRepo('');
+    setPath('');
+  }
 
   return (
-    <div>
-      <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 12, lineHeight: 1.55 }}>
-        {hasDefaults
-          ? t('skillManagement.sourcesConfigHintWithDefault')
-          : t('skillManagement.sourcesConfigHint')}
-      </Text>
-
-      <div
-        style={{
-          padding: 12,
-          marginBottom: 16,
-          borderRadius: SKILL_UI.radius.sm,
-          border: `1px solid ${palette.panelBorder}`,
-          background: palette.surfaceBackground,
-        }}
-      >
-        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>
-          {t('skillManagement.sourceUrlLabel')}
-        </Text>
-        <Input
-          value={repoInput}
-          onChange={(e) => setRepoInput(e.target.value)}
-          onPressEnter={handleAdd}
-          placeholder={t('skillManagement.sourceUrlPlaceholder')}
-          allowClear
-        />
-        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 10, marginBottom: 6 }}>
-          {t('skillManagement.sourcePathHint')}
-        </Text>
-        <Space.Compact style={{ width: '100%' }}>
-          <Input
-            value={pathInput}
-            onChange={(e) => setPathInput(e.target.value)}
-            onPressEnter={handleAdd}
-            placeholder={t('skillManagement.sourcePathPlaceholder')}
-          />
-          <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd} loading={loading}>
-            {t('skillManagement.addSource')}
-          </Button>
-        </Space.Compact>
+    <div className="market-sources">
+      <p>{t(target === 'agent' ? 'skillManagement.sourcePicker.agent' : 'skillManagement.sourcePicker.claude')}</p>
+      <div className="market-source-title">
+        <strong>{t('skillManagement.sourcePicker.presets')}</strong>
+        {missing.length > 0 && (
+          <Button type="link" size="small" disabled={loading} icon={<UndoOutlined />}
+            onClick={() => onSaveSources([...sources, ...missing])}>{t('skillManagement.sourcePicker.restore')}</Button>
+        )}
       </div>
-
-      <div style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text strong style={{ fontSize: 13 }}>{t('skillManagement.sourcesList')}</Text>
-        {hasDefaults ? (
-          <Tooltip title={t('skillManagement.resetToDefaultTooltip')}>
-            <Button
-              size="small"
-              icon={<UndoOutlined />}
-              onClick={() => onSaveSources([...defaultSources])}
-              loading={loading}
-            >
-              {t('skillManagement.resetToDefault')}
-            </Button>
-          </Tooltip>
-        ) : null}
-      </div>
-
-      {sources.length === 0 ? (
-        <Text type="secondary" style={{ display: 'block', fontSize: 12, padding: '12px 0' }}>
-          {t('skillManagement.noSources')}
-        </Text>
-      ) : (
-        sources.map((source, index) => {
-          const builtin = isDefaultSource(source, defaultSources);
+      <div className="market-source-list">
+        {options.map(({ source, id }) => {
+          const key = skillSourceKey(source);
+          const name = source.owner + '/' + source.repo;
+          const detail = id === 'default' ? t('skillManagement.isDefaultSource') : t('skillManagement.sourcePicker.' + id);
           return (
-            <ListCard
-              key={skillSourceKey(source) || `${index}`}
-              palette={palette}
-              hoverable={false}
-              style={{ marginBottom: 8 }}
-              bodyStyle={{ padding: '10px 12px' }}
-            >
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                    <Tag style={{ margin: 0 }}>{platformLabel(source.platform)}</Tag>
-                    <Text strong style={{ fontSize: 13, wordBreak: 'break-all' }}>
-                      {formatSkillSourceRepo(source)}
-                    </Text>
-                    {builtin ? (
-                      <Tag color="blue" style={{ margin: 0 }}>{t('skillManagement.isDefaultSource')}</Tag>
-                    ) : null}
-                  </div>
-                  <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 6 }}>
-                    {source.skillsPath
-                      ? t('skillManagement.sourceSkillsDir', { path: source.skillsPath })
-                      : t('skillManagement.sourceRepoRoot')}
-                    {` · ${t('skillManagement.sourceBranch')} ${source.branch || 'main'}`}
-                  </Text>
-                </div>
-                <Button
-                  type="text"
-                  size="small"
-                  danger
-                  icon={<DeleteOutlined />}
-                  onClick={() => onSaveSources(sources.filter((_, i) => i !== index))}
-                  aria-label={t('skillManagement.delete')}
-                />
-              </div>
-            </ListCard>
+            <label key={key} className="market-source">
+              <GithubOutlined />
+              <span>
+                <strong title={formatSkillSourceRepo(source)}>{name}</strong>
+                <span title={source.skillsPath}>{detail} · {source.skillsPath || '/'}</span>
+              </span>
+              <Switch aria-label={name} disabled={loading} checked={active.has(key)}
+                onChange={checked => checked ? onSaveSources([...sources, source]) : remove(key)} />
+            </label>
           );
-        })
-      )}
-
-      <Collapse
-        ghost
-        size="small"
-        style={{ marginTop: 8 }}
-        items={[{
-          key: 'token',
-          label: (
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {t('skillManagement.githubTokenCollapse')}
-            </Text>
-          ),
+        })}
+      </div>
+      {custom.map(source => {
+        const name = formatSkillSourceRepo(source);
+        return (
+          <div className="market-source" key={skillSourceKey(source)}>
+            <span>
+              <strong title={name}>{name}</strong>
+              <span>{source.branch || 'main'} · {source.skillsPath || '/'}</span>
+            </span>
+            <Button type="text" danger disabled={loading} icon={<DeleteOutlined />}
+              onClick={() => remove(skillSourceKey(source))} aria-label={t('skillManagement.delete') + ' ' + name} />
+          </div>
+        );
+      })}
+      <Collapse ghost size="small" items={[
+        {
+          key: 'custom', label: t('skillManagement.sourcePicker.custom'),
           children: (
-            <div>
-              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-                {t('skillManagement.githubTokenDesc')}
-              </Text>
-              <Input.Password
-                size="small"
-                value={githubToken}
-                onChange={(e) => onGithubTokenChange(e.target.value)}
-                placeholder="ghp_xxxx"
-                style={{ marginBottom: 8 }}
-              />
-              <Button size="small" type="primary" ghost onClick={onSaveGithubToken}>
-                {t('skillManagement.saveToken')}
+            <div className="market-source-fields">
+              <Input aria-label={t('skillManagement.sourceUrlLabel')} value={repo} onChange={e => setRepo(e.target.value)}
+                onPressEnter={add} placeholder={t('skillManagement.sourceUrlPlaceholder')} allowClear />
+              <Input aria-label={t('skillManagement.sourcePathHint')} value={path} onChange={e => setPath(e.target.value)}
+                onPressEnter={add} placeholder={t('skillManagement.sourcePathPlaceholder')} />
+              <Button type="primary" icon={<PlusOutlined />} onClick={add} disabled={loading || !repo.trim()}>
+                {t('skillManagement.addSource')}
               </Button>
             </div>
           ),
-        }]}
-      />
+        },
+        {
+          key: 'token', label: t('skillManagement.githubTokenCollapse'),
+          children: (
+            <div className="market-source-fields">
+              <span>{t('skillManagement.githubTokenDesc')}</span>
+              <Input.Password aria-label="GitHub Token" value={githubToken} onChange={e => onGithubTokenChange(e.target.value)} />
+              <Button onClick={onSaveGithubToken}>{t('skillManagement.saveToken')}</Button>
+            </div>
+          ),
+        },
+      ]} />
     </div>
   );
 }

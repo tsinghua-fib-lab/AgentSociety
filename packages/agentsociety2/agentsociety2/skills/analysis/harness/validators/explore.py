@@ -61,6 +61,16 @@ def validate_explore(
     data_dir: Path | None = None,
     recorded_artifacts: list[str] | None = None,
 ) -> ValidationResult:
+    """按分析计划检查回放数据表及探索阶段的产物。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 待分析的假设标识。
+    :param db_path: 待分析的实验回放数据路径。
+    :param plan: 指定目标表和表级检查条件的分析计划。
+    :param data_dir: 提供时限制已登记产物的存放范围。
+    :param recorded_artifacts: 阶段状态中登记的探索产物路径。
+    :returns: 表结构、数据量和文件登记等方面的校验结果。
+    """
     issues: list = []
     if not db_path.exists():
         issues.append(

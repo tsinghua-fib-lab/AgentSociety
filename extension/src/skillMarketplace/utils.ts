@@ -19,41 +19,6 @@ export const GITHUB_RAW_TIMEOUT_MS = 28_000;
 /** 市场分页大小 */
 export const MARKETPLACE_PAGE_SIZE = 10;
 
-/** 默认 Claude 技能源配置（来自 package.json） */
-export const DEFAULT_CLAUDE_SKILL_SOURCES: Array<{
-  owner: string;
-  repo: string;
-  branch: string;
-  skillsPath: string;
-}> = [
-  {
-    owner: 'anthropics',
-    repo: 'skills',
-    branch: 'main',
-    skillsPath: 'skills'
-  },
-  {
-    owner: 'obra',
-    repo: 'superpowers',
-    branch: 'main',
-    skillsPath: 'skills'
-  },
-  {
-    owner: 'affaan-m',
-    repo: 'everything-claude-code',
-    branch: 'main',
-    skillsPath: '.agents/skills'
-  }
-];
-
-/** 默认 Agent 技能源配置（无默认源，用户需自行配置） */
-export const DEFAULT_AGENT_SKILL_SOURCES: Array<{
-  owner: string;
-  repo: string;
-  branch: string;
-  skillsPath: string;
-}> = [];
-
 /** 技能分类映射 */
 export const CATEGORY_MAP: Record<string, { id: string; name: string; nameZh: string }> = {
   pdf: { id: 'document', name: 'Document Processing', nameZh: '文档处理' },
@@ -124,8 +89,8 @@ export function parseFrontmatter(content: string): SkillFrontmatter {
   }
 
   const lines = frontmatterMatch[1].split('\n');
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (let index = 0; index < lines.length; index++) {
+    const trimmed = lines[index].trimEnd();
     if (!trimmed || trimmed.startsWith('#')) {
       continue;
     }
@@ -134,7 +99,14 @@ export function parseFrontmatter(content: string): SkillFrontmatter {
       const key = match[1] as keyof SkillFrontmatter;
       let value: string | string[] = match[2].trim();
 
-      if (value.startsWith('[') && value.endsWith(']')) {
+      if (!['name', 'description', 'descriptionZh', 'author', 'version', 'tags'].includes(key)) { continue; }
+      if (/^[>|][-+]?$/.test(value)) {
+        const block: string[] = [];
+        while (index + 1 < lines.length && /^\s|^$/.test(lines[index + 1])) {
+          block.push(lines[++index].trim());
+        }
+        value = block.join(value.startsWith('>') ? ' ' : '\n').trim();
+      } else if (key === 'tags' && value.startsWith('[') && value.endsWith(']')) {
         value = value
           .slice(1, -1)
           .split(',')
@@ -173,7 +145,7 @@ export function normalizeSkillSources(sources: unknown[]): SkillSource[] {
     const owner = String(raw.owner ?? '').trim();
     const repo = String(raw.repo ?? '').trim();
     const branch = String(raw.branch ?? 'main').trim() || 'main';
-    const skillsPath = String(raw.skillsPath ?? '')
+    const skillsPath = String(raw.skillsPath ?? raw.path ?? '')
       .trim()
       .replace(/^\/+|\/+$/g, '');
     const platform = raw.platform === 'gitlab' || raw.platform === 'gitee'

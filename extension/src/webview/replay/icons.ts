@@ -17,13 +17,6 @@ import girl1Icon from '../../../media/icons/girl1.png';
 import girl2Icon from '../../../media/icons/girl2.png';
 // @ts-ignore
 import girl3Icon from '../../../media/icons/girl3.png';
-// @ts-ignore - Panel section icons
-import infoIcon from '../../../media/icons/info.png';
-// @ts-ignore
-import statusIcon from '../../../media/icons/status.png';
-// @ts-ignore
-import historyIcon from '../../../media/icons/history.png';
-
 export const AGENT_ICONS = {
   agent: agentIcon as string,
   boy1: boy1Icon as string,
@@ -32,13 +25,6 @@ export const AGENT_ICONS = {
   girl1: girl1Icon as string,
   girl2: girl2Icon as string,
   girl3: girl3Icon as string,
-};
-
-// Panel section icons
-export const PANEL_ICONS = {
-  info: infoIcon as string,
-  status: statusIcon as string,
-  history: historyIcon as string,
 };
 
 /**

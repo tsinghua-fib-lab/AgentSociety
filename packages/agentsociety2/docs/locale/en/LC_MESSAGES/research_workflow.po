@@ -244,11 +244,30 @@ msgstr ""
 " its skill in the management page and check the Python configuration using "
 ":doc:`user_guide`."
 
-#: ../../research_workflow.rst:80
+#: ../../research_workflow.rst:79
+msgid "换会话前，可以保存一条交接记录。写明已核对的结果、下一步和待确认事项。只有实验目录已存在时才传入工作区相对路径。记录会随项目分享，请勿写入密钥或私人对话。"
+msgstr "Before switching sessions, save a handoff with verified results, the next action and any open questions. Supply a workspace-relative run directory only if it exists. The note can travel with the project. Leave out credentials and private conversations."
+
+#: ../../research_workflow.rst:81
+msgid "python .agentsociety/bin/ags.py research-pipeline handoff \\\n"
+"    --done \"Checked steps 1-4\" --next \"Check process status\" \\\n"
+"    --run-dir hypothesis_1/experiment_2/run --blocker \"Confirm budget\""
+msgstr "python .agentsociety/bin/ags.py research-pipeline handoff \\\n"
+"    --done \"Checked steps 1-4\" --next \"Check process status\" \\\n"
+"    --run-dir hypothesis_1/experiment_2/run --blocker \"Confirm budget\""
+
+#: ../../research_workflow.rst:87
+msgid "已确认且跨阶段有效的决定可随交接保存，例如 ``--decision seed=42``。新会话可在 ``where-am-i`` 中查看。重复传入同名键可修正决定，``--forget seed`` 可删除。最多保留 12 项，键名上限 48 字符，每项内容上限 240 字符。以用户最新确认为准。"
+msgstr "Save confirmed project decisions across stages with a handoff, for example ``--decision seed=42``. Read them with ``where-am-i``. Reuse a key to update it or remove it with ``--forget seed``. Keep up to 12 entries, with keys up to 48 characters and values up to 240 characters. Follow the user’s latest instructions."
+
+msgid "新会话运行上面的 ``where-am-i`` 命令即可查看交接。新记录会替换旧记录。切换阶段、返工、当前阶段状态或验证结果变化时，旧记录失效。若意外中断且没有指定目录，运行阶段会列出最多十个标准实验目录。先核对实验编号并检查进程状态。``committed`` 仅表示这一步已写入，``incomplete`` 表示写入尚未完成，``unknown`` 表示无法确认。正在运行的实验无需重启，恢复前请按 :doc:`cli` 检查断点。"
+msgstr "Run ``where-am-i`` in the new session to see the handoff. A new note replaces the previous one. Stage changes, revisions and changes to the current stage’s status or verification clear it. After an unexpected interruption without a specified directory, the run stage lists up to ten standard run directories. Check the experiment ID and process status first. A ``committed`` cursor records a saved step. An ``incomplete`` cursor indicates an unfinished write, and ``unknown`` means the status could not be verified. Leave active runs alone. See :doc:`cli` for checkpoint checks before resuming."
+
+#: ../../research_workflow.rst:90
 msgid "衔接分析与写作"
 msgstr "Continue from analysis to writing"
 
-#: ../../research_workflow.rst:82
+#: ../../research_workflow.rst:92
 msgid ""
 "实验完成后，使用分析技能整理数据、图表与结论，并检查每项结论对应的证据。确认分析结果后，可通过 ``paper-toolkit`` 继续组织引用、撰写稿件和排版。分析产物与报告入口见 "
 ":doc:`results`；需要扩展参与者行为时，阅读 :doc:`agent_skills`。"

@@ -131,10 +131,18 @@ class OperationOutcome(BaseModel):
 
     @property
     def success(self) -> bool:
+        """判断执行状态是否属于成功状态。
+
+        :returns: 操作是否成功。
+        """
         return self.status in _SUCCESS_STATUSES
 
     @property
     def exit_code(self) -> int:
+        """将执行结果转换为命令行退出码。
+
+        :returns: 成功时为 0，受阻时为 2，其他失败时为 1。
+        """
         if self.success:
             return 0
         if self.status == "BLOCKED":
@@ -263,6 +271,12 @@ def operation_execution_key(
     spec: AnalysisOperationSpec,
     values: Mapping[str, Any],
 ) -> str:
+    """按操作标识、契约版本与输入指纹构造执行键。
+
+    :param spec: 操作定义及其版本。
+    :param values: 本次操作的参数。
+    :returns: 用于识别相同操作输入的键。
+    """
     return _execution_key(spec, _input_fingerprint(spec, values))
 
 
@@ -276,7 +290,11 @@ def _execution_key(
 
 @contextmanager
 def operation_lock(path: Path) -> Iterator[bool]:
-    """Try to hold one cross-process lock without waiting for another operation."""
+    """尝试获取跨进程锁，退出上下文时释放。
+
+    :param path: 锁文件路径。
+    :yields: 获取成功时为 True，锁已被占用时立即给出 False。
+    """
 
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -379,6 +397,12 @@ def _new_run_id() -> str:
 
 
 def save_run_receipt(workspace: Path, receipt: OperationRunReceipt) -> Path:
+    """按运行标识保存操作回执。
+
+    :param workspace: 工作区根目录。
+    :param receipt: 待持久化的运行记录。
+    :returns: 写入的回执路径。
+    """
     receipt.updated_at = datetime.now(UTC)
     path = analysis_run_path(workspace, receipt.run_id)
     atomic_write_json(path, receipt.model_dump(mode="json"))
@@ -386,6 +410,13 @@ def save_run_receipt(workspace: Path, receipt: OperationRunReceipt) -> Path:
 
 
 def load_run_receipt(workspace: Path, run_id: str) -> OperationRunReceipt:
+    """按运行标识读取并校验操作回执。
+
+    :param workspace: 工作区根目录。
+    :param run_id: 回执对应的运行标识。
+    :returns: 解析后的运行记录。
+    :raises FileNotFoundError: 未找到指定回执。
+    """
     path = analysis_run_path(workspace, run_id)
     if not path.is_file():
         raise FileNotFoundError(f"analysis run receipt not found: {run_id}")
@@ -405,6 +436,11 @@ def _pid_is_alive(pid: int) -> bool:
 
 
 def recover_interrupted_runs(workspace: Path) -> list[str]:
+    """将本机进程已退出的运行中记录标记为中断，不自动重放操作。
+
+    :param workspace: 工作区根目录。
+    :returns: 状态已修正的运行标识。
+    """
     runs_dir = analysis_runs_dir(workspace)
     if not runs_dir.is_dir():
         return []
@@ -448,6 +484,14 @@ def list_run_receipts(
     limit: int | None = 10,
     recover_interrupted: bool = True,
 ) -> list[OperationRunReceipt]:
+    """按开始时间从新到旧列出操作回执。
+
+    :param workspace: 工作区根目录。
+    :param hypothesis_id: 要筛选的假设标识，省略时读取全部运行。
+    :param limit: 最多返回的条数，传入 None 时不限制。
+    :param recover_interrupted: 读取前是否修正已中断的本机运行。
+    :returns: 筛选及截取后的运行记录。
+    """
     if recover_interrupted:
         recover_interrupted_runs(workspace)
     runs_dir = analysis_runs_dir(workspace)
@@ -468,6 +512,12 @@ def unresolved_retryable_runs(
     *,
     limit: int = 10,
 ) -> list[OperationRunReceipt]:
+    """每个执行键仅检查首条回执，筛出仍可重试的操作。
+
+    :param receipts: 按时间从新到旧排列的回执。
+    :param limit: 最多保留的记录数。
+    :returns: 尚未解决的可重试记录。
+    """
     unresolved: list[OperationRunReceipt] = []
     seen: set[str] = set()
     for receipt in receipts:
@@ -602,6 +652,14 @@ def collect_operation_artifacts(
     values: Mapping[str, Any],
     result: Mapping[str, Any],
 ) -> dict[str, str]:
+    """计算输出文件和关联状态文件的指纹。
+
+    :param spec: 决定操作范围及是否修改工作区的定义。
+    :param workspace: 工作区根目录。
+    :param values: 用于确定假设范围的操作参数。
+    :param result: 包含输出路径的操作结果。
+    :returns: 产物路径与文件指纹的映射。
+    """
     paths = list(_declared_artifact_paths(spec, workspace, values))
     for raw_path in _candidate_result_paths(result):
         path = Path(raw_path)
@@ -838,6 +896,16 @@ def execute_operation(
     invoke: Callable[[], Mapping[str, Any]],
     persist_receipt: bool,
 ) -> OperationOutcome:
+    """在预检和并发控制下执行分析操作并按需记录回执。
+
+    :param spec: 待执行的操作定义。
+    :param workspace: 操作所在的工作区，无需工作区的操作可传入 None。
+    :param values: 本次调用的参数。
+    :param preflight: 操作可用性检查结果。
+    :param invoke: 实际执行操作并返回结果的无参函数。
+    :param persist_receipt: 是否将运行回执写入工作区。
+    :returns: 包含操作结果与运行状态的执行记录。
+    """
     started_at = datetime.now(UTC)
     started_clock = time.perf_counter()
     should_persist = bool(

@@ -357,8 +357,8 @@ export type ResponsesSseEvent = JsonObject;
  * ```typescript
  * const translator = new CodexChatStreamTranslator(originalRequest);
  * clientRes.write(translator.initialEvents().map(formatResponsesSseEvent).join(''));
- * // For each SSE line from the upstream:
- * const events = translator.consumeChatSseLine(line);
+ * // For each decoded Chat Completions event:
+ * const events = translator.consumeChatChunk(chunk);
  * events.forEach(e => clientRes.write(formatResponsesSseEvent(e)));
  * // On stream end:
  * clientRes.write(formatResponsesSseEvent(translator.completionEvent()));
@@ -415,20 +415,7 @@ export class CodexChatStreamTranslator {
     return this.nextOutputIndex++;
   }
 
-  consumeChatSseLine(line: string): ResponsesSseEvent[] {
-    if (!line.startsWith('data:')) {
-      return [];
-    }
-    const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') {
-      return [];
-    }
-    let parsed: JsonObject;
-    try {
-      parsed = JSON.parse(payload) as JsonObject;
-    } catch {
-      return [];
-    }
+  consumeChatChunk(parsed: JsonObject): ResponsesSseEvent[] {
     const usage = normalizeChatUsageForResponses(parsed.usage);
     if (usage) {
       this.usage = usage;

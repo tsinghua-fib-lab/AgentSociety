@@ -18,6 +18,39 @@ from agentsociety2.backend.path_security import (
 from agentsociety2.backend.services.custom.compatibility import (
     ensure_relative_to_workspace,
 )
+from agentsociety2.backend.services.custom.script_generator import SafeModuleTester
+
+
+def test_module_names_keep_py_prefix_and_match_complete_package_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("WORKSPACE_PATH", str(tmp_path))
+    tester = SafeModuleTester(str(tmp_path))
+    imports = []
+
+    def load(name):
+        imports.append(name)
+        return SimpleNamespace(Example=object)
+
+    monkeypatch.setattr("importlib.import_module", load)
+    assert (
+        tester._safe_import_class("agentsociety2/python_tools.py", "Example") is object
+    )
+    with pytest.raises(ValueError):
+        tester._safe_import_class("agentsociety2_extra.tools", "Example")
+    assert imports == ["agentsociety2.python_tools"]
+
+
+def test_copy_path_comparison_resolves_links_and_distinguishes_siblings(tmp_path: Path):
+    source = tmp_path / "skill"
+    source.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(source, target_is_directory=True)
+    require_disjoint_copy_paths(source, tmp_path / "skill_copy")
+    with pytest.raises(HTTPException, match="Source and destination overlap"):
+        require_disjoint_copy_paths(source, alias / "copy")
 
 
 def test_workspace_root_is_fixed_by_environment(
@@ -192,3 +225,36 @@ def test_zip_extract_rejects_too_many_entries(tmp_path: Path) -> None:
     with zipfile.ZipFile(archive) as zf:
         with pytest.raises(HTTPException):
             extract_zip_under(tmp_path / "out", zf)
+
+
+async def test_module_integration_reuses_the_checked_classes(tmp_path, monkeypatch):
+    from agentsociety2.backend.services.custom.script_generator import TestResult
+
+    monkeypatch.setenv("WORKSPACE_PATH", str(tmp_path))
+    tester = SafeModuleTester(str(tmp_path))
+    imports = []
+
+    def load(path, name):
+        imports.append((path, name))
+        return type(name, (), {})
+
+    def check(cls, name):
+        assert cls.__name__ == name
+        return TestResult(name=name, success=True, output=name)
+
+    def integrate(agent, agent_name, env, env_name):
+        assert (agent.__name__, env.__name__) == (agent_name, env_name)
+        return TestResult(name="integration", success=True, output="ok")
+
+    monkeypatch.setattr(tester, "_safe_import_class", load)
+    monkeypatch.setattr(tester, "_test_agent_class", check)
+    monkeypatch.setattr(tester, "_test_env_class", check)
+    monkeypatch.setattr(tester, "_test_integration", integrate)
+    result = await tester.run_test(
+        {
+            "agents": [{"module_path": "a.py", "class_name": "A"}],
+            "envs": [{"module_path": "b.py", "class_name": "B"}],
+        }
+    )
+    assert result["passed_tests"] == 3
+    assert imports == [("a.py", "A"), ("b.py", "B")]

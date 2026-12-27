@@ -13,6 +13,11 @@ from agentsociety2.skills.analysis.harness.validators._helpers import (
 
 
 def validate_claims(doc: ClaimsDocument) -> ValidationResult:
+    """检查结论是否具备陈述和证据，并确认有获批的验证性结论。
+
+    :param doc: 当前假设的结论文档。
+    :returns: 结论集的校验结果及待补充项。
+    """
     issues = []
     if not doc.claims:
         issues.append(

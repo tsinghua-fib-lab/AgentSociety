@@ -9,16 +9,23 @@ export default {
             metrics: "指标"
         },
         survey: {
+            deleted: "问卷 {{id}}（已删除）",
+            send: "发送问卷",
             preview: "预览",
             surveyName: "问卷名称",
-            surveySent: "问卷已发送，请等待智能体将问卷保存到数据库并响应",
+            surveySent: "问卷已发送，等待智能体回复。",
             messageSent: "消息已发送，请等待智能体将消息保存到数据库并响应",
-            sendFailed: "发送失败："
+            sendFailed: "问卷发送失败，请重试。"
         },
         dialog: {
-            sendSuccess: "消息已发送，请等待智能体将消息保存到数据库并响应"
+            sendFailed: "发送失败，已保留草稿。",
+            sendSuccess: "消息已发送，等待智能体回复。"
         },
         metrics: {
+            latest: "最新值",
+            minimum: "最小值",
+            maximum: "最大值",
+            data: "查看数据",
             noMetrics: "没有可用的指标数据",
             step: "步数",
             value: "值"
@@ -43,6 +50,14 @@ export default {
         status: "状态"
     },
     timelinePlayer: {
+        reload: "刷新回放",
+        previous: "上一步",
+        play: "播放",
+        pause: "暂停",
+        next: "下一步",
+        position: "回放进度",
+        speed: "播放速度",
+        mode: "播放模式",
         replay: "回放",
         live: "直播",
         stepSpeed: {

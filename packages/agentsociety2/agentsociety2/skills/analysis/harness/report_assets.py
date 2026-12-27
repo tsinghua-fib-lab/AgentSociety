@@ -23,6 +23,11 @@ DATA_REF_IN_BODY_RE = re.compile(
 
 
 def referenced_asset_names(presentation_dir: Path) -> set[str]:
+    """提取中英文 Markdown 和 HTML 报告引用的静态资源。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 去重后的资源文件名集合。
+    """
     names: set[str] = set()
     for fname in (
         "report_zh.md",
@@ -40,6 +45,11 @@ def referenced_asset_names(presentation_dir: Path) -> set[str]:
 
 
 def charts_path_refs_in_reports(presentation_dir: Path) -> list[str]:
+    """查找报告中直接指向图表工作目录的引用。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 报告正文中的 charts 路径列表。
+    """
     found: list[str] = []
     for fname in (
         "report_zh.md",
@@ -56,10 +66,10 @@ def charts_path_refs_in_reports(presentation_dir: Path) -> list[str]:
 
 
 def data_path_refs_in_reports(presentation_dir: Path) -> list[str]:
-    """Return ``data/...`` links referenced from reports.
+    """提取报告中指向数据目录的链接。
 
-    :param presentation_dir: Presentation directory for one hypothesis.
-    :returns: Relative paths beginning with ``data/``.
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 以 data/ 开头的相对路径列表。
     """
     found: list[str] = []
     for fname in (
@@ -77,7 +87,11 @@ def data_path_refs_in_reports(presentation_dir: Path) -> list[str]:
 
 
 def sync_report_assets_from_reports(presentation_dir: Path) -> dict:
-    """Copy chart files referenced in reports from charts/ into assets/."""
+    """从图表目录复制报告引用的文件到静态资源目录。
+
+    :param presentation_dir: 当前假设的报告发布目录。
+    :returns: 已复制和未找到的文件及目标目录。
+    """
     presentation_dir = presentation_dir.resolve()
     charts_dir = presentation_dir / "charts"
     assets_dir = presentation_dir / "assets"

@@ -1,10 +1,14 @@
 import json
 from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
 
 from agentsociety2.agent.memory import (
     AgentMemoryStore,
     MemoryConsolidationConfig,
 )
+from agentsociety2.agent.memory_runtime import MemoryRuntimeConfig, PersonMemoryRuntime
 
 
 def test_memory_store_append_recent_search_and_read(tmp_path):
@@ -334,3 +338,99 @@ def test_memory_episodes_cache_avoids_reparse(tmp_path):
         step_count=2,
     )
     assert len(store.iter_episodes()) == 2
+
+
+@pytest.mark.asyncio
+async def test_consolidation_searches_once_in_keyword_order(tmp_path, monkeypatch):
+    messages = []
+
+    async def dispatch_llm(**kwargs):
+        messages.extend(kwargs["messages"])
+        choice = SimpleNamespace(message=SimpleNamespace(content="# Memory"))
+        return SimpleNamespace(choices=[choice])
+
+    runtime = PersonMemoryRuntime(
+        agent_id=1,
+        config=MemoryRuntimeConfig(),
+        get_model_name=lambda: "test",
+        dispatch_llm=dispatch_llm,
+        logger=None,
+    )
+    store = runtime.ensure_store(tmp_path)
+    now = datetime(2026, 1, 1)
+    history = store.append_episodes(
+        [
+            {"text": "older ALICE"},
+            {"text": "Alice 咖啡"},
+            {"text": "alice"},
+            {"text": "coffee", "keywords": ["咖啡"]},
+        ],
+        tick=1,
+        t=now,
+        step_count=1,
+    )
+    store.write_memory_md("# Memory", step_count=1, tick=1)
+    latest = store.append_episodes(
+        [
+            {
+                "type": "goal",
+                "importance": 0.9,
+                "text": "meet",
+                "keywords": ["咖啡", "Alice"],
+            }
+        ],
+        tick=2,
+        t=now,
+        step_count=2,
+    )
+    serialized = []
+    dumps = json.dumps
+
+    def track_episodes(value, **kwargs):
+        if isinstance(value, dict) and "id" in value:
+            serialized.append(value["id"])
+        return dumps(value, **kwargs)
+
+    monkeypatch.setattr(json, "dumps", track_episodes)
+    await runtime._consolidate_memory_md(tick=2, t=now, step_count=2, reason="test")
+    payload = json.loads(messages[1]["content"].split("\n", 1)[1].rsplit("\n", 1)[0])
+    # 每个词独立取最新三条，按关键词排序后合并，重复记录保留首次出现的位置。
+    assert payload["related_old_episodes"] == [
+        *latest,
+        history[2],
+        history[1],
+        history[3],
+    ]
+    assert serialized == [item["id"] for item in reversed(history[1:] + latest)]
+
+
+def test_recent_reads_a_utf8_tail_without_hiding_earlier_episodes(tmp_path):
+    store = AgentMemoryStore(tmp_path, agent_id=7)
+    store.ensure()
+    rows = [{"id": str(i), "text": "通勤" * 100} for i in range(120)]
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    store.episodes_path.write_text(text + 'null\n\n{"unfinished":', encoding="utf-8")
+    assert store.recent(limit=8) == rows[-8:]
+    assert store._episodes_cache is None
+    assert store.read_ids(["0"]) == rows[:1]
+    assert store.recent(limit=8) == rows[-8:]
+
+
+def test_recent_falls_back_for_an_oversized_last_episode(tmp_path):
+    store = AgentMemoryStore(tmp_path, agent_id=1)
+    store.ensure()
+    rows = [{"id": "1"}, {"id": "2", "text": "长" * 20000}]
+    store.episodes_path.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
+        encoding="utf-8",
+    )
+    assert store.recent(limit=2) == rows
+
+
+def test_memory_consolidation_public_import_remains_compatible():
+    from agentsociety2.agent import MemoryConsolidationResult
+
+    assert (
+        MemoryConsolidationResult(memory_md="  remember this  ").memory_md
+        == "remember this"
+    )

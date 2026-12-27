@@ -36,13 +36,25 @@ class ExperimentConfigTool:
 
     @property
     def name(self) -> str:
+        """获取实验配置工具的注册名称。
+
+        :returns: 供工具调用方使用的 experiment_config 标识。
+        """
         return "experiment_config"
 
     @property
     def description(self) -> str:
+        """获取实验配置工具的功能简介。
+
+        :returns: 说明初始化和校验用途的英文描述。
+        """
         return "Initialize and validate experiment configuration"
 
     def get_parameters_schema(self) -> dict[str, Any]:
+        """声明初始化实验所需的输入及可选校验设置。
+
+        :returns: 包含必填标识、迭代次数和仅校验选项的 JSON Schema。
+        """
         return {
             "type": "object",
             "properties": {

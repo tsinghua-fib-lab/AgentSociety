@@ -32,7 +32,13 @@ ROUTING_SHA256 = {
 
 
 def download_binary(home_dir: str) -> str:
-    """Return a verified executable, preserving the previous file on failure."""
+    """优先复用通过 SHA-256 校验的路径规划程序，新文件校验成功后才替换旧文件。
+
+    :param home_dir: 程序缓存目录。
+    :returns: 可执行文件的绝对路径。
+    :raises ValueError: 期望摘要格式无效或下载内容的摘要不匹配。
+    :raises RuntimeError: 平台不受支持或服务器返回非 200 状态码。
+    """
     system, machine = platform.system(), platform.machine()
     if system == "Linux" and machine == "x86_64":
         key = "linux_x86_64"

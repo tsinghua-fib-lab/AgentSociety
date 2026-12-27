@@ -548,6 +548,9 @@ OBSERVE_INSTRUCTION = (
 STATISTICS_INSTRUCTION = "Collect environment statistics by calling all available statistics tools. Store all statistics results in results['statistics']."
 
 
+_TemplateKey = tuple[str, bool, frozenset[tuple[str, type]]]
+
+
 @dataclass
 class AskContext:
     """
@@ -570,6 +573,7 @@ class AskContext:
     code: str | None = None
     cache_entry: Optional["CacheEntry"] = None
     cache_miss_reason: str | None = None
+    template_fill_key: _TemplateKey | None = None
     code_source: str | None = None  # "predefined" | "cache" | "llm" | "builtin"
     normalized_from: str | None = None  # 归一层命中的语义类(未命中/关闭为 None)
 
@@ -739,6 +743,12 @@ class TemplateCacheDB:
         embedding_dims: int,
         max_size_per_env: int = 1000,
     ):
+        """设置模板缓存文件和各环境的容量，创建父目录。
+
+        :param cache_path: 缓存文件路径。
+        :param embedding_dims: 指令向量的维度。
+        :param max_size_per_env: 每种环境组合保留的模板数上限。
+        """
         self._cache_path = cache_path
         self._embedding_dims = embedding_dims
         self._max_size_per_env = max_size_per_env
@@ -915,7 +925,12 @@ class TemplateCacheDB:
 class AskObserver(Protocol):
     """Ask流程观察者协议：流程结束后接收最终 context"""
 
-    async def on_final(self, context: AskContext) -> None: ...
+    async def on_final(self, context: AskContext) -> None:
+        """接收请求结束时的上下文。
+
+        :param context: 包含代码来源、结果及失败信息的请求上下文。
+        """
+        ...
 
 
 # ==================== 责任链：Code 获取 ====================
@@ -942,9 +957,14 @@ class CodeProvider(Protocol):
 class PipelineStage(Protocol):
     """管道阶段协议，接收 AskContext，返回可能被修改的 AskContext"""
 
-    async def process(
-        self, context: AskContext, router: "CodeGenRouter"
-    ) -> AskContext: ...
+    async def process(self, context: AskContext, router: "CodeGenRouter") -> AskContext:
+        """执行一个路由阶段。
+
+        :param context: 上一阶段传入的请求状态。
+        :param router: 提供工具、模型和缓存的路由器。
+        :returns: 交给下一阶段的上下文。
+        """
+        ...
 
 
 # --- 观察者具体实现：统一在 on_final 中根据 context 记录 ---
@@ -954,9 +974,17 @@ class CacheStatsObserver:
     """根据最终 context 更新 CacheStats 统计"""
 
     def __init__(self, router: "CodeGenRouter"):
+        """绑定需要统计缓存命中的路由器。
+
+        :param router: 持有统计计数器和更新锁的实例。
+        """
         self._router = router
 
     async def on_final(self, context: AskContext) -> None:
+        """按代码来源更新请求量、预定义代码命中和模板缓存统计。
+
+        :param context: 已完成请求的代码来源和缓存匹配信息。
+        """
         async with self._router._cache_stats_lock:
             self._router._cache_stats.request_count += 1
             if context.code_source in ("predefined", "builtin"):
@@ -984,6 +1012,10 @@ class CacheAddObserver:
     """执行成功后根据条件写入缓存"""
 
     def __init__(self, router: "CodeGenRouter"):
+        """为路由器创建模板写入观察器。
+
+        :param router: 接收新模板的路由器。
+        """
         self._router = router
 
     @staticmethod
@@ -1046,6 +1078,10 @@ class CacheAddObserver:
                 router._cache_faiss_index.add(emb)
 
     async def on_final(self, context: AskContext) -> None:
+        """缓存未命中时保存成功执行的模板，跳过观察和统计指令。
+
+        :param context: 含指令、变量及成功代码的请求上下文。
+        """
         if context.success_data is None:
             return
         sd = context.success_data
@@ -1071,11 +1107,18 @@ class PredefinedCodeProvider:
 
     @property
     def name(self) -> str:
+        """预定义代码来源标识 ``predefined``。"""
         return "predefined"
 
     async def get_code(
         self, context: AskContext, router: "CodeGenRouter"
     ) -> str | None:
+        """为观察或统计指令选择预定义代码。
+
+        :param context: 包含去除首尾空白后指令的上下文。
+        :param router: 保存观察和统计代码的路由器。
+        :returns: 对应代码，不匹配或未设置时返回 ``None``。
+        """
         if not context.is_observe_or_statistics:
             return None
         if context.instruction_stripped == "<observe>":
@@ -1177,11 +1220,18 @@ class NormalizedInstructionProvider:
 
     @property
     def name(self) -> str:
+        """指令规范化阶段的标识 ``normalize``。"""
         return "normalize"
 
     async def get_code(
         self, context: AskContext, router: "CodeGenRouter"
     ) -> str | None:
+        """原地规范化模板指令，便于后续匹配缓存。
+
+        :param context: 记录规范化指令和原始语义类别的上下文。
+        :param router: 提供规范化开关的路由器。
+        :returns: 始终返回 ``None``，继续向后查找代码。
+        """
         if router._instruction_normalization_enabled is False:
             return None
         if not context.template_mode or context.is_observe_or_statistics:
@@ -1202,6 +1252,7 @@ class CacheCodeProvider:
 
     @property
     def name(self) -> str:
+        """模板缓存来源标识 ``cache``。"""
         return "cache"
 
     @staticmethod
@@ -1300,16 +1351,39 @@ class CacheCodeProvider:
     async def get_code(
         self, context: AskContext, router: "CodeGenRouter"
     ) -> str | None:
+        """查找匹配的代码模板，协调相同请求的并发缓存填充。
+
+        :param context: 包含模板指令、只读约束和变量的上下文。
+        :param router: 持有模板缓存及进行中请求的路由器。
+        :returns: 命中时返回模板代码，否则返回 ``None``。
+        """
         if (
             not router._template_cache_enabled
             or not context.template_mode
             or context.is_observe_or_statistics
         ):
             return None
+        # 同一模板冷启动时只让首个请求填充缓存。等待者仍需按自己的
+        # 变量重新查找、验证并执行，绝不共享工具返回值或写入结果。
+        key = (
+            context.instruction,
+            context.readonly,
+            frozenset((k, type(v)) for k, v in context.variables.items()),
+        )
+        # 首次生成被取消或失败时，只让一个等待者接手。若接手者也
+        # 未填充缓存，余下请求独立执行，避免不可缓存模板无限串行。
+        for _ in range(2):
+            pending = router._template_fills.get(key)
+            if pending is None:
+                router._template_fills[key] = asyncio.Event()
+                context.template_fill_key = key
+                break
+            await pending.wait()
         cache_entry, miss_reason = await self._lookup(
             router, context.instruction, context.variables
         )
         if cache_entry is not None:
+            router._finish_template_fill(context)
             context.cache_entry = cache_entry
             return cache_entry.code
         context.cache_miss_reason = miss_reason
@@ -1326,6 +1400,7 @@ class LLMCodegenProvider:
 
     @property
     def name(self) -> str:
+        """模型生成代码的来源标识 ``llm``。"""
         return "llm"
 
     @staticmethod
@@ -1473,6 +1548,12 @@ Please generate the corrected code:"""
     async def get_code(
         self, context: AskContext, router: "CodeGenRouter"
     ) -> str | None:
+        """请求模型生成代码，重试时附上先前的代码和错误反馈。
+
+        :param context: 保存当前指令、对话历史和重试状态的上下文。
+        :param router: 提供环境工具说明和模型客户端的路由器。
+        :returns: 生成的代码，未获取到代码时返回 ``None``。
+        """
         if context.retry_count == 0:
             prompt = self._build_prompt(
                 router,
@@ -1511,6 +1592,12 @@ class InitStage:
     """初始化：添加时间到 ctx，检查 ``env_modules``"""
 
     async def process(self, context: AskContext, router: "CodeGenRouter") -> AskContext:
+        """注入仿真时间，缺少环境模块时设置提前返回的答复。
+
+        :param context: 待初始化的请求状态。
+        :param router: 提供时钟和环境模块的路由器。
+        :returns: 初始化后的上下文。
+        """
         router._add_current_time_to_ctx(context.ctx)
         if not router.env_modules:
             context.early_return = (
@@ -1894,6 +1981,12 @@ class CodeStage:
             }
 
     async def process(self, context: AskContext, router: "CodeGenRouter") -> AskContext:
+        """获取并执行代码，在可重试时将错误反馈给下一次生成。
+
+        :param context: 本次请求及此前的执行记录。
+        :param router: 提供代码来源、执行环境及重试上限的路由器。
+        :returns: 含执行结果或提前返回信息的上下文。
+        """
         if context.early_return:
             return context
         # <observe> / <statistics> flow through the normal codegen path using
@@ -2023,6 +2116,12 @@ class SummaryStage:
     """生成最终答案"""
 
     async def process(self, context: AskContext, router: "CodeGenRouter") -> AskContext:
+        """从执行结果组织答复，根据路由配置决定是否调用模型总结。
+
+        :param context: 代码阶段返回的请求状态。
+        :param router: 提供总结开关和模型的路由器。
+        :returns: 含最终答复或失败说明的上下文。
+        """
         if context.early_return:
             return context
         if not context.success_data:
@@ -2061,6 +2160,12 @@ class ObserveFinalStage:
     """流程结束后统一将 context 交给所有 observer 记录"""
 
     async def process(self, context: AskContext, router: "CodeGenRouter") -> AskContext:
+        """将最终请求状态发送给已注册的观察器。
+
+        :param context: 待通知的请求结果。
+        :param router: 注册观察器的路由器。
+        :returns: 通知完成后的请求上下文。
+        """
         await router._notify_observers_final(context)
         return context
 
@@ -2241,6 +2346,23 @@ class CodeGenRouter(RouterBase):
         max_codegen_tokens: int = 16384,
     ):
         # 预算包含推理与代码正文，避免网关默认 4096 tokens 在输出代码前耗尽。
+        """创建通过生成代码调用环境工具的路由器。
+
+        :param env_modules: 环境模块列表。
+        :param max_body_code_lines: 展示工具实现时保留的函数体行数上限，仅适用于按行裁剪的格式。
+        :param max_steps: 路由器的最大执行步数。
+        :param max_llm_call_retry: 首次 LLM 调用之外的最大重试次数，设为 0 时不重试。
+        :param replay_writer: 传递给各环境模块的回放写入器。
+        :param final_summary_enabled: 是否额外调用模型总结执行结果。
+        :param code_format: 提供给模型的工具源码格式，例如 ``raw_code``、``trimmed`` 或 ``ratio:0.5``。
+        :param template_cache_enabled: 是否启用代码模板缓存。
+        :param template_cache_similarity_threshold: 匹配相似指令所需的最低相似度。
+        :param template_cache_max_size: 每种环境组合保留的模板数上限。
+        :param template_cache_dir: 模板缓存目录，省略时使用配置主目录下的 ``codegen_router_cache``。
+        :param llm_clients_spec: 按角色注入的模型客户端，省略时按配置创建。
+        :param max_codegen_tokens: 单次代码生成的输出 token 上限。
+        :raises ValueError: 代码生成的 token 上限小于 1。
+        """
         if max_codegen_tokens < 1:
             raise ValueError("max_codegen_tokens must be positive")
         self.max_codegen_tokens = max_codegen_tokens
@@ -2299,6 +2421,7 @@ class CodeGenRouter(RouterBase):
         self._cache_faiss_index: faiss.Index | None = None
         self._cache_faiss_entry_indices: list[int] = []
         self._template_cache_lock: asyncio.Lock = asyncio.Lock()
+        self._template_fills: dict[_TemplateKey, asyncio.Event] = {}
 
         # Embedding缓存
         self._embedding_cache: dict[str, np.ndarray] = {}
@@ -2339,6 +2462,16 @@ class CodeGenRouter(RouterBase):
             os.environ.get("AGENTSOCIETY_ENV_INSTRUCTION_NORMALIZE", "0") == "1"
         )
 
+    def _finish_template_fill(self, context: AskContext) -> None:
+        """唤醒等待模板的请求，让它们重新检查缓存或接手生成。
+
+        :param context: 持有本次模板填充权的请求上下文。
+        """
+        key = context.template_fill_key
+        if key is not None:
+            context.template_fill_key = None
+            self._template_fills.pop(key).set()
+
     def _exec_lock_ctx(self):
         """返回执行串行化的上下文管理器(锁或 no-op)。
 
@@ -2350,6 +2483,7 @@ class CodeGenRouter(RouterBase):
         return nullcontext()
 
     async def close(self):
+        """释放当前路由器的资源。最后一个使用者退出时关闭共享代码进程池。"""
         pool = getattr(self, "_codegen_pool", None)
         if pool is not None:
             pool.owners.discard(self)
@@ -2448,6 +2582,7 @@ class CodeGenRouter(RouterBase):
             error_text = str(exc)
             raise
         finally:
+            self._finish_template_fill(context)
             self._emit_ask_span(
                 context, t0, status, error_text, trace_id, parent_span_id, agent_id
             )
@@ -2543,13 +2678,15 @@ class CodeGenRouter(RouterBase):
         except Exception:
             get_logger().debug("Failed to persist cache stats", exc_info=True)
 
-    async def init(self, start_datetime: datetime) -> bool:
+    async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
         """以起始时间初始化 router,并用 LLM 生成代码。从本地缓存数据库加载当前 env 类型的缓存集，构建 FAISS 索引。
 
+        :param start_datetime: 仿真起始时间。
+        :param resume: 是否按续跑模式校验快照。
         :returns: 是否有 env 模块恢复了 checkpoint（透传自 ``RouterBase.init`` ）。
         :raises ValueError: 初始化代码输出被截断，或未通过生成及执行校验。
         """
-        restored = await super().init(start_datetime)
+        restored = await super().init(start_datetime, resume=resume)
 
         # 在async上下文中初始化锁
         get_logger().debug("Initialized instruction log lock")
@@ -2580,7 +2717,11 @@ class CodeGenRouter(RouterBase):
         return restored
 
     async def step(self, tick: int, t: datetime):
-        """推进所有仿真模块一个仿真步。"""
+        """推进所有仿真模块一个仿真步。
+
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
+        """
         await super().step(tick, t)
 
     async def _generate_initialization_code_with_retry(

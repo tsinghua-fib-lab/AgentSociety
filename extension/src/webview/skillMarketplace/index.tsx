@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { SkillMarketplaceApp } from './SkillMarketplaceApp';
 import '../i18n';

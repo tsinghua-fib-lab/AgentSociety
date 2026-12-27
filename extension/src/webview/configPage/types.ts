@@ -15,7 +15,6 @@ export interface ConfigValues {
   backendHost: string;
   backendPort: number;
   pythonPath: string;
-  backendAutoStart: boolean;
   // LLM 默认配置
   llmApiBase: string;
   llmModel: string;
@@ -53,10 +52,11 @@ export interface ValidationState {
 
 export interface WorkspaceInfo {
   hasWorkspace: boolean;
+  hasTopic?: boolean;
   workspacePath?: string;
   /** Relative path to the loaded .env file, e.g. agentsociety/.env */
   envFilePath?: string;
-  /** True after first successful LLM save (or wizard finish). Skip forced wizard. */
+  /** True after first successful LLM save (or wizard finish). Suppress the first-connection prompt. */
   hasCompletedInitialSetup?: boolean;
 }
 
@@ -86,11 +86,6 @@ export interface ImportedModelDefaults {
   claudeCodeSonnet1m?: string;
   claudeCodeOpus1m?: string;
   easyPaperVlm: string;
-}
-
-export interface OverviewStatusMessage {
-  backendStatus: BackendStatus;
-  claudeCodeCustomized?: boolean;
 }
 
 export interface EasyPaperConfigValues {

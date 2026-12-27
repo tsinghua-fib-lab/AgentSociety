@@ -60,6 +60,10 @@ class AssetManager:
     """发现并归一化分析资产。"""
 
     def __init__(self, workspace_path: Path):
+        """指定用于发现和整理分析资源的工作区。
+
+        :param workspace_path: 实验和发布目录所在的工作区根路径。
+        """
         self.workspace_path = Path(workspace_path)
         self.logger = logger
 
@@ -188,6 +192,7 @@ class EDAGenerator:
     """生成探索性数据分析（EDA）产物。"""
 
     def __init__(self):
+        """初始化探索分析生成器的日志记录器。"""
         self.logger = logger
 
     def resolve_table_selection(
@@ -197,7 +202,12 @@ class EDAGenerator:
     ) -> tuple[list[str], list[str], list[str]]:
         """返回请求的、选中的与无效的表名。"""
 
-        available_tables = reader.read_schema().tables
+        return self._select_tables(reader.read_schema().tables, tables)
+
+    @staticmethod
+    def _select_tables(
+        available_tables: list[str], tables: list[str] | None
+    ) -> tuple[list[str], list[str], list[str]]:
         if tables is None:
             return available_tables, available_tables, []
 
@@ -226,9 +236,16 @@ class EDAGenerator:
     def generate_quick_stats(
         self,
         db_path: Path,
-        max_rows: int = 5000,
+        max_rows: int | None = None,
         tables: list[str] | None = None,
     ) -> str | None:
+        """按所选数据表生成快速统计摘要。
+
+        :param db_path: 实验数据路径。
+        :param max_rows: 每表参与统计的前几行，省略时统计全表。
+        :param tables: 参与统计的表名，省略时按默认规则选择。
+        :returns: Markdown 格式的统计摘要，数据路径不存在时为 None。
+        """
         if not db_path.exists():
             return None
 
@@ -236,7 +253,7 @@ class EDAGenerator:
 
         reader = DataReader(db_path)
         schema = reader.read_schema()
-        selected_tables = self._resolve_tables(reader, tables)
+        _, selected_tables, _ = self._select_tables(schema.tables, tables)
         filtered_schema = DatabaseSchema(
             tables=selected_tables,
             columns={table: schema.columns.get(table, []) for table in selected_tables},
@@ -245,7 +262,7 @@ class EDAGenerator:
             },
             markdown=schema.markdown,
         )
-        stats = reader.compute_stats(filtered_schema)
+        stats = reader.compute_stats(filtered_schema, max_rows=max_rows)
 
         return stats.quick_stats_md
 
@@ -757,6 +774,14 @@ class EDAGenerator:
         max_rows: int = 10000,
         tables: list[str] | None = None,
     ) -> Path | None:
+        """为非空数据表生成 Pygwalker 交互探索页面。
+
+        :param db_path: 实验数据路径。
+        :param output_dir: 探索页面输出目录。
+        :param max_rows: 每张表最多读取的行数。
+        :param tables: 需要展示的表名列表。
+        :returns: 生成的页面路径，未生成时为 None。
+        """
         frames = self._read_non_empty_tables(db_path, output_dir, max_rows, tables)
         if not frames:
             return None
@@ -800,6 +825,14 @@ class EDAGenerator:
         max_rows: int = 5000,
         tables: list[str] | None = None,
     ) -> Path | None:
+        """生成可在浏览器中查阅的交互式数据表。
+
+        :param db_path: 实验数据路径。
+        :param output_dir: 数据表输出目录。
+        :param max_rows: 每张表最多读取的行数。
+        :param tables: 要导出的表名列表。
+        :returns: 数据表页面路径，无可用数据时为 None。
+        """
         frames = self._read_non_empty_tables(db_path, output_dir, max_rows, tables)
         if not frames:
             return None
@@ -909,6 +942,14 @@ class EDAGenerator:
         max_rows: int = 8000,
         tables: list[str] | None = None,
     ) -> Path | None:
+        """使用 Plotly 为所选数据表生成交互图表概览。
+
+        :param db_path: 实验数据路径。
+        :param output_dir: 图表输出目录。
+        :param max_rows: 每张表最多读取的行数。
+        :param tables: 参与绘图的表名列表。
+        :returns: 概览页面路径，未生成时为 None。
+        """
         frames = self._read_non_empty_tables(db_path, output_dir, max_rows, tables)
         if not frames:
             return None
@@ -960,6 +1001,12 @@ class EDAGenerator:
         *,
         title: str = "AgentSociety EDA Hub",
     ) -> Path:
+        """扫描已生成的探索产物并写出统一入口页。
+
+        :param output_dir: 存放探索产物和入口页的目录。
+        :param title: 入口页标题。
+        :returns: 生成的 ``eda_hub.html`` 路径。
+        """
         output_dir.mkdir(parents=True, exist_ok=True)
         assets_dir = output_dir.parent / "assets"
         ensure_brand_icon(assets_dir)
@@ -1058,8 +1105,17 @@ class EDAGenerator:
         output_dir: Path,
         profiles: list[str] | None = None,
         tables: list[str] | None = None,
-        max_rows: int = 10000,
+        max_rows: int | None = None,
     ) -> tuple[list[str], Path | None]:
+        """按配置批量生成探索产物并汇总到入口页。
+
+        :param db_path: 实验数据路径。
+        :param output_dir: 存放探索产物的目录。
+        :param profiles: 要运行的分析配置名，空列表也会使用默认配置。
+        :param tables: 各分析配置使用的数据表。
+        :param max_rows: 支持行数限制的配置每表最多读取的行数。
+        :returns: 生成文件的路径字符串列表及入口页路径。
+        """
         default_profiles = [
             "quick-stats",
             "ydata",
@@ -1072,45 +1128,31 @@ class EDAGenerator:
         ensure_brand_icon(output_dir.parent / "assets")
         files: list[str] = []
 
+        if max_rows is not None and (type(max_rows) is not int or max_rows < 1):
+            raise ValueError("max_rows must be a positive integer")
         runners = {
-            "quick-stats": lambda: self._bundle_quick_stats(
-                db_path, output_dir, tables
-            ),
-            "ydata": lambda: self.generate_ydata_profile(
-                db_path, output_dir, max_rows=max_rows, tables=tables
-            ),
-            "sweetviz": lambda: self.generate_sweetviz_profile(
-                db_path, output_dir, max_rows=max_rows, tables=tables
-            ),
-            "missingno": lambda: self.generate_missingno_report(
-                db_path, output_dir, tables=tables
-            ),
-            "correlation": lambda: self.generate_correlation_report(
-                db_path, output_dir, tables=tables
-            ),
-            "pygwalker": lambda: self.generate_pygwalker_profile(
-                db_path, output_dir, max_rows=max_rows, tables=tables
-            ),
-            "datatable": lambda: self.generate_datatable_profile(
-                db_path, output_dir, max_rows=max_rows, tables=tables
-            ),
-            "plotly-profile": lambda: self.generate_plotly_profile(
-                db_path, output_dir, max_rows=max_rows, tables=tables
-            ),
+            "ydata": self.generate_ydata_profile,
+            "sweetviz": self.generate_sweetviz_profile,
+            "missingno": self.generate_missingno_report,
+            "correlation": self.generate_correlation_report,
+            "pygwalker": self.generate_pygwalker_profile,
+            "datatable": self.generate_datatable_profile,
+            "plotly-profile": self.generate_plotly_profile,
         }
-
         for name in active:
-            if name in ("eda-hub", "bundle"):
-                continue
-            runner = runners.get(name)
-            if not runner:
-                continue
-            result = runner()
             if name == "quick-stats":
-                qs = output_dir / "eda_quick_stats.md"
-                if qs.exists():
-                    files.append(str(qs))
-            elif result is not None:
+                result = self._bundle_quick_stats(db_path, output_dir, tables, max_rows)
+            elif name in runners:
+                default_limit = 50000 if name in ("missingno", "correlation") else 10000
+                result = runners[name](
+                    db_path,
+                    output_dir,
+                    max_rows=max_rows or default_limit,
+                    tables=tables,
+                )
+            else:
+                continue
+            if result is not None:
                 files.append(str(result))
 
         hub = self.generate_eda_hub(output_dir)
@@ -1122,10 +1164,11 @@ class EDAGenerator:
         db_path: Path,
         output_dir: Path,
         tables: list[str] | None,
-    ) -> str | None:
-        content = self.generate_quick_stats(db_path, tables=tables)
+        max_rows: int | None,
+    ) -> Path | None:
+        content = self.generate_quick_stats(db_path, max_rows=max_rows, tables=tables)
         if content is None:
             return None
         path = output_dir / "eda_quick_stats.md"
         path.write_text(content, encoding="utf-8")
-        return content
+        return path

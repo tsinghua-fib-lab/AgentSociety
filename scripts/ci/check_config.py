@@ -12,6 +12,7 @@ from codeql import LANGUAGES
 ROOT = Path(__file__).resolve().parents[2]
 CHECKS = (
     ("ci.yml", "lint", "lint", "ci-python-lint"),
+    ("ci.yml", "lint", "check-api-types", "check-api-types"),
     ("ci.yml", "test", "test", "ci-python-test"),
     ("ci.yml", "build", "build-package", "ci-package"),
     ("extension-ci.yml", "build", "lint-extension", "ci-extension"),
@@ -73,6 +74,22 @@ def audit(root: Path) -> list[str]:
             if not re.search(pattern, commands(job)):
                 errors.append(f"{label} must run shared {target}")
     python_workflow = load(root / ".github/workflows/ci.yml")
+    github_paths = python_workflow["on"]
+    paths = {path.replace("/**/*", "/**") for path in gitlab[".python_changes"]}
+    for event in ("push", "pull_request"):
+        if set(github_paths[event]["paths"]) != paths:
+            errors.append(f"GitHub {event} and GitLab Python paths differ")
+    for label, job in [
+        (
+            "GitHub",
+            load(root / ".github/workflows/repository-paths.yml")["jobs"]["paths"],
+        ),
+        ("GitLab", gitlab["repository-paths"]),
+    ]:
+        if "scripts/ci/release.py check" not in commands(job):
+            errors.append(
+                f"{label} must validate release metadata on changelog-only edits"
+            )
     test_step = next(
         step
         for step in python_workflow["jobs"]["test"]["steps"]
@@ -83,7 +100,7 @@ def audit(root: Path) -> list[str]:
     version = (root / "extension/.nvmrc").read_text().strip()
     if (root / "frontend/.nvmrc").read_text().strip() != version:
         errors.append("extension and frontend Node versions differ")
-    for job in ["lint-extension", "lint-frontend"]:
+    for job in ["lint-extension", "lint-frontend", "check-api-types"]:
         if gitlab[job].get("image") != f"node:{version}-bookworm":
             errors.append(f"GitLab {job} Node image differs from .nvmrc")
     github = load(root / ".github/workflows/codeql.yml")
@@ -128,6 +145,23 @@ def audit(root: Path) -> list[str]:
         errors.append("CodeQL fallback must use the official GitHub asset API")
     release = load(root / ".github/workflows/agentsociety2-publish.yml")
     docs_workflow = load(root / ".github/workflows/docs-ci.yml")
+    rtd = load(root / "packages/agentsociety2/.readthedocs.yaml")
+    if rtd != load(root / "packages/agentsociety2/docs/.readthedocs.yaml"):
+        errors.append("Read the Docs configurations differ")
+    docs_python = rtd["build"]["tools"]["python"]
+    if gitlab["documentation"]["image"] != f"python:{docs_python}-bookworm":
+        errors.append("GitLab documentation Python differs from Read the Docs")
+    for label, job in [
+        ("docs", docs_workflow["jobs"]["docs"]),
+        ("maintenance", docs_workflow["jobs"]["maintenance"]),
+        ("release/docs", release["jobs"]["documentation"]),
+    ]:
+        if not any(
+            step.get("uses", "").startswith("actions/setup-python@")
+            and step.get("with", {}).get("python-version") == docs_python
+            for step in job["steps"]
+        ):
+            errors.append(f"GitHub {label} Python differs from Read the Docs")
     for label, setup in [
         ("GitHub docs", commands(docs_workflow["jobs"]["docs"])),
         ("GitHub release/docs", commands(release["jobs"]["documentation"])),
@@ -136,7 +170,17 @@ def audit(root: Path) -> list[str]:
         if not re.search(r"\bapt-get install\b[^\n]*\bgraphviz\b", setup):
             errors.append(f"{label} must install Graphviz for documentation diagrams")
     for job, targets in [
-        ("validate", ["ci-config", "ci-python-lint", "ci-python-test", "ci-extension"]),
+        (
+            "validate",
+            [
+                "ci-config",
+                "ci-python-lint",
+                "ci-python-test",
+                "check-api-types",
+                "ci-extension",
+            ],
+        ),
+        ("build-python", ["ci-package"]),
         ("documentation", ["ci-frontend", "ci-docs-build"]),
     ]:
         for target in targets:
@@ -148,9 +192,11 @@ def audit(root: Path) -> list[str]:
     for job in [
         "release-check",
         "lint",
+        "check-api-types",
         "lint-extension",
         "lint-frontend",
         "test",
+        "test-compat",
         "codeql",
         "build-package",
         "documentation",
@@ -163,14 +209,39 @@ def audit(root: Path) -> list[str]:
             for rule in gitlab[job].get("rules", [])
         ):
             errors.append(f"GitLab {job} must run on stable release tags")
+    if not any(
+        need["job"] == "check-api-types" and need.get("optional", "false") == "false"
+        for need in gitlab["create-release"]["needs"]
+    ):
+        errors.append("GitLab releases must require the API contract check")
+    compat = gitlab["test-compat"]
+    if (
+        gitlab["variables"]["PYTHON_VERSION"] != "3.12"
+        or compat.get("extends") != "test"
+        or compat["parallel"]["matrix"] != [{"PYTHON_VERSION": ["3.11", "3.13"]}]
+    ):
+        errors.append("GitLab must test Python 3.12 and both compatibility versions")
     for job in [
+        "create-release",
         "docker-publish",
         "docker-publish-extension",
         "docker-publish-dockerfile",
     ]:
-        needs = {item["job"]: item for item in gitlab[job].get("needs", [])}
-        if "test" not in needs or "parallel" in needs["test"]:
-            errors.append(f"GitLab {job} must wait for the full Python test matrix")
+        needs = {item["job"]: item for item in gitlab[job]["needs"]}
+        required = job in ("create-release", "docker-publish")
+        for test in ("test", "test-compat"):
+            if (
+                test not in needs
+                or "parallel" in needs[test]
+                or (required and needs[test].get("optional") == "true")
+            ):
+                errors.append(f"GitLab {job} must wait for all {test} jobs")
+        if job == "create-release":
+            continue
+        if "check-api-types" not in needs:
+            errors.append(
+                f"GitLab {job} must wait for the API contract check when present"
+            )
         if "lint-frontend" not in needs:
             errors.append(f"GitLab {job} must wait for frontend checks when present")
         if gitlab[job].get("resource_group") != "agentsociety2-runtime-image":

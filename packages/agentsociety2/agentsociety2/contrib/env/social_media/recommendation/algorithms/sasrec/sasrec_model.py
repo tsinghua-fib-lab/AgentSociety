@@ -19,6 +19,11 @@ class PointWiseFeedForward(nn.Module):
     """
 
     def __init__(self, hidden_units, dropout_rate):
+        """建立逐个序列位置独立计算的两层卷积网络。
+
+        :param hidden_units: 输入和输出的特征宽度。
+        :param dropout_rate: 每层卷积后的随机丢弃概率。
+        """
         super().__init__()
 
         self.conv1 = torch.nn.Conv1d(hidden_units, hidden_units, kernel_size=1)
@@ -28,6 +33,11 @@ class PointWiseFeedForward(nn.Module):
         self.dropout2 = torch.nn.Dropout(p=dropout_rate)
 
     def forward(self, inputs):
+        """对序列逐位置变换并加回输入残差。
+
+        :param inputs: 形状为 ``[批量, 序列长度, 特征宽度]`` 的张量。
+        :returns: 与输入形状相同的序列特征。
+        """
         # Conv1D需要(N, C, Length)格式，所以需要转置
         outputs = self.dropout2(
             self.conv2(self.relu(self.dropout1(self.conv1(inputs.transpose(-1, -2)))))
@@ -53,6 +63,10 @@ class SASRec(nn.Module):
     """
 
     def __init__(self, args):
+        """构建带可学习位置嵌入的自注意力序列推荐模型。
+
+        :param args: 定义用户和物品数、序列上限、隐藏维数、注意力头数、网络块数及丢弃率的配置对象。
+        """
         super().__init__()
         self.config = args
 

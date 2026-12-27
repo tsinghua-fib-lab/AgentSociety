@@ -23,6 +23,12 @@ class Dice(nn.Module):
     """Data Adaptive Activation Function in DIN"""
 
     def __init__(self, emb_size: int, dim: int = 2, epsilon: float = 1e-8):
+        """建立由批归一化结果控制的自适应激活层。
+
+        :param emb_size: 最后一维的特征数。
+        :param dim: 输入张量维数，取 2 或 3。
+        :param epsilon: 批归一化分母的稳定项。
+        """
         super().__init__()
         assert dim in (2, 3)
         self.bn = nn.BatchNorm1d(emb_size, eps=epsilon)
@@ -35,6 +41,11 @@ class Dice(nn.Module):
             self.alpha = nn.Parameter(torch.zeros((emb_size, 1)))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """根据当前特征的归一化值调节激活强度。
+
+        :param x: 形状为 ``[B,D]`` 或 ``[B,T,D]`` 的特征。
+        :returns: 形状与输入一致的激活结果。
+        """
         assert x.dim() == self.dim
         if self.dim == 2:
             x_p = self.sigmoid(self.bn(x))
@@ -60,6 +71,17 @@ class FullyConnectedLayer(nn.Module):
         dropout: float | None = None,
         dice_dim: int | None = None,
     ):
+        """按指定宽度依次构造全连接层。
+
+        :param input_size: 输入特征数。
+        :param hidden_unit: 各层输出宽度，至少包含一层。
+        :param batch_norm: 是否在中间层使用批归一化。
+        :param activation: 中间层激活函数，可选 relu、tanh、leakyrelu 或 dice。
+        :param sigmoid: 是否对最终输出应用 Sigmoid。
+        :param dropout: 中间层随机丢弃概率，省略时不丢弃。
+        :param dice_dim: 选择 Dice 时所需的输入张量维数。
+        :raises NotImplementedError: 不支持指定的中间层激活函数。
+        """
         super().__init__()
         assert len(hidden_unit) >= 1
         self.sigmoid = sigmoid
@@ -96,6 +118,11 @@ class FullyConnectedLayer(nn.Module):
             self.output_layer = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """依次应用线性变换及配置的激活函数。
+
+        :param x: 最后一维与输入宽度匹配的特征。
+        :returns: 最后一维为末层宽度的输出张量。
+        """
         x = self.fc(x)
         if self.output_layer is not None:
             x = self.output_layer(x)
@@ -111,6 +138,12 @@ class LocalActivationUnit(nn.Module):
         embedding_dim: int = 4,
         batch_norm: bool = False,
     ):
+        """建立目标物品与用户历史行为的交互打分网络。
+
+        :param hidden_unit: 各隐藏层宽度。
+        :param embedding_dim: 目标物品与历史物品共用的向量维数。
+        :param batch_norm: 是否在中间层使用批归一化。
+        """
         super().__init__()
         if hidden_unit is None:
             hidden_unit = [80, 40]
@@ -125,9 +158,11 @@ class LocalActivationUnit(nn.Module):
         self.fc2 = nn.Linear(hidden_unit[-1], 1)
 
     def forward(self, query: torch.Tensor, user_behavior: torch.Tensor) -> torch.Tensor:
-        """
-        query: [B, 1, D]
-        user_behavior: [B, T, D]
+        """拼接目标与历史向量、差值和逐元素积，对每次行为打分。
+
+        :param query: 形状为 ``[B,1,D]`` 的目标向量。
+        :param user_behavior: 形状为 ``[B,T,D]`` 的历史行为向量。
+        :returns: 形状为 ``[B,T,1]`` 的注意力分数。
         """
         user_behavior_len = user_behavior.size(1)
         queries = query.expand(-1, user_behavior_len, -1)  # [B,T,D]
@@ -144,6 +179,10 @@ class AttentionSequencePoolingLayer(nn.Module):
     """基于注意力的序列池化层"""
 
     def __init__(self, embedding_dim: int = 4):
+        """建立按目标相关性汇聚历史行为的注意力层。
+
+        :param embedding_dim: 目标物品与历史物品共用的向量维数。
+        """
         super().__init__()
         self.local_att = LocalActivationUnit(
             hidden_unit=[64, 16], embedding_dim=embedding_dim, batch_norm=False
@@ -184,6 +223,14 @@ class DINModel(nn.Module):
         hidden_units: list[int] | None = None,
         drop: float = 0.2,
     ):
+        """构建融合用户、目标物品与历史兴趣的点击概率模型。
+
+        :param n_users: 用户数。
+        :param n_items: 物品数。
+        :param embedding_dim: 总嵌入宽度，三路各取其三分之一并向下取整。
+        :param hidden_units: 概率预测网络的隐藏层宽度。
+        :param drop: 中间层随机丢弃概率。
+        """
         super().__init__()
         if hidden_units is None:
             hidden_units = [200, 80]
@@ -272,6 +319,13 @@ class DINDataset(Dataset):
         labels: np.ndarray,
         histories: np.ndarray,
     ):
+        """按相同的样本顺序组织 DIN 的训练数据。
+
+        :param user_ids: 各样本的用户编号。
+        :param item_ids: 待预测的物品编号。
+        :param labels: 与候选物品对应的监督标签。
+        :param histories: 用户历史物品编号序列，以 0 填充。
+        """
         assert (
             user_ids.shape[0]
             == item_ids.shape[0]

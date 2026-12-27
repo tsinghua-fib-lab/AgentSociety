@@ -1,3 +1,5 @@
+import type { SkillItem } from '../../shared/backendResponses.gen';
+
 /**
  * 技能管理 Webview 类型定义
  * 
@@ -14,17 +16,7 @@ export interface VSCodeAPI {
 
 // ============ Agent Skills（后端管理，Agent 运行时） ============
 
-export interface AgentSkill {
-  skill_id: string;
-  name: string;
-  description: string;
-  /** Registry source: `built-in` | `custom` | `env` (backend skill_registry). */
-  source: string;
-  source_label?: string;
-  path: string;
-  has_skill_md: boolean;
-  script: string;
-}
+export type AgentSkill = SkillItem;
 
 // ============ Claude Code Skills（IDE 使用） ============
 
@@ -94,7 +86,7 @@ export interface MarketplaceSkill {
 }
 
 export type MarketplaceLoadError =
-  | { code: 'NO_SKILL_SOURCES'; channel: 'agent' | 'claude' }
+  | { code: 'RATE_LIMIT' }
   | { code: 'NETWORK'; message: string }
   | { code: 'GITHUB_SOURCE_FAILED'; source: string; message: string };
 
@@ -104,8 +96,8 @@ export interface MarketplaceLoadPayload {
 }
 
 export interface MarketplaceChannelsPayload {
-  agent: MarketplaceLoadPayload;
-  claude: MarketplaceLoadPayload;
+  agent?: MarketplaceLoadPayload;
+  claude?: MarketplaceLoadPayload;
 }
 
 export interface SkillSource {
@@ -180,8 +172,8 @@ export interface SkillManagementState {
 
 export interface ExtensionMessage {
   type:
-  | 'ready'
   // Agent Skills
+  | 'openConfigPage'
   | 'listAgentSkills'
   | 'fetchAgentSkillDetail'
   | 'fetchLocalSkillMarkdown'
@@ -209,8 +201,6 @@ export interface ExtensionMessage {
   | 'setClaudeSkillActive'
   | 'purgeClaudeCodeSkill'
   // Skill Snapshots
-  | 'createSkillSnapshot'
-  | 'restoreSkillSnapshot'
   | 'invokeSnapshotSkillCommand'
   | 'invokeRestoreSkillSnapshotCommand'
   // 市场源配置
@@ -229,6 +219,7 @@ export interface ExtensionMessage {
 export interface WebviewMessage {
   type:
   // Agent Skills
+  | 'agentSkillsFailed'
   | 'agentSkillsLoaded'
   | 'agentSkillImported'
   | 'agentSkillDetailLoaded'
@@ -247,8 +238,6 @@ export interface WebviewMessage {
   | 'installProgress'
   | 'installComplete'
   | 'installFailed'
-  // Skill Snapshots
-  | 'skillSnapshotCreated'
   // 更新相关
   | 'skillUpdateDiffLoaded'
   | 'skillUpdateDiffError'
@@ -328,39 +317,10 @@ export interface RawSkillSourceConfig {
   repo?: unknown;
   branch?: unknown;
   skillsPath?: unknown;
+  path?: unknown;
   platform?: unknown;
   baseUrl?: unknown;
 }
-
-// ============ 默认市场源配置 ============
-
-/** 默认 Claude 技能源（内置） */
-export const DEFAULT_CLAUDE_SOURCES: SkillSourceConfig[] = [
-  {
-    owner: 'anthropics',
-    repo: 'skills',
-    branch: 'main',
-    skillsPath: 'skills',
-    platform: 'github',
-  },
-  {
-    owner: 'obra',
-    repo: 'superpowers',
-    branch: 'main',
-    skillsPath: 'skills',
-    platform: 'github',
-  },
-  {
-    owner: 'affaan-m',
-    repo: 'everything-claude-code',
-    branch: 'main',
-    skillsPath: '.agents/skills',
-    platform: 'github',
-  },
-];
-
-/** 默认 Agent 技能源（无内置） */
-export const DEFAULT_AGENT_SOURCES: SkillSourceConfig[] = [];
 
 // ============ MCP Integrations（Claude Code + Codex） ============
 

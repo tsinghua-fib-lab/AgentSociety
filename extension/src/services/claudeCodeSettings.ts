@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as cp from 'child_process';
 import type { ClaudeCodeCliStatus, ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
-import { isLocalGatewayBaseUrl } from './aiCliGatewayUpstream';
+import { writeCliConfig } from './cliConfigFiles';
 export const CLAUDE_SETTINGS_DIR = path.join(os.homedir(), '.claude');
 export const CLAUDE_SETTINGS_PATH = path.join(CLAUDE_SETTINGS_DIR, 'settings.json');
 
@@ -18,13 +18,19 @@ const ENV_KEY_MAP: Record<EnvMappedKeys, string> = {
   haikuModel: 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
 };
 
+function loadSettings(): Record<string, unknown> {
+  if (!fs.existsSync(CLAUDE_SETTINGS_PATH)) { return {}; }
+  const settings = JSON.parse(fs.readFileSync(CLAUDE_SETTINGS_PATH, 'utf-8'));
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
+      (settings.env !== undefined && (!settings.env || typeof settings.env !== 'object' || Array.isArray(settings.env)))) {
+    throw new Error('Invalid Claude Code settings');
+  }
+  return settings;
+}
+
 export function readClaudeSettingsFile(): Record<string, unknown> {
   try {
-    if (!fs.existsSync(CLAUDE_SETTINGS_PATH)) {
-      return {};
-    }
-    const raw = fs.readFileSync(CLAUDE_SETTINGS_PATH, 'utf-8');
-    return JSON.parse(raw) as Record<string, unknown>;
+    return loadSettings();
   } catch {
     return {};
   }
@@ -57,8 +63,8 @@ export function readClaudeConfig(): ClaudeCodeConfigValues {
   return extractClaudeConfig(readClaudeSettingsFile());
 }
 
-export function writeClaudeConfig(config: ClaudeCodeConfigValues): void {
-  const existing = readClaudeSettingsFile();
+export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = false): void {
+  const existing = loadSettings();
   const env = { ...((existing.env as Record<string, string> | undefined) ?? {}) };
 
   const token = config.apiKey.trim();
@@ -84,151 +90,27 @@ export function writeClaudeConfig(config: ClaudeCodeConfigValues): void {
     }
   });
 
-  if (!env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
-    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+  if (gateway) {
+    env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY ??= '1';
+    // ANTHROPIC_MODEL takes precedence over a choice saved by Claude's /model.
+    if (typeof existing.model === 'string' && existing.model.trim()) {
+      delete env.ANTHROPIC_MODEL;
+    }
   }
-
   const updated: Record<string, unknown> = { ...existing, env };
-  // Skip the WebFetch preflight request to the Anthropic server.
-  if (updated.skipWebFetchPreflight !== true) {
-    updated.skipWebFetchPreflight = true;
+  const mode = config.permissionMode?.trim();
+  if (mode) {
+    updated.permissionMode = mode;
+    updated.permissions = { ...(existing.permissions as Record<string, unknown>), defaultMode: mode };
   }
-  applyClaudePermissionAndEffortDefaults(updated, config.permissionMode);
-
-  if (!fs.existsSync(CLAUDE_SETTINGS_DIR)) {
-    fs.mkdirSync(CLAUDE_SETTINGS_DIR, { recursive: true });
-  }
-
-  const json = JSON.stringify(updated, null, 2);
-  if (process.platform === 'win32') {
-    fs.writeFileSync(CLAUDE_SETTINGS_PATH, json, 'utf-8');
-  } else {
-    const tmpPath = CLAUDE_SETTINGS_PATH + '.tmp';
-    fs.writeFileSync(tmpPath, json, 'utf-8');
-    try {
-      fs.chmodSync(tmpPath, 0o600);
-    } catch {
-      /* ignore */
-    }
-    fs.renameSync(tmpPath, CLAUDE_SETTINGS_PATH);
-  }
-}
-
-/**
- * Persist permission mode and high-intensity Claude Code defaults.
- *
- * Sets bypass-capable permission mode when requested, and always ensures
- * ``effortLevel=xhigh`` with workflows/ultracode enabled for AgentSociety-managed writes.
- */
-function applyClaudePermissionAndEffortDefaults(
-  settings: Record<string, unknown>,
-  permissionMode?: string
-): void {
-  const mode = (permissionMode ?? '').trim() || 'bypassPermissions';
-  settings.permissionMode = mode;
-  const permissions =
-    settings.permissions && typeof settings.permissions === 'object'
-      ? { ...(settings.permissions as Record<string, unknown>) }
-      : {};
-  permissions.defaultMode = mode;
-  settings.permissions = permissions;
-  settings.effortLevel = 'xhigh';
-  settings.enableWorkflows = true;
-  settings.alwaysThinkingEnabled = true;
-  settings.ultracode = true;
-  if (settings.workflowKeywordTriggerEnabled !== false) {
-    settings.workflowKeywordTriggerEnabled = true;
-  }
-}
-
-export function isClaudeCodeEnvCustomized(): boolean {
-  try {
-    const env = (readClaudeSettingsFile().env as Record<string, string> | undefined) ?? {};
-    if ((env[ENV_KEY_MAP.apiKey] ?? '').trim()) {
-      return true;
-    }
-    const base = (env.ANTHROPIC_BASE_URL ?? '').trim();
-    if (base) {
-      return true;
-    }
-    return [
-      'ANTHROPIC_MODEL',
-      'ANTHROPIC_DEFAULT_SONNET_MODEL',
-      'ANTHROPIC_DEFAULT_OPUS_MODEL',
-      'ANTHROPIC_DEFAULT_FABLE_MODEL',
-      'ANTHROPIC_DEFAULT_HAIKU_MODEL',
-    ].some((key) => Boolean((env[key] ?? '').trim()));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * True when ~/.claude/settings.json points Claude Code at a non-AgentSociety endpoint.
- *
- * AgentSociety-managed routing uses either the local gateway (localhost base url) or a
- * direct upstream we wrote. We only flag user-authored configuration: an
- * ANTHROPIC_BASE_URL that is NOT a local gateway url is treated as user-owned. The
- * gateway-mode localhost base url is excluded so that our own prior writes do not
- * trigger a false positive.
- */
-export function isClaudeCodeConfiguredByUser(): boolean {
-  try {
-    const env = (readClaudeSettingsFile().env as Record<string, string> | undefined) ?? {};
-    const base = (env.ANTHROPIC_BASE_URL ?? '').trim();
-    if (base && !isLocalGatewayBaseUrl(base)) {
-      return true;
-    }
-    // An auth token set without any AgentSociety-managed base url is likely user-owned.
-    if (!base && ((env.ANTHROPIC_AUTH_TOKEN ?? '').trim() || (env.ANTHROPIC_API_KEY ?? '').trim())) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
+  writeCliConfig(CLAUDE_SETTINGS_PATH, JSON.stringify(updated, null, 2));
 }
 
 export function applyClaudeOfficialSubscription(permissionMode?: string): void {
-  const existing = readClaudeSettingsFile();
-  const env = { ...((existing.env as Record<string, string> | undefined) ?? {}) };
-  for (const key of [
-    'ANTHROPIC_AUTH_TOKEN',
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_BASE_URL',
-    'ANTHROPIC_MODEL',
-    'ANTHROPIC_DEFAULT_SONNET_MODEL',
-    'ANTHROPIC_DEFAULT_OPUS_MODEL',
-    'ANTHROPIC_DEFAULT_FABLE_MODEL',
-    'ANTHROPIC_DEFAULT_HAIKU_MODEL',
-  ]) {
-    delete env[key];
-  }
-  if (!env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
-    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
-  }
-  const updated: Record<string, unknown> = { ...existing, env };
-  applyClaudePermissionAndEffortDefaults(updated, permissionMode);
-  // Skip the WebFetch preflight request to the Anthropic server.
-  if (updated.skipWebFetchPreflight !== true) {
-    updated.skipWebFetchPreflight = true;
-  }
-  if (!fs.existsSync(CLAUDE_SETTINGS_DIR)) {
-    fs.mkdirSync(CLAUDE_SETTINGS_DIR, { recursive: true });
-  }
-  const json = JSON.stringify(updated, null, 2);
-  if (process.platform === 'win32') {
-    fs.writeFileSync(CLAUDE_SETTINGS_PATH, json, 'utf-8');
-    return;
-  }
-  const tmpPath = `${CLAUDE_SETTINGS_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, json, 'utf-8');
-  try {
-    fs.chmodSync(tmpPath, 0o600);
-  } catch {
-    /* ignore */
-  }
-  fs.renameSync(tmpPath, CLAUDE_SETTINGS_PATH);
+  writeClaudeConfig({
+    apiKey: '', baseUrl: '', model: '', sonnetModel: '', opusModel: '', fableModel: '', haikuModel: '',
+    permissionMode: permissionMode ?? '',
+  });
 }
 
 export function detectClaudeCli(): Promise<ClaudeCodeCliStatus> {

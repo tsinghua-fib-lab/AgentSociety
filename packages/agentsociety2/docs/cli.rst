@@ -152,7 +152,7 @@ CLI 是运行 AgentSociety 2 实验的主要方式。它提供：
 
 .. note::
 
-   只有覆盖了 ``to_workspace()`` 和 ``restore()`` 的 env 模块才能在 resume 时恢复动态状态（见 :doc:`env_modules`）。未覆盖的模块 resume 后会回到 fresh 态。
+   续跑前请确认智能体目录与标准存档中的 ID 一致，并保留同一检查点的环境快照。实现了 ``to_workspace()`` 的环境必须能用 ``restore()`` 恢复状态。缺少快照时，续跑默认停止。请先检查实验目录和备份。无状态环境无需快照。见 :doc:`env_modules`。
 
 配置文件
 ------------

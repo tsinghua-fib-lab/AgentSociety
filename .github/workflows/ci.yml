@@ -7,12 +7,12 @@ on:
   push:
     branches: [main, develop]
     paths:
+      - "extension/scripts/generate-api-types.mjs"
+      - "extension/src/shared/backendResponses.gen.ts"
+      - "extension/package-lock.json"
       - "scripts/ci/**"
-      - ".gitignore"
       - "examples/v2/daily_mobility/**"
       - "Makefile"
-      - "CHANGELOG.md"
-      - "cliff.toml"
       - ".gitlab-ci.yml"
       - "packages/agentsociety2/agentsociety2/**"
       - "packages/agentsociety2/tests/**"
@@ -25,12 +25,12 @@ on:
   pull_request:
     branches: [main, develop]
     paths:
+      - "extension/scripts/generate-api-types.mjs"
+      - "extension/src/shared/backendResponses.gen.ts"
+      - "extension/package-lock.json"
       - "scripts/ci/**"
-      - ".gitignore"
       - "examples/v2/daily_mobility/**"
       - "Makefile"
-      - "CHANGELOG.md"
-      - "cliff.toml"
       - ".gitlab-ci.yml"
       - "packages/agentsociety2/agentsociety2/**"
       - "packages/agentsociety2/tests/**"
@@ -43,7 +43,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   MEM0_TELEMETRY: "False"
@@ -80,6 +80,18 @@ jobs:
       - name: Lint and type check
         run: make ci-python-lint
 
+      - name: Set up Node.js for the API contract
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: extension/.nvmrc
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Check generated extension response types
+        run: |
+          npm --prefix extension ci --ignore-scripts --prefer-offline --no-audit --fund=false
+          make check-api-types
+
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -87,11 +99,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]' || '["3.11","3.12","3.13"]') }}
+    env:
+      AS2_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # A PR checkout is a merge commit. Include its base parent for test selection.
+          fetch-depth: 2
 
       - name: Set up Python
         uses: actions/setup-python@v7

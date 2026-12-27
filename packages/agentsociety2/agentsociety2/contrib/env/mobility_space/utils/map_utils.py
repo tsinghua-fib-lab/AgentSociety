@@ -6,21 +6,22 @@ import numpy as np
 
 
 def get_angle(x, y):
+    """计算平面向量相对正 x 轴的有向角。
+
+    :param x: 横向分量。
+    :param y: 纵向分量。
+    :returns: 以度为单位的角度，逆时针为正。
+    """
     return math.atan2(y, x) * 180 / math.pi
 
 
 def point_on_line_given_distance(start_node, end_node, distance):
-    """
-    Given two points (start_point and end_point) defining a line, and a distance s to travel along the line,
-    return the coordinates of the point reached after traveling s units along the line, starting from start_point.
+    """从起点沿直线移动指定距离，允许越过终点。
 
-    - **Args**:
-        start_point (tuple): tuple of (x, y) representing the starting point on the line.
-        end_point (tuple): tuple of (x, y) representing the ending point on the line.
-        distance (float): Distance to travel along the line, starting from start_point.
-
-    - **Returns**:
-        tuple: tuple of (x, y) representing the new point reached after traveling s units along the line.
+    :param start_node: 含 ``x``、``y`` 的起点。
+    :param end_node: 决定直线方向的终点。
+    :param distance: 有符号的移动距离，竖直线以 y 轴正向为正。
+    :returns: 移动后的横纵坐标。
     """
 
     x1, y1 = start_node["x"], start_node["y"]
@@ -52,6 +53,14 @@ def get_key_index_in_lane(
     distance: float,
     direction: Literal["front", "back"],
 ) -> int:
+    """定位车道折线上指定距离所属的节点。
+
+    :param nodes: 按车道顺序排列、含 ``x`` 和 ``y`` 的节点。
+    :param distance: 从选定端点累计的平面距离，超界时取最近端点。
+    :param direction: ``front`` 从首节点出发，``back`` 从末节点出发。
+    :returns: 按原节点顺序计数的索引。
+    :raises ValueError: 方向不是 ``front`` 或 ``back``。
+    """
     if direction == "front":
         _nodes = [n for n in nodes]
         _index_offset, _index_factor = 0, 1
@@ -85,6 +94,14 @@ def get_xy_in_lane(
     distance: float,
     direction: Literal["front", "back"],
 ) -> tuple[float, float]:
+    """沿车道折线插值得到指定距离的位置。
+
+    :param nodes: 按车道顺序排列、含 ``x`` 和 ``y`` 的节点。
+    :param distance: 从选定端点累计的平面距离，超界时取最近端点。
+    :param direction: ``front`` 从首节点出发，``back`` 从末节点出发。
+    :returns: 平面坐标对。
+    :raises ValueError: 方向不是 ``front`` 或 ``back``。
+    """
     if direction == "front":
         _nodes = [n for n in nodes]
     elif direction == "back":
@@ -126,6 +143,14 @@ def get_direction_by_s(
     distance: float,
     direction: Literal["front", "back"],
 ) -> float:
+    """求车道上指定位置的水平行进方向。
+
+    :param nodes: 按车道顺序排列、含 ``x`` 和 ``y`` 的节点。
+    :param distance: 从选定端点累计的平面距离，超界时取最近端点。
+    :param direction: ``front`` 从首节点出发，``back`` 从末节点出发。
+    :returns: 当前线段的方向角，单位为度。
+    :raises ValueError: 方向不是 ``front`` 或 ``back``。
+    """
     if direction == "front":
         _nodes = [n for n in nodes]
     elif direction == "back":

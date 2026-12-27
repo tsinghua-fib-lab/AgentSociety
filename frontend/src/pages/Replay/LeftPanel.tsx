@@ -1,9 +1,8 @@
 import { Typography, List, Flex, Tooltip, Divider, Button } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { AgentStatus } from './components/type';
-import { useContext } from 'react';
 import { parseT } from '../../components/util';
-import { StoreContext } from './store';
+import { useReplayStore } from './store';
 import { observer } from 'mobx-react-lite';
 import { useTranslation } from 'react-i18next';
 
@@ -13,10 +12,11 @@ const { Title } = Typography;
 // });
 
 const InfoPanel = observer(() => {
-    const store = useContext(StoreContext);
+    const store = useReplayStore();
     const { t } = useTranslation();
 
     const agent = store.clickedAgent;
+    if (!agent) return null;
     const agentStatuses = store.clickedAgentStatuses;
 
     // 获取翻译的key值，如果没有翻译则使用原始值
@@ -32,29 +32,18 @@ const InfoPanel = observer(() => {
             <Flex vertical justify='flex-start' className='left-info-history-inner'>
                 <strong>{t('replay.day', { day: item.day })} {parseT(item.t)}</strong>
                 <span>{item.action}</span>
-                {/* <Flex wrap justify="left">
-                    {Object.entries(item.status).map(([k, v]) => (
-                        <Flex className='left-info-block' justify='space-between' key={k}>
-                            <span style={{ fontWeight: 400, color: "#909399" }}>{k}:&nbsp;&nbsp;</span>
-                            <span style={{ fontWeight: 600, color: "#007AFF" }}>{v}</span>
-                        </Flex>
-                    ))}
-                </Flex> */}
             </Flex>
         </Flex>
     );
 
-    const agentName = agent ? agent.name != "" ? agent?.name : t('replay.infoPanel.unknown') : t('replay.infoPanel.chooseAgent');
-
-
-    const rootClass = agent ? "left-inner" : "left-inner collapsed";
-
+    const agentName = agent.name || t('replay.infoPanel.unknown');
     return (
-        <Flex vertical justify='flex-start' align='center' className={rootClass}>
+        <Flex vertical justify='flex-start' align='center' className="left-inner">
             <Flex gap='small' align='center' style={{ marginTop: "8px" }}>
-                <img src="/icon/info.png" width="32px" height="32px" />
+                <img src="/icon/info.png" alt="" width="32px" height="32px" />
                 <Title level={4}>{t('replay.infoPanel.title')}</Title>
                 <Button
+                    aria-label={t('common.close')}
                     shape="circle"
                     icon={<CloseOutlined />}
                     size='small'
@@ -80,7 +69,7 @@ const InfoPanel = observer(() => {
             </Flex>
             <Divider />
             <Flex gap='small' align='center'>
-                <img src="/icon/status.png" width="32px" height="32px" />
+                <img src="/icon/status.png" alt="" width="32px" height="32px" />
                 <Title level={4}>{t('replay.infoPanel.currentStatus')}</Title>
             </Flex>
             {agent && <Flex wrap justify="left" className="w-full">
@@ -94,21 +83,15 @@ const InfoPanel = observer(() => {
                             </Flex>
                         ) : (
                             Object.entries(agent.status).map(([k, v]) => (
-                                <Tooltip title={t('replay.infoPanel.showAsHeatmap')} key={k}>
-                                    <Flex className={store.heatmapKeyInStatus === k ? 'left-info-block selected' : 'left-info-block'} justify='space-between' key={k} onClick={() => {
-                                        if (typeof v !== "number") {
-                                            return;
-                                        }
-                                        if (store.heatmapKeyInStatus === k) {
-                                            store.setHeatmapKeyInStatus(undefined);
-                                            return;
-                                        }
-                                        store.setHeatmapKeyInStatus(k);
-                                    }}>
-                                        <span style={{ fontWeight: 400, color: "#909399" }}>{getTranslatedKey(k)}:&nbsp;&nbsp;</span>
-                                        <span style={{ fontWeight: 600, color: "#007AFF" }}>{v}</span>
-                                    </Flex>
-                                </Tooltip>
+                                typeof v === 'number' ? (
+                                    <Tooltip title={t('replay.infoPanel.showAsHeatmap')} key={k}>
+                                        <button type="button" className="left-info-block"
+                                            aria-pressed={store.heatmapKeyInStatus === k}
+                                            onClick={() => store.setHeatmapKeyInStatus(store.heatmapKeyInStatus === k ? undefined : k)}>
+                                            {getTranslatedKey(k)} · {v}
+                                        </button>
+                                    </Tooltip>
+                                ) : <span key={k} className="left-info-block-status">{getTranslatedKey(k)} · {String(v)}</span>
                             ))
                         ))}
                     </Flex>
@@ -116,7 +99,7 @@ const InfoPanel = observer(() => {
             </Flex>}
             <Divider />
             <Flex gap='small' align='center'>
-                <img src="/icon/history.png" width="32px" height="32px" />
+                <img src="/icon/history.png" alt="" width="32px" height="32px" />
                 <Title level={4}>{t('replay.infoPanel.statusHistory')}</Title>
             </Flex>
             <Flex

@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
+import React, { useState, useEffect } from 'react';
 import { Table, Button, Card, Space, Modal, message, Tooltip, Input, Popconfirm, Form, Col, Row, InputNumber, Select, Divider, Typography, Descriptions } from 'antd';
-import { PlusOutlined, EyeOutlined, DeleteOutlined, ExportOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, EyeOutlined, DeleteOutlined, ExportOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { AgentsConfig, ConfigWrapper, AgentConfig } from '../../types/config';
 import { fetchCustom } from '../../components/fetch';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 import { ApiAgentTemplate } from '../../types/agentTemplate';
 import { ApiAgentProfile } from '../../types/profile';
 
@@ -31,10 +33,7 @@ interface FormValues {
 }
 
 const AgentList: React.FC = () => {
-    const navigate = useNavigate();
     const { t } = useTranslation();
-    const [agents, setAgents] = useState<ConfigWrapper<AgentsConfig>[]>([]);
-    const [loading, setLoading] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [isModalVisible, setIsModalVisible] = useState(false);
     const [isPreviewVisible, setIsPreviewVisible] = useState(false);
@@ -80,30 +79,7 @@ const AgentList: React.FC = () => {
         loadProfiles();
     }, []);
 
-    // Load agent configurations
-    const loadAgents = useCallback(async () => {
-        setLoading(true);
-        try {
-            const res = await fetchCustom('/api/agent-configs');
-            if (!res.ok) {
-                throw new Error(await res.text());
-            }
-            const data = (await res.json()).data as ConfigWrapper<AgentsConfig>[];
-            setAgents(data);
-        } catch (error) {
-            message.error(t('agent.messages.loadFailed') + `: ${JSON.stringify(error.message)}`, 3);
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }, [t]);
-    // Initialize data
-    useEffect(() => {
-        const init = async () => {
-            await loadAgents();
-        };
-        init();
-    }, [loadAgents]);
+    const { data: agents, loading, failed, reload: loadAgents } = useResourceList<ConfigWrapper<AgentsConfig>>('/api/agent-configs');
 
     // Handle search
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -433,10 +409,10 @@ const AgentList: React.FC = () => {
             render: (_: unknown, record: ConfigWrapper<AgentsConfig>) => (
                 <Space size="small">
                     <Tooltip title={t('common.preview')}>
-                        <Button icon={<EyeOutlined />} size="small" onClick={() => handlePreview(record)} />
+                        <Button aria-label={t('common.preview')} icon={<EyeOutlined />} size="small" onClick={() => handlePreview(record)} />
                     </Tooltip>
                     <Tooltip title={t('common.export')}>
-                        <Button icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
+                        <Button aria-label={t('common.export')} icon={<ExportOutlined />} size="small" onClick={() => handleExport(record)} />
                     </Tooltip>
                     {
                         (record.tenant_id ?? '') !== '' && (
@@ -447,7 +423,7 @@ const AgentList: React.FC = () => {
                                     okText={t('common.submit')}
                                     cancelText={t('common.cancel')}
                                 >
-                                    <Button icon={<DeleteOutlined />} size="small" danger />
+                                    <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                                 </Popconfirm>
                             </Tooltip>
                         )
@@ -459,23 +435,30 @@ const AgentList: React.FC = () => {
 
     return (
         <Card
-            title={t('agent.title')}
+            title={<h1>{t('agent.title')}</h1>}
             extra={
                 <Space>
-                    <Button onClick={() => navigate('/agent-templates')}>{t('agent.templates')}</Button>
-                    <Button onClick={() => navigate('/profiles')}>{t('agent.profiles')}</Button>
+                    <Button href="/agent-templates">{t('agent.templates')}</Button>
+                    <Button href="/profiles">{t('agent.profiles')}</Button>
                     <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>{t('agent.createNew')}</Button>
                 </Space>
             }
         >
-            <Input.Search
+            {failed && <LoadError retry={loadAgents} loading={loading} />}
+            <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                aria-label={t('agent.searchPlaceholder')}
                 placeholder={t('agent.searchPlaceholder')}
                 onChange={handleSearch}
                 style={{ marginBottom: 8 }}
             />
 
             <Table
-                columns={columns}
+                scroll={filteredAgents.length ? { x: 850 } : undefined}
+                locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+                className="resource-table"
+                columns={listColumns(columns)}
                 dataSource={filteredAgents}
                 rowKey="id"
                 loading={loading}
@@ -501,7 +484,7 @@ const AgentList: React.FC = () => {
                         style={{ marginBottom: 8 }}
                     >
                         <Row gutter={8}>
-                            <Col span={8}>
+                            <Col xs={24} md={8}>
                                 <Form.Item
                                     name="name"
                                     label={t('common.name')}
@@ -511,7 +494,7 @@ const AgentList: React.FC = () => {
                                     <Input placeholder={t('common.namePlaceholder')} />
                                 </Form.Item>
                             </Col>
-                            <Col span={16}>
+                            <Col xs={24} md={16}>
                                 <Form.Item
                                     name="description"
                                     label={t('common.description')}
@@ -539,7 +522,7 @@ const AgentList: React.FC = () => {
                                 <>
                                     {fields.map(({ key, name, ...restField }) => (
                                         <Row key={key} gutter={8} align="middle" style={{ marginBottom: 8 }}>
-                                            <Col span={8}>
+                                            <Col xs={24} md={8}>
                                                 <Form.Item
                                                     {...restField}
                                                     name={[name, 'templateId']}
@@ -565,7 +548,7 @@ const AgentList: React.FC = () => {
                                                     </Select>
                                                 </Form.Item>
                                             </Col>
-                                            <Col span={4}>
+                                            <Col xs={24} md={4}>
                                                 <Form.Item
                                                     {...restField}
                                                     name={[name, 'number']}
@@ -575,7 +558,7 @@ const AgentList: React.FC = () => {
                                                     <InputNumber min={1} style={{ width: '100%' }} />
                                                 </Form.Item>
                                             </Col>
-                                            <Col span={8}>
+                                            <Col xs={24} md={8}>
                                                 <Form.Item
                                                     {...restField}
                                                     name={[name, 'memory_from_file']}
@@ -598,10 +581,11 @@ const AgentList: React.FC = () => {
                                                     </Select>
                                                 </Form.Item>
                                             </Col>
-                                            <Col span={4}>
+                                            <Col xs={24} md={4}>
                                                 <Button
                                                     type="text"
                                                     danger
+                                                    aria-label={t('common.delete') + ' ' + (name + 1)}
                                                     icon={<MinusCircleOutlined />}
                                                     onClick={() => remove(name)}
                                                     style={{ marginTop: 24 }}
@@ -629,7 +613,7 @@ const AgentList: React.FC = () => {
                             <Text strong>{t('agent.institutions')}</Text>
                         </div>
                         <Row gutter={16}>
-                            <Col span={6}>
+                            <Col xs={24} md={6}>
                                 <Form.Item
                                     name="firmNumber"
                                     label={t('agent.firmGroup')}
@@ -640,7 +624,7 @@ const AgentList: React.FC = () => {
                                     <InputNumber min={0} style={{ width: '100%' }} />
                                 </Form.Item>
                             </Col>
-                            <Col span={6}>
+                            <Col xs={24} md={6}>
                                 <Form.Item
                                     name="governmentNumber"
                                     label={t('agent.governmentGroup')}
@@ -651,7 +635,7 @@ const AgentList: React.FC = () => {
                                     <InputNumber min={0} style={{ width: '100%' }} />
                                 </Form.Item>
                             </Col>
-                            <Col span={6}>
+                            <Col xs={24} md={6}>
                                 <Form.Item
                                     name="bankNumber"
                                     label={t('agent.bankGroup')}
@@ -662,7 +646,7 @@ const AgentList: React.FC = () => {
                                     <InputNumber min={0} style={{ width: '100%' }} />
                                 </Form.Item>
                             </Col>
-                            <Col span={6}>
+                            <Col xs={24} md={6}>
                                 <Form.Item
                                     name="nbsNumber"
                                     label={t('agent.nbsGroup')}
@@ -682,7 +666,7 @@ const AgentList: React.FC = () => {
                             <Text strong>{t('agent.supervisor')}</Text>
                         </div>
                         <Row gutter={16}>
-                            <Col span={12}>
+                            <Col xs={24} md={12}>
                                 <Form.Item
                                     name={['supervisor', 'templateId']}
                                     label={t('agent.selectTemplate')}
@@ -707,7 +691,7 @@ const AgentList: React.FC = () => {
                                     </Select>
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} md={12}>
                                 <Form.Item
                                     name={['supervisor', 'memory_from_file']}
                                     label={t('agent.selectProfile')}

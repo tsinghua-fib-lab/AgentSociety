@@ -49,6 +49,10 @@ export default {
         fetchFailed: "Failed to fetch template"
     },
     sidebar: {
+        profile: "Profile",
+        context: "Context",
+        status: "Status",
+        agentContext: "Agent context",
         name: "Name",
         type: "Type",
         description: "Description"

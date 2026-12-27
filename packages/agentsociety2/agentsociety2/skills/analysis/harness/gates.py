@@ -29,10 +29,10 @@ PHASE_VALIDATE_COMMAND: dict[str, str] = {
 
 
 def validate_command_for(phase: str) -> str:
-    """Return the CLI command that validates a phase.
+    """查找指定分析阶段的校验命令。
 
-    :param phase: Phase name.
-    :returns: Command name such as ``validate-plan``.
+    :param phase: 分析阶段名称。
+    :returns: 对应的命令名，未知阶段按 validate- 前缀拼接。
     """
     return PHASE_VALIDATE_COMMAND.get(phase, f"validate-{phase}")
 
@@ -41,7 +41,12 @@ def prior_phase_gate_issues(
     state: HypothesisAnalysisState,
     target: AnalysisPhase,
 ) -> list[ValidationIssue]:
-    """All phases before ``target`` must have gate_pass on checkpoint."""
+    """检查目标阶段之前是否存在缺失或未通过的检查点。
+
+    :param state: 保存各阶段检查点的假设状态。
+    :param target: 即将进入的阶段。
+    :returns: 按阶段排列的阻塞问题。
+    """
     idx = HYPOTHESIS_PHASE_ORDER.index(target)
     issues: list[ValidationIssue] = []
     for prior in HYPOTHESIS_PHASE_ORDER[:idx]:
@@ -74,6 +79,14 @@ def evaluate_hypothesis_gate(
     structural_result,
     attestation: PhaseAttestation | None = None,
 ) -> GateReport:
+    """综合结构校验和评审声明，原地更新假设的阶段检查点。
+
+    :param phase: 要评估的阶段名。
+    :param state: 待更新的假设状态。
+    :param structural_result: 对阶段产物的结构校验结果。
+    :param attestation: 本次评审声明，省略时读取已记录的声明。
+    :returns: 分别列出结构问题和评审问题的阶段报告。
+    """
     cp = _checkpoint(state, phase)
     structural_issues: list[ValidationIssue] = list(structural_result.issues)
     cp.structural_pass = structural_result.status == "PASS"
@@ -128,6 +141,13 @@ def evaluate_synthesis_gate(
     structural_result,
     attestation: PhaseAttestation | None = None,
 ) -> GateReport:
+    """核对综合分析的产物结构和评审声明。
+
+    :param state: 保存综合评审声明的工作区状态。
+    :param structural_result: 对综合产物的结构校验结果。
+    :param attestation: 优先于状态中已保存声明的评审记录。
+    :returns: 综合分析的通过情况、问题清单和修正建议。
+    """
     phase = "synthesis"
     if attestation is None:
         attestation = state.phase_attestation
@@ -164,6 +184,11 @@ def evaluate_synthesis_gate(
 
 
 def gate_status_hypothesis(state: HypothesisAnalysisState) -> dict[str, Any]:
+    """汇总假设各阶段的检查点和推进条件。
+
+    :param state: 要查询的假设分析状态。
+    :returns: 当前阶段、各阶段状态及后续操作的阻塞原因。
+    """
     phases = [p.value for p in AnalysisPhase]
     rows = []
     for ph in phases:

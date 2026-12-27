@@ -38,7 +38,7 @@ venv_arm/
 # IDE and Editors
 # =========================================
 **/.vscode/*
-!**/.vscode/settings.json
+!/extension/.vscode/settings.json
 !**/.vscode/launch.json
 !**/.vscode/tasks.json
 .idea/

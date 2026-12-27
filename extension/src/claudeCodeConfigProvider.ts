@@ -4,9 +4,7 @@
 
 import * as vscode from 'vscode';
 import { ConfigPageViewProvider } from './configPageViewProvider';
-import { isClaudeCodeEnvCustomized } from './services/claudeCodeSettings';
 
-export { isClaudeCodeEnvCustomized };
 
 export function openClaudeCodeConfig(
   context: vscode.ExtensionContext,

@@ -8,7 +8,6 @@
 - [工作区分享包](#工作区分享包)
 - [后端开发](#后端开发)
 - [React Webview 开发](#react-webview-开发)
-- [帮助页面维护](#帮助页面维护)
 - [打包发布](#打包发布)
 - [代码规范](#代码规范)
 
@@ -50,8 +49,17 @@ npm run clean:dry-run # 仅预览，不删除
 
 ```bash
 npm run lint              # ESLint 检查
-npm run test:gateway      # extension/test 冒烟单测（网关 / 分享 / 技能源 / 后端 / 命令契约 / 安全）
-npm run check             # lint + test:gateway + build
+npm run test:gateway      # 类型检查和 test/*.test.js 匹配的全部 Node 单测
+npm run check             # lint + test:gateway（含类型检查）+ bundle
+```
+
+运行单个模块时，先执行 `npm run check-types` 生成最新的宿主代码。例如，运行 `node --test test/marketplaceSources.test.js` 可检查技能源 URL、目录解析和安装失败回滚。
+
+Webview 交互测试独立于 `npm run check`。先在 `frontend` 安装依赖和 Playwright 的 Chromium，再回到 `extension` 运行以下命令。已有最新构建时可以跳过第一步。
+
+```bash
+npm run build-webview
+node --test test/webviewViews.browser.cjs
 ```
 
 ### 文档配图维护
@@ -75,7 +83,6 @@ extension/
 │   ├── projectStructureProvider.ts   # 项目结构树视图提供者
 │   ├── apiClient.ts                  # API 客户端
 │   ├── configPageViewProvider.ts     # 配置页面 Webview
-│   ├── helpPageViewProvider.ts       # 帮助页面 Webview
 │   ├── prefillParamsViewProvider.ts  # 预填充参数查看器
 │   ├── replayWebviewProvider.ts      # 回放可视化 Webview
 │   ├── simSettingsEditorProvider.ts  # SIM_SETTINGS 自定义编辑器
@@ -164,7 +171,6 @@ extension/
 │   ├── webview/                      # React Webview 组件
 │   │   ├── components/               # 共享组件
 │   │   ├── configPage/               # 配置页面
-│   │   ├── helpPage/                 # 帮助页面
 │   │   ├── initConfig/               # 初始化配置
 │   │   ├── prefillParams/            # 预填充参数界面
 │   │   ├── replay/                   # 实验回放界面
@@ -213,13 +219,7 @@ extension/
 │   └── xlsx/                         # Excel 文档处理
 ├── docs/                             # 开发文档
 │   └── DEVELOPMENT.md                # 开发指南
-├── test/                             # 单测（node:test，仅保留必要冒烟）
-│   ├── backendManager.test.js        # 后端管理器
-│   ├── commandContracts.test.js      # 命令契约
-│   ├── gateway.test.js               # 网关鉴权 / 角色 / 用量
-│   ├── parseSkillSourceInput.test.js # 技能源 URL 解析
-│   ├── security.test.js              # 安全校验
-│   └── workspaceShare.test.js        # 工作区分享包导入安全
+├── test/                             # 宿主单测、共用测试数据与独立 Webview 浏览器套件
 ├── CHANGELOG.md                      # 变更入口（指向仓库根 CHANGELOG）
 ├── README.md                         # 项目说明
 ├── package.json                      # 插件配置
@@ -256,18 +256,17 @@ extension/
 
 | 区域             | 说明                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------- |
-| **配置向导**     | 仿真 LLM → 保存 `.env` → 启动后端 →（可选）文献 MCP / CLI 网关；可随时切到「全部设置」 |
+| **配置向导**     | 选择连接方式 → 验证模型 → 保存 `.env` → 启动服务。缺少 `TOPIC.md` 时可先初始化项目。 |
 | **全部设置 Tab** | 专用模型、Python、文献 MCP、Claude / Codex 供应商与网关路由                            |
 | **概览卡片**     | 后端状态、配置验证汇总、Claude / Codex 状态；点击可跳转并触发验证                      |
-| **底部操作**     | 恢复默认、保存、保存并启动后端、同步 Codex 配置                                        |
+| **页头操作**     | 用量与预算、使用推荐配置、保存、打开向导和恢复默认                                        |
 
 Webview 主要组件：
 
 ```
 webview/configPage/             # 关键组件（完整清单见目录）
 ├── ConfigPageApp.tsx           # 主页面与向导步骤
-├── ConfigSetupWizard.tsx       # 配置向导（步骤定义与持久化）
-├── ConfigWizardStepPanel.tsx   # 向导步骤面板
+├── ConfigSetupWizard.tsx       # 配置向导与分步提示
 ├── ConfigStatusDashboard.tsx   # 配置状态面板
 ├── ConfigReadinessOverview.tsx # 配置就绪度概览
 ├── DefaultLlmConfigCard.tsx    # 默认仿真 LLM 配置卡片
@@ -293,15 +292,12 @@ webview/configPage/             # 关键组件（完整清单见目录）
 
 **Claude Code 入口**：命令 `aiSocialScientist.openClaudeCodeConfig` 打开本页并定位到 Claude / Codex 区域。
 
-### 3. 帮助页面 (HelpPageViewProvider)
+### 3. 快速入门（Walkthrough）
 
-**文件**: `src/helpPageViewProvider.ts`, `src/webview/helpPage/`
-
-默认嵌入 [ReadTheDocs](https://agentsociety2.readthedocs.io/)（中英文按 VS Code 语言切换）。iframe 加载失败时显示简短离线页（配置、技能市场等快捷入口）。
-
-- 用户文档维护入口：`packages/agentsociety2/docs/`（见仓库根目录 `READTHEDOCS.md`）
-- 离线回退页支持 `command:` 链接与外部 URL
-- 注入脚本使用 CSP `nonce`（见 `helpPageViewProvider.ts`）
+侧栏「⋯ → 打开快速入门」和命令面板共用 `aiSocialScientist.openWalkthrough`。
+步骤顺序和完成事件在 `package.json` 的 `contributes.walkthroughs` 中维护。
+标题和操作链接使用 `package.nls*.json`，中英文正文放在 `resources/walkthrough/{zh-CN,en}/`。
+新增步骤后，运行 `npm run docs:check-assets` 并测试每个命令链接。
 
 ### 4. 后端管理器 (BackendManager)
 
@@ -345,12 +341,12 @@ webview/configPage/             # 关键组件（完整清单见目录）
 
 | 查看器                   | 文件                             | 功能                             |
 | ------------------------ | -------------------------------- | -------------------------------- |
-| JSON Viewer              | `jsonViewer.ts`                  | 语法高亮、折叠展开、搜索、复制   |
+| JSON Viewer              | `jsonViewer.ts`                  | JSON / JSONL 树、搜索、分批展开与复制   |
 | YAML Viewer              | `yamlViewer.ts`                  | 语法高亮、复制内容、转换为 JSON  |
 | Steps Viewer             | `stepsViewer.ts`                 | 时间线视图、编辑保存             |
 | PID Status Viewer        | `pidStatusViewer.ts`             | 实验状态监控、自动刷新           |
 | Literature Index Viewer  | `literatureIndexViewer.ts`       | 文献列表、搜索、批量操作         |
-| CSV Viewer               | `csvViewer.ts`                   | CSV / TSV 表格预览、搜索、列排序 |
+| CSV Viewer               | `csvViewer.ts`                   | CSV / TSV 分页、跨页搜索、列排序与复制 |
 | Paper Review Viewer      | `paperReviewViewer.ts`           | 论文评审轮次 / 审稿人 / 元评审   |
 | Paper Artifact Viewer    | `paperArtifactViewer.ts`         | 论文产物（paper.json 等）可视化  |
 | Analysis Harness Viewer  | `analysisHarnessStatusViewer.ts` | 分析 harness 阶段状态            |
@@ -535,27 +531,13 @@ const { isDark, palette, themeConfig } = useVscodeTheme();
 | `successForeground`     | 成功状态颜色 |
 | `errorForeground`       | 错误状态颜色 |
 
-## 帮助页面维护
-
-帮助页主内容来自 ReadTheDocs，请在 `packages/agentsociety2/docs/` 修改并发布 RTD。插件内仅保留无法联网时的简短回退文案（`helpPageViewProvider.ts` 中的 `offlineHelpContent()`）。
-
-### 添加离线回退入口
-
-在 `offlineHelpContent()` 里增加 `command:` 链接即可：
-
-```markdown
-| 页面     | 说明         | 快捷入口                                         |
-| -------- | ------------ | ------------------------------------------------ |
-| 配置页面 | 配置 LLM API | [打开](command:aiSocialScientist.openConfigPage) |
-```
-
 ## 打包发布
 
 ### 本地检查与打包
 
 ```bash
 npm ci
-npm run check            # lint + test:gateway + build
+npm run check            # lint + test:gateway（含类型检查）+ bundle
 npm run package          # 产出 ai-social-scientist.vsix
 # 或一步完成：
 npm run package:check

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentsociety2.agent.runner import (
+    check_agent_workspaces,
     create_agents_batch,
     questionnaire_agent_batch,
     step_agent_batch,
@@ -107,7 +108,7 @@ class AgentSociety:
     AgentSociety 是框架的核心类，负责管理仿真生命周期：
 
     - 持有 ``agent_specs`` （元数据含 id / profile / config）与 ``agent_ids``，绝不在主进程常驻 agent 对象。
-    - ``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内顺序执行（每个 agent 是 LLM-bound，顺序无妨）。
+    - ``step`` 每 tick 切批提交 ``step_agent_batch`` Ray Task，跨 worker 并行；批内通过 ``asyncio.gather`` 并发执行。
     - ``ask`` / ``intervene`` / ``run_questionnaire`` 为低频外部查询，按需在主进程
       ``from_workspace`` 重建目标 agent （workspace 在本地磁盘）。状态落盘使用 ``to_workspace`` / ``from_workspace`` （society 级 checkpoint）。
 
@@ -159,6 +160,9 @@ class AgentSociety:
             ``None`` 时回落到 ``Config.BATCH_SIZE`` （环境变量
             ``AGENTSOCIETY_BATCH_SIZE`` ，缺省 256）。
         :param enable_replay: 是否启用回放记录。
+        :param env_module_types: 写入检查点的环境模块类型列表，供恢复仿真时重建环境。
+        :param env_kwargs: 按模块保存的环境构造参数。
+        :raises ValueError: 多个智能体使用同一 ID，导致工作区路径冲突。
         """
         self._agent_specs: list[dict] = list(agent_specs)
         self._agent_class_name: str = agent_class_name
@@ -192,6 +196,8 @@ class AgentSociety:
             batch_size if batch_size is not None else Config.BATCH_SIZE
         )
         self._batch_size = max(1, int(resolved_batch_size))
+        # Agent IDs and batch boundaries are fixed for this simulation.
+        self._batch_llm_limits: dict[int, int] = {}
         self._enable_replay = enable_replay
 
         # env 模块类型 + init kwargs：写入 SOCIETY.json，resume 时据此重建 env 模块。
@@ -289,19 +295,25 @@ class AgentSociety:
         return {model: s for model, s in stats.items() if s["calls"] or s["input"]}
 
     def all_token_stats(self) -> dict[str, dict[str, int]]:
-        """智能体、环境路由和提问协调器的 token 用量合并快照。"""
+        """智能体、环境路由和提问协调器的 token 用量合并快照。
+
+        读取不会清零。计算单步用量时，按模型对同一进程内步骤前后的快照做差。每次读取都会查询环境路由，请在关闭前调用。
+
+        :returns: 按模型名分组的累计调用次数（``calls``）以及输入（``input``）、输出（``output``）和缓存命中（``cached_input``）的 token 数。
+        :raises TimeoutError: Ray 环境路由查询超时，抛出 ``ray.exceptions.GetTimeoutError``。
+        """
         from agentsociety2.config.llm_dispatcher import merge_token_stats
 
         helper = self._helper.token_usage_snapshot() if self._helper is not None else {}
         return merge_token_stats(self.token_stats, self.router_token_stats, helper)
 
     def cache_hit_rate(self) -> float:
-        """Prompt 前缀缓存命中率（``cached_input / input`` ，全部调用合计）。
+        """用所有模型的缓存命中 token 总数除以输入 token 总数。
 
-        .. note::
-           分母包含 ask 轮与一次性工具调用（world description、memory
-           consolidation），这些结构上不可能命中前缀缓存、恒为 0%，因此该聚合值会**低估** ReAct 循环自身的命中率。要看后者请用 ``llm.completion``
-           trace span 上的 ``llm.cache_hit_rate`` 。
+        该值也包含查询和工具调用。检查 ReAct 单轮命中率时，查看 ``llm.completion`` 追踪记录中的 ``llm.cache_hit_rate``。
+
+        :returns: 限制在 ``[0, 1]`` 的比值。输入总数小于或等于零时返回 ``0.0``。
+        :raises TimeoutError: Ray 环境路由查询超时，抛出 ``ray.exceptions.GetTimeoutError``。
         """
         from agentsociety2.config.llm_dispatcher import cache_hit_rate
 
@@ -624,13 +636,21 @@ class AgentSociety:
             except Exception:
                 logger.debug("Failed to set replay writer on env router", exc_info=True)
 
-        # Ensure workspace_root exists before tasks write into it.
-        self._workspace_root.mkdir(parents=True, exist_ok=True)
+        if self._resumed:
+            # Resolve the saved class on workers while the env actor starts.
+            # Fail before a tick can partially update a damaged workspace.
+            checks = [
+                check_agent_workspaces.remote(
+                    ids, str(self._workspace_root), self._agent_class_name
+                )
+                for ids in _chunked(self._agent_ids, self._batch_size)
+            ]
+            await asyncio.gather(*(self._await_ref(ref) for ref in checks))
+        else:
+            self._workspace_root.mkdir(parents=True, exist_ok=True)
+            await self._create_agent_workspaces()
 
-        # Batch-create agent workspaces (no agent objects in this process).
-        await self._create_agent_workspaces()
-
-        await self._env_router.init(self._t)
+        await self._env_router.init(self._t, resume=self._resumed)
 
         # Step-0 timeline marker: replay UI can open immediately after init,
         # even if the first agent tick has not finished writing env snapshots.
@@ -674,7 +694,10 @@ class AgentSociety:
     # 状态持久化 / resume（无状态 checkpoint）
     # ------------------------------------------------------------------
     async def to_workspace(self) -> None:
-        """Save the current environment and progress outside a tick or intervention."""
+        """保存环境和仿真进度。未设置运行目录时跳过写入。
+
+        :raises RuntimeError: 当前仿真步或干预尚未提交。
+        """
         self._require_idle_workspace()
         if self._run_dir is not None:
             await self._env_router.to_workspaces()
@@ -752,13 +775,21 @@ class AgentSociety:
         self._pending_update = None
 
     def begin_intervention(self, step_idx: int) -> None:
-        """Begin a CLI intervention before its first side effect."""
+        """在首次修改状态前标记 CLI 干预开始。
+
+        :param step_idx: 从零开始的 CLI 步骤序号，须等于已完成的步骤数。
+        :raises ValueError: 干预序号与当前进度不符。
+        :raises RuntimeError: 当前仿真步或干预尚未提交。
+        """
         if step_idx != self._completed_step_count:
             raise ValueError("Intervention must follow the completed step prefix")
         self._begin_workspace_update("intervention")
 
     async def commit_intervention(self) -> None:
-        """Save an active CLI intervention before advancing its cursor."""
+        """保存本次干预的环境状态，写入成功后推进 CLI 进度。
+
+        :raises RuntimeError: 当前没有待提交的干预。
+        """
         if self._pending_update != "intervention":
             raise RuntimeError("No intervention is pending")
         completed_step_count = self._completed_step_count + 1
@@ -772,6 +803,8 @@ class AgentSociety:
         """把 LLM token 用量与缓存命中率写到 ``run_dir/LLM_STATS.json`` 。
 
         含智能体、环境路由和提问协调器的合并快照、逐模型明细和聚合命中率。原始计数器一并保留——不同网关对 ``input`` 是否含 cache read 的口径不同，保留原值便于自行换算。
+
+        在关闭环境路由前调用。每次写入覆盖旧文件，仅统计当前进程的用量。读取路由统计出错时，``router_side.available`` 为 ``false``，总量不含路由用量。
 
         :returns: 写入的 payload；无 ``run_dir`` 时返回 ``None`` 。
         """
@@ -792,7 +825,9 @@ class AgentSociety:
             router_available, router_stats = False, {}
         else:
             router_available = True
-        helper_stats = self._helper.token_usage_snapshot() if self._helper is not None else {}
+        helper_stats = (
+            self._helper.token_usage_snapshot() if self._helper is not None else {}
+        )
         combined = merge_token_stats(agent_stats, router_stats, helper_stats)
 
         def _totals(stats: dict[str, dict[str, int]]) -> dict[str, int]:
@@ -837,7 +872,11 @@ class AgentSociety:
         return payload
 
     def mark_step_completed(self, step_idx: int) -> None:
-        """Advance the CLI cursor only for the next step in its completed prefix."""
+        """记录下一个连续完成的 CLI 步骤。
+
+        :param step_idx: 从零开始的步骤序号。重复、跳号或未设置运行目录时忽略。
+        :raises RuntimeError: 保存进度时仍有未提交的仿真步或干预。
+        """
         if self._run_dir is not None and step_idx == self._completed_step_count:
             self._require_idle_workspace()
             completed_step_count = step_idx + 1
@@ -921,6 +960,10 @@ class AgentSociety:
 
         返回的 society 的 :meth:`init` 会跳过 agent workspace 创建与 profile 重写（原 run 已存在），也不会覆盖已有的 ``SOCIETY.json`` 。
 
+        :param run_dir: 包含检查点和智能体工作区的运行目录。
+        :param env_router: 调用方为本次恢复创建的环境路由器。
+        :param service_proxy: 恢复后使用的共享服务句柄。
+        :returns: 已恢复进度的编排器。继续仿真前需调用 :meth:`init`。
         :raises FileNotFoundError: ``run_dir/SOCIETY.json`` 不存在。
         :raises ValueError: schema 不兼容或 checkpoint 损坏。
         """
@@ -965,7 +1008,7 @@ class AgentSociety:
     # Step / Run — the hot path (no agent objects held)
     # ------------------------------------------------------------------
     async def step(self, tick: int):
-        """推进一次仿真步：sync clock → 切批 ``step_agent_batch`` → env.step → 前进时钟。
+        """推进一个仿真步。智能体批次和环境模块使用相同的起始时刻，本步提交成功后才推进时钟。
 
         :param tick: 本步时间跨度（秒）。
         """
@@ -996,6 +1039,7 @@ class AgentSociety:
                         tick,
                         self._t,
                         proxy,
+                        self._batch_llm_limits.get(ids[0]),
                     )
                 )
         # Await all batches. Each batch returns {"results", "token_stats"};
@@ -1029,6 +1073,10 @@ class AgentSociety:
                     continue
                 if not isinstance(br, dict):
                     continue
+                if br.get("llm_limit") is None:
+                    self._batch_llm_limits.pop(ids[0], None)
+                else:
+                    self._batch_llm_limits[ids[0]] = br["llm_limit"]
                 if br.get("token_stats"):
                     self._token_stats = merge_token_stats(
                         self._token_stats, br["token_stats"]

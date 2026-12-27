@@ -55,6 +55,18 @@ msgstr ""
 "before interpreting results. Runs using ``--replay-disable`` do not generate replay "
 "data for this page; recovery files do not replace temporal records."
 
+#: ../../results.rst:31
+msgid ""
+"要单独测量一步的用量，在同一进程中于该步前后分别调用 ``society.all_token_stats()``，按模型对 "
+"``calls``、``input``、``output`` 和 ``cached_input`` 做差。这样能把初始化与 ``ask()`` "
+"的调用从该步中分离出来。两次采样都应在 ``close()`` 前完成。"
+msgstr ""
+"To measure one step, call ``society.all_token_stats()`` immediately before and "
+"after the step in the same process. For each model, subtract the earlier "
+"``calls``, ``input``, ``output``, and ``cached_input`` counters from the later "
+"ones. This excludes initialization and separate ``ask()`` calls. Take both "
+"snapshots before ``close()``."
+
 #: ../../results.rst:16
 msgid "在工作台查看回放"
 msgstr "Inspect replay in the workbench"
@@ -282,3 +294,15 @@ msgstr "When comparing model conditions, report the model alias, protocol, reaso
 
 msgid "每张图表保留批次计划、纳入的种子及完成回执，注明独立运行数、失败或缺答数、指标分母和误差条算法。配对比较应按相同种子对齐。用 ``pid.json`` 的起止时间和 ``LLM_STATS.json`` 的调用与 token 总量报告运行成本；发生中断时须说明计时区间。另行归档外部数据版本、自定义代码和生成图表的分析脚本。"
 msgstr "For each figure or table, keep the batch plan, included seeds and completion receipts. Report the independent run count, failures or missing answers, metric denominator and error bar calculation. Match paired conditions by seed. Use the timestamps in ``pid.json`` and the call and token totals in ``LLM_STATS.json`` to report cost, specifying the time interval for interrupted runs. Archive external data versions, custom code and the analysis script used for the figure separately."
+
+#: ../../results.rst:24
+msgid "核对模型用量"
+msgstr "Check model usage"
+
+#: ../../results.rst:27
+msgid "先用少量参与者试跑几步。比较不同设置时，固定种子、参与者和步数，按 ``models`` 对比各模型的调用次数、输入和输出 token 数。用 ``agent_side``、``router_side`` 和 ``helper_side`` 找出用量增长的环节。估算费用前，先确认网关上报的 ``input`` 是否已包含 ``cached_input``，避免重复计费。"
+msgstr "Run a few steps with a small group first. Keep the seed, participants and step count fixed across configurations. Compare calls and input and output token counts per model under ``models``. Check ``agent_side``, ``router_side`` and ``helper_side`` to locate increases. Before estimating cost, check whether the gateway includes ``cached_input`` in ``input`` to avoid counting cached tokens twice."
+
+#: ../../results.rst:29
+msgid "``LLM_STATS.json`` 的 ``scope`` 为 ``current_process``。同一进程内的多次快照会重复包含先前用量，只取最后一份。恢复实验前，先另存已有文件，后续写入会覆盖它。若 ``router_side.available`` 为 ``false``，总量缺少环境路由的用量，应注明统计不完整。"
+msgstr "The ``scope`` of ``LLM_STATS.json`` is ``current_process``. Use only the last snapshot per process because it includes earlier usage. Save a separate copy before resuming an experiment, as the next write replaces the file. If ``router_side.available`` is ``false``, totals exclude the environment router. Mark the figures as incomplete."

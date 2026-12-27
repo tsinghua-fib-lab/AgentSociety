@@ -25,6 +25,10 @@ class SimpleEnv(EnvBase):
     """
 
     def __init__(self, config: SimpleEnvConfig | dict = None):
+        """按配置的初值创建计数器。
+
+        :param config: 计数器配置对象或字典，省略时使用默认配置。
+        """
         super().__init__()
         if config is None:
             config = SimpleEnvConfig()
@@ -143,11 +147,10 @@ class SimpleEnv(EnvBase):
         }
 
     async def step(self, tick: int, t: datetime):
-        """
-        环境步骤
+        """将计数器环境的时钟同步到本步起点。
 
-        :param tick: 时间刻度
-        :param t: 当前时间
+        :param tick: 本步时间跨度（秒）。
+        :param t: 本步开始时的仿真时间。
         """
         self.t = t
         # 可以在这里添加定期事件

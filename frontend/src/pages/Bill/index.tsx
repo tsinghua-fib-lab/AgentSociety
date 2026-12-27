@@ -1,8 +1,9 @@
+import { listColumns } from '../../components/listColumns';
+import LoadError from '../../components/LoadError';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useState, useCallback } from "react";
 import { Card, Row, Col, Button, message, Space, Modal, InputNumber, Popconfirm } from "antd";
-import { ProTable, ProColumns } from "@ant-design/pro-components";
-import { ActionType } from "@ant-design/pro-table";
+import { type ActionType, ProTable, type ProColumns } from "@ant-design/pro-components";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchCustom } from "../../components/fetch";
@@ -49,6 +50,7 @@ const Page = () => {
     const [paymentUrl, setPaymentUrl] = useState('');
     const actionRef = useRef<ActionType | undefined>(undefined);
 
+    const [billsFailed, setBillsFailed] = useState(false);
     const presetAmounts = [10, 20, 50, 100, 1000];
 
     const loadResource = useCallback(async (): Promise<Account | null> => {
@@ -61,7 +63,7 @@ const Page = () => {
         console.error('Failed to load account:', error);
         message.error(t('bill.fetchAccountFailed'));
     }, [t]);
-    const { data: account, reload: fetchAccount } = useAsyncResource(
+    const { data: account, failed, loading, reload: fetchAccount } = useAsyncResource(
         loadResource, handleLoadError, null,
     );
 
@@ -209,14 +211,16 @@ const Page = () => {
     ];
 
     return (
-        <div style={{ margin: "16px" }}>
+        <div className="page-row">
+            <h1>{t('menu.bill')}</h1>
+            {failed && <LoadError retry={fetchAccount} loading={loading} />}
             <Row>
                 <Col span={24}>
                     <Card>
                         <Row justify="space-between" align="middle">
                             <Col>
                                 <Space>
-                                    <h2>{t('bill.balance')}: ￥{account?.balance ? Number(account.balance).toFixed(2) : '0.00'}</h2>
+                                    <h2>{t('bill.balance')}: {!failed && account?.balance != null ? '￥' + Number(account.balance).toFixed(2) : '—'}</h2>
                                     <Button 
                                         type="text" 
                                         icon={<SyncOutlined />} 
@@ -251,10 +255,13 @@ const Page = () => {
 
             <Row style={{ marginTop: "16px" }}>
                 <Col span={24}>
-                    <ProTable<Bill>
+                    {billsFailed && <LoadError retry={() => actionRef.current?.reload()} />}
+                    <ProTable<Bill, { item?: string }>
                         headerTitle={t('bill.table.title')}
                         actionRef={actionRef}
-                        columns={columns}
+                        className="resource-table"
+                        columns={listColumns(columns)}
+                        scroll={{ x: 720 }}
                         cardBordered
                         request={async (params) => {
                             try {
@@ -264,14 +271,18 @@ const Page = () => {
                                 if (params.pageSize) queryParams.append('limit', params.pageSize.toString());
 
                                 const res = await fetchCustom(`/api/bills?${queryParams.toString()}`);
+                                if (!res.ok) throw new Error(String(res.status));
                                 const data = await res.json();
+                                if (!Array.isArray(data.data)) throw new Error('Invalid bills list');
+                                setBillsFailed(false);
                                 return {
                                     data: data.data,
                                     success: true,
                                     total: data.total,
                                 };
                             } catch (err) {
-                                message.error('Failed to fetch bills: ' + err);
+                                setBillsFailed(true);
+                                console.error('Failed to fetch bills:', err);
                                 return { data: [], success: false };
                             }
                         }}

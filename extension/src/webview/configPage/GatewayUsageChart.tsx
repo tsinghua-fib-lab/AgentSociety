@@ -8,7 +8,7 @@ export type ChartSeries = {
   id: string;
   label: string;
   color: string;
-  values: number[];
+  values: (number | null)[];
 };
 
 export interface GatewayUsageChartProps {
@@ -18,6 +18,13 @@ export interface GatewayUsageChartProps {
   palette: VscodeThemePalette;
   height?: number;
   valueFormatter?: (n: number) => string;
+}
+
+function seriesDash(id: string): string | undefined {
+  if (id === 'output') { return '7 4'; }
+  if (id === 'cacheRead') { return '2 4'; }
+  if (id === 'cacheCreate') { return '8 3 2 3'; }
+  return undefined;
 }
 
 function smoothPath(points: Array<{ x: number; y: number }>): string {
@@ -44,13 +51,7 @@ function niceMax(max: number): number {
   return nice * magnitude;
 }
 
-/**
- * Pure SVG bar chart with hover-driven crosshair + tooltip.
- *
- * On mouse move the container finds the nearest bucket and shows a vertical
- * line plus a tooltip card listing every series value at that bucket.  This is
- * much easier to use than hunting for tiny circle datapoints.
- */
+/** Responsive history with a shared pointer and keyboard readout. */
 export function GatewayUsageChart({
   title,
   labels,
@@ -61,38 +62,35 @@ export function GatewayUsageChart({
 }: GatewayUsageChartProps) {
   const chartId = React.useId().replace(/:/g, '');
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [hoverIndex, setHoverIndex] = React.useState<number | null>(null);
-  const width = 760;
-  const padL = 56;
-  const padR = 18;
-  const padT = 18;
-  const padB = 42;
+  const [selected, setSelected] = React.useState<number | null>(null);
+  const [width, setWidth] = React.useState(640);
+  React.useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) { return; }
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(Math.max(220, Math.round(entry.contentRect.width)));
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  const hoverIndex = selected !== null && selected < labels.length ? selected : null;
+  const padL = 58;
+  const padR = 26;
+  const padT = 12;
+  const padB = 34;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
   const bucketCount = Math.max(labels.length, 1);
   const xStep = bucketCount > 1 ? innerW / (bucketCount - 1) : 0;
-  const seriesMax = Math.max(...series.flatMap((item) => item.values), 0);
+  const seriesMax = Math.max(...series.flatMap((item) => item.values.filter(value => value !== null)), 0);
   const ymax = niceMax(seriesMax);
-  const yTicks = [0, 0.25, 0.5, 0.75, 1];
-  const labelStep = bucketCount <= 8 ? 1 : Math.ceil(bucketCount / 8);
-
-  const handleMouseMove = React.useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect || bucketCount === 0) return;
-      const ratX = (e.clientX - rect.left) / rect.width;
-      const svgX = ratX * width;
-      const idx = Math.round((svgX - padL) / xStep);
-      if (idx < 0 || idx >= bucketCount) {
-        setHoverIndex(null);
-        return;
-      }
-      setHoverIndex(idx);
-    },
-    [bucketCount, xStep],
-  );
-
-  const handleMouseLeave = React.useCallback(() => setHoverIndex(null), []);
+  const ticks = series[0]?.id === 'requests' && ymax < 4 ? ymax : 4;
+  const labelStep = Math.max(1, Math.ceil((bucketCount - 1) / Math.max(1, Math.floor(innerW / 68))));
+  const selectBucket = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!xStep) { return; }
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    setSelected(Math.max(0, Math.min(bucketCount - 1, Math.round((x - padL) / xStep))));
+  };
 
   const lineX =
     hoverIndex !== null && bucketCount > 1
@@ -103,25 +101,31 @@ export function GatewayUsageChart({
     <div>
       <div
         ref={containerRef}
-        style={{
-          position: 'relative',
-          background: palette.codeBlockBackground,
-          borderRadius: 8,
-          padding: '10px 12px 8px',
-          border: `1px solid ${palette.panelBorder}`,
-          cursor: 'crosshair',
-        }}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
+        style={{ minWidth: 0 }}
       >
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          width="100%"
-          style={{ display: 'block', minHeight: 190, maxHeight: height }}
-          role="img"
+          width="100%" height={height}
+          style={{ display: 'block', cursor: 'crosshair' }}
+          role="slider" tabIndex={0}
           aria-label={title}
+          aria-valuemin={1} aria-valuemax={bucketCount}
+          aria-valuenow={(hoverIndex ?? bucketCount - 1) + 1}
+          aria-valuetext={labels[hoverIndex ?? bucketCount - 1]}
+          onPointerMove={selectBucket} onPointerDown={selectBucket}
+          onPointerLeave={() => setSelected(null)}
+          onFocus={() => setSelected(bucketCount - 1)}
+          onBlur={() => setSelected(null)}
+          onKeyDown={(e) => {
+            const index = hoverIndex ?? bucketCount - 1;
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              setSelected(Math.max(0, Math.min(bucketCount - 1, index + (e.key === 'ArrowLeft' ? -1 : 1))));
+            }
+          }}
         >
-          {yTicks.map((tick) => {
+          {Array.from({ length: ticks + 1 }, (_, n) => {
+            const tick = n / ticks;
             const y = padT + innerH * (1 - tick);
             return (
               <g key={tick}>
@@ -137,7 +141,7 @@ export function GatewayUsageChart({
                   x={padL - 9}
                   y={y + 4}
                   textAnchor="end"
-                  fontSize={11}
+                  fontSize={13}
                   fill={palette.descriptionForeground}
                 >
                   {valueFormatter(ymax * tick)}
@@ -149,12 +153,12 @@ export function GatewayUsageChart({
             const centerX = bucketCount > 1 ? padL + xStep * bucketIndex : padL + innerW / 2;
             return (
               <g key={`${label}-${bucketIndex}`}>
-                {bucketIndex % labelStep === 0 || bucketIndex === labels.length - 1 ? (
+                {(bucketIndex % labelStep === 0 && (bucketCount - 1 - bucketIndex) * xStep >= 55) || bucketIndex === labels.length - 1 ? (
                   <text
                     x={centerX}
                     y={height - 14}
                     textAnchor="middle"
-                    fontSize={11}
+                    fontSize={13}
                     fill={palette.descriptionForeground}
                   >
                     {label}
@@ -164,43 +168,51 @@ export function GatewayUsageChart({
             );
           })}
           {series.map((item) => {
-            const points = labels.map((_, index) => ({
-              x: bucketCount > 1 ? padL + xStep * index : padL + innerW / 2,
-              y: padT + innerH * (1 - (item.values[index] ?? 0) / ymax),
-            }));
-            const path = smoothPath(points);
-            const areaPath =
-              points.length > 1
-                ? `${path} L ${points[points.length - 1].x} ${padT + innerH} L ${points[0].x} ${padT + innerH} Z`
-                : '';
+            // Unknown costs break the line. A reported zero is still a real point.
+            const segments: { x: number; y: number; index: number }[][] = [];
+            item.values.forEach((value, index) => {
+              if (value === null) { return; }
+              if (!index || item.values[index - 1] === null) { segments.push([]); }
+              segments[segments.length - 1].push({
+                index,
+                x: bucketCount > 1 ? padL + xStep * index : padL + innerW / 2,
+                y: padT + innerH * (1 - value / ymax),
+              });
+            });
+            const paths = segments.map(smoothPath);
+            const areaPath = segments.map((points, i) => points.length > 1
+              ? `${paths[i]} L ${points[points.length - 1].x} ${padT + innerH} L ${points[0].x} ${padT + innerH} Z`
+              : ''
+            ).join(' ');
             return (
               <g key={item.id}>
                 <defs>
                   <linearGradient id={`${chartId}-${item.id}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={item.color} stopOpacity="0.16" />
+                    <stop offset="0%" stopColor={item.color} stopOpacity="0.11" />
                     <stop offset="100%" stopColor={item.color} stopOpacity="0" />
                   </linearGradient>
                 </defs>
                 {areaPath ? <path d={areaPath} fill={`url(#${chartId}-${item.id})`} /> : null}
                 <path
-                  d={path}
+                  d={paths.join(' ')}
                   fill="none"
                   stroke={item.color}
-                  strokeWidth={2.2}
+                  strokeWidth={2}
+                  strokeDasharray={seriesDash(item.id)}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                {points.map((point, index) => (
+                {segments.map(points => points.map(point => (
                   <circle
-                    key={`${item.id}-${index}`}
+                    key={point.index}
                     cx={point.x}
                     cy={point.y}
-                    r={labels.length <= 12 ? 3 : 2}
+                    r={hoverIndex === point.index ? 5 : labels.length <= 12 || points.length === 1 ? 3 : 0}
                     fill={item.color}
-                    stroke={palette.codeBlockBackground}
+                    stroke={palette.editorBackground}
                     strokeWidth={1.5}
                   />
-                ))}
+                )))}
               </g>
             );
           })}
@@ -219,62 +231,15 @@ export function GatewayUsageChart({
           ) : null}
         </svg>
 
-        {/* Tooltip card */}
-        {hoverIndex !== null ? (
-          <div
-            style={{
-              position: 'absolute',
-              top: 8,
-              left: lineX !== null ? `${((lineX - padL) / innerW) * 100}%` : '50%',
-              transform: 'translateX(-50%)',
-              background: palette.editorBackground,
-              border: `1px solid ${palette.panelBorder}`,
-              borderRadius: 6,
-              padding: '6px 10px',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-              pointerEvents: 'none',
-              zIndex: 2,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <Text strong style={{ fontSize: 11, display: 'block', marginBottom: 3 }}>
-              {labels[hoverIndex]}
-            </Text>
-            {series.map((item) => (
-              <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 1 }}>
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 2,
-                    background: item.color,
-                    display: 'inline-block',
-                    flexShrink: 0,
-                  }}
-                />
-                <Text type="secondary" style={{ fontSize: 10 }}>
-                  {item.label}: {valueFormatter(item.values[hoverIndex] ?? 0)}
-                </Text>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        <Space size={[14, 4]} wrap style={{ marginTop: 4 }}>
+        <Space size={[18, 6]} wrap aria-live="polite" style={{ minHeight: 28 }}>
+          {hoverIndex !== null && <Text strong>{labels[hoverIndex]}</Text>}
           {series.map((item) => (
-            <Space key={item.id} size={5}>
-              <span
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 2,
-                  background: item.color,
-                  display: 'inline-block',
-                }}
-              />
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {item.label} · {valueFormatter(item.values.reduce((sum, value) => sum + value, 0))}
-              </Text>
+            <Space key={item.id} size={6}>
+              <svg width="25" height="10" aria-hidden>
+                <path d="M1 5H24" stroke={item.color} strokeWidth={2} strokeDasharray={seriesDash(item.id)} strokeLinecap="round" />
+              </svg>
+              <Text>{item.label}</Text>
+              {hoverIndex !== null && <Text strong>{item.values[hoverIndex] === null ? '—' : valueFormatter(item.values[hoverIndex])}</Text>}
             </Space>
           ))}
         </Space>

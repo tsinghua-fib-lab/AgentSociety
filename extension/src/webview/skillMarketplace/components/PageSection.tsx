@@ -13,6 +13,7 @@ export type PageSectionProps = {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   help?: string;
+  flat?: boolean;
   extra?: React.ReactNode;
   children: React.ReactNode;
   style?: React.CSSProperties;
@@ -24,13 +25,17 @@ export function PageSection({
   title,
   subtitle,
   help,
+  flat,
   extra,
   children,
   style,
 }: PageSectionProps) {
   const { t } = useTranslation();
   return (
-    <section style={{ ...sectionShellStyle(palette), ...style }}>
+    <section style={{ ...(flat ? {
+      marginBottom: SKILL_UI.space.xl,
+      paddingTop: SKILL_UI.space.sm,
+    } : sectionShellStyle(palette)), ...style }}>
       <div
         style={{
           display: 'flex',
@@ -43,20 +48,20 @@ export function PageSection({
       >
         <div style={{ minWidth: 0, flex: '1 1 240px' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <Text strong style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+            <Text strong style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: flat ? 16 : 14 }}>
               {icon}
               {title}
             </Text>
             {help ? (
               <Tooltip title={help}>
-                <QuestionCircleOutlined style={{ fontSize: 12, color: palette.descriptionForeground }} />
+                <QuestionCircleOutlined tabIndex={0} aria-label={t('skillManagement.sectionDetails')} style={{ fontSize: flat ? 14 : 12, color: palette.descriptionForeground }} />
               </Tooltip>
             ) : null}
           </div>
           {subtitle ? (
-            <details style={{ marginTop: 4, fontSize: 12, color: palette.descriptionForeground }}>
+            <details style={{ marginTop: 4, fontSize: flat ? 14 : 12, color: palette.descriptionForeground }}>
               <summary style={{ cursor: 'pointer' }}>{t('skillManagement.sectionDetails')}</summary>
-              <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12, lineHeight: 1.55 }}>{subtitle}</Text>
+              <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: flat ? 14 : 12, lineHeight: 1.55 }}>{subtitle}</Text>
             </details>
           ) : null}
         </div>

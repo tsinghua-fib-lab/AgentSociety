@@ -1,3 +1,5 @@
+import { isValidPrice, type ModelPricingMap } from './shared/gatewayModelPricing';
+import { DEFAULT_ENV_CONFIG } from './shared/configDefaults';
 import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './services/mcpClient';
 /**
  * 配置页视图提供者 (Config Page View Provider)
@@ -5,7 +7,7 @@ import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHt
  * 在首次启动时或用户手动打开时显示配置页，引导用户填写 LLM API 密钥等必要配置，
  * 避免让用户去 Settings 页面编写 JSON 配置。
  *
- * **重要**: 配置现在保存在工作区的 .env 文件中，而不是 VSCode 设置中。
+ * 模型连接保存在工作区的 .env 文件中。后端自动启动使用 VS Code 设置。
  *
  * 关联文件：
  * - @extension/src/extension.ts - 主入口，注册命令 'aiSocialScientist.openConfigPage'
@@ -20,29 +22,23 @@ import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHt
 
 import { parseSamplingTemperature } from './shared/samplingTemperature';
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
   CLAUDE_SETTINGS_PATH,
   detectClaudeCli,
-  isClaudeCodeConfiguredByUser,
-  isClaudeCodeEnvCustomized,
-  readClaudeConfig,
-  writeClaudeConfig,
 } from './services/claudeCodeSettings';
-import { isCodexConfiguredByUser } from './services/codexSettings';
 import { fetchProviderModels } from './services/providerModels';
 import { CodexDeviceLogin, type CodexDeviceLoginState } from './services/codexDeviceLogin';
 import { inferApiKindFromBaseUrl } from './aiCli/officialEndpoints';
 import type { AiCliGatewayManager, AiCliProviderConfig } from './services/aiCliGatewayManager';
-import type { ClaudeCodeConfigValues } from './webview/configPage/claudeCodeTypes';
 import type { WebImportGatewayProviderDraft } from './services/webConfigGatewayImport';
 import { getCurrentLanguageCode, localize, syncWebviewLanguage } from './i18n';
 import type { BackendStatus, ConfigValues, WorkspaceInfo, EasyPaperConfigValues } from './webview/configPage/types';
 import { EnvManager } from './envManager';
 import { LLMValidator, PythonValidator, LLMType } from './services/llmValidator';
-import { fetchCompat, createTimeoutSignal } from './shared/fetchCompat';
 import { CONFIG_PAGE_API_VALIDATE_TIMEOUT_MS } from './services/validateTimeouts';
 import { AgentsocietyWebConfigService } from './services/agentsocietyWebConfig';
 import type { ConfigHealthStatusBar } from './services/configHealthStatus';
@@ -50,21 +46,18 @@ import {
   discoverPythonEnvironments,
   resolveAgentsocietyPython,
 } from './services/agentsocietyPythonResolver';
-import { ONBOARDING_KEYS, type DefaultLlmValidationCache } from './onboardingState';
+import { modelValidationInput } from './shared/defaultModelConfig';
+import { ONBOARDING_KEYS, hasValidatedModel, validationDigest } from './onboardingState';
 import {
   readEasyPaperConfig,
   writeEasyPaperConfig,
 } from './services/easyPaperWorkspaceConfig';
 
-const fetch = fetchCompat as unknown as typeof globalThis.fetch;
-
-const DEFAULT_LLM_API_BASE = 'https://api.openai.com/v1';
-const DEFAULT_LLM_MODEL = 'gpt-5.5';
-
 export class ConfigPageViewProvider {
   public static currentPanel: ConfigPageViewProvider | undefined;
   private static gatewayManager: AiCliGatewayManager | null = null;
   private static configHealthStatus: ConfigHealthStatusBar | null = null;
+  private validationRevision = 0;
   private static readonly viewType = 'aiSocialScientistConfigPage';
 
   public static attachGatewayManager(manager: AiCliGatewayManager): void {
@@ -90,6 +83,27 @@ export class ConfigPageViewProvider {
   private _webConfigImport: AgentsocietyWebConfigService | undefined;
   private _pendingImportedGateway: WebImportGatewayProviderDraft | undefined;
   private _disposables: vscode.Disposable[] = [];
+
+  private _webviewReady = false;
+  private _pendingNavigation?: { command: 'showGatewayUsage' | 'openSetupWizard' } | { command: 'navigateAdvanced'; tab: string };
+
+  public static showSetupWizard(context: vscode.ExtensionContext): void {
+    ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+    ConfigPageViewProvider.currentPanel?._navigate({ command: 'openSetupWizard' });
+  }
+
+  public static showGatewayUsage(context: vscode.ExtensionContext): void {
+    ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+    ConfigPageViewProvider.currentPanel?._navigate({ command: 'showGatewayUsage' });
+  }
+
+  private _navigate(target: NonNullable<ConfigPageViewProvider['_pendingNavigation']>): void {
+    if (this._webviewReady) {
+      void this._panel.webview.postMessage(target);
+    } else {
+      this._pendingNavigation = target;
+    }
+  }
 
   public static createOrShow(
     context: vscode.ExtensionContext,
@@ -129,6 +143,7 @@ export class ConfigPageViewProvider {
       String(context.extension.packageJSON.version)
     );
 
+    syncWebviewTheme(this._panel);
     syncWebviewLanguage(this._panel, () => localize('configPage.title'));
     this._panel.webview.html = this._getHtmlForWebview(this._panel.webview);
 
@@ -144,11 +159,17 @@ export class ConfigPageViewProvider {
       this._disposables
     );
 
+    this._disposables.push(vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('aiSocialScientist.backend.autoStart')) {
+        this._postAutoStart();
+      }
+    }));
+
     this._panel.webview.onDidReceiveMessage(
       async (message: {
         command: string;
         action?: string;
-        config?: Partial<ConfigValues> | ClaudeCodeConfigValues;
+        config?: Partial<ConfigValues>;
         llmType?: string;
         url?: string;
         baseUrl?: string;
@@ -160,29 +181,63 @@ export class ConfigPageViewProvider {
         role?: 'claude' | 'codex';
         provider?: unknown;
         apiKind?: 'anthropic' | 'openai';
-        pricing?: Record<string, unknown>;
+        pricing?: ModelPricingMap;
+        budget?: unknown;
         dismissed?: boolean;
         username?: string;
         password?: string;
         settings?: Record<string, boolean>;
         fingerprint?: string;
         force?: boolean;
+        guided?: boolean;
         applyClaude?: boolean;
         applyCodex?: boolean;
       }) => {
         switch (message.command) {
+          case 'selectColorTheme':
+            await vscode.commands.executeCommand('aiSocialScientist.selectColorTheme');
+            break;
           case 'requestConfig':
+            this._webviewReady = true;
+            if (this._pendingNavigation) {
+              void this._panel.webview.postMessage(this._pendingNavigation);
+              this._pendingNavigation = undefined;
+            }
             await this._sendInitialConfig();
             await this._panel.webview.postMessage({
               command: 'configPageVisibility',
               visible: this._panel.visible,
             });
             break;
+          case 'setBackendAutoStart':
+            if (typeof message.enabled === 'boolean') {
+              await this._setAutoStart(message.enabled);
+            }
+            break;
           case 'requestBackendStatus':
             await this._postOverviewStatus();
             break;
+          case 'saveLiteratureConfig': {
+            try {
+              const { literatureSearchMcpUrl, literatureSearchApiKey } = message.config as ConfigValues;
+              this._envManager.writeEnv({
+                literatureSearchMcpUrl: literatureSearchMcpUrl.trim(),
+                literatureSearchApiKey: literatureSearchApiKey.trim(),
+              });
+              await this._panel.webview.postMessage({ command: 'literatureSaveResult', success: true });
+            } catch (error) {
+              await this._panel.webview.postMessage({ command: 'literatureSaveResult', success: false, error: String(error) });
+            }
+            break;
+          }
           case 'saveConfig':
-            await this._handleSaveConfig((message.config || {}) as Partial<ConfigValues>);
+            await this._handleSaveConfig((message.config || {}) as Partial<ConfigValues>, message.guided === true);
+            break;
+          case 'initializeProject':
+            await this._initializeProject();
+            break;
+          case 'startSavedBackend':
+            await this._handleStartBackend();
             break;
           case 'startBackend':
             await this._handleStartBackend((message.config || {}) as Partial<ConfigValues>);
@@ -191,7 +246,7 @@ export class ConfigPageViewProvider {
             await this._handleValidateConfig((message.config || {}) as Partial<ConfigValues>, message.llmType, message.requestId);
             break;
           case 'validatePython':
-            await this._handleValidatePython((message.config || {}) as Partial<ConfigValues>);
+            await this._handleValidatePython((message.config || {}) as Partial<ConfigValues>, message.requestId);
             break;
           case 'discoverPythonEnvironments':
             await this._handleDiscoverPythonEnvironments();
@@ -202,14 +257,14 @@ export class ConfigPageViewProvider {
           case 'closeConfigPage':
             this._panel.dispose();
             break;
+          case 'openLiteratureLibrary':
+            await vscode.commands.executeCommand('aiSocialScientist.viewLiteratureIndex');
+            break;
           case 'openVscodeSettings':
             await vscode.commands.executeCommand('workbench.action.openSettings', '@aiSocialScientist');
             break;
           case 'openFolder':
             await vscode.commands.executeCommand('workbench.action.files.openFolder');
-            break;
-          case 'saveClaudeConfig':
-            await this._handleSaveClaudeConfig((message.config || {}) as ClaudeCodeConfigValues);
             break;
           case 'fetchClaudeModels':
             await this._handleFetchClaudeModels(
@@ -222,11 +277,6 @@ export class ConfigPageViewProvider {
               typeof message.requestId === 'number' ? message.requestId : undefined
             );
             break;
-          case 'gatewayUpdateProvider':
-            await this._handleGatewayUpdateProvider(
-              message.provider as AiCliProviderConfig
-            );
-            break;
           case 'gatewaySetRoute':
             await this._handleGatewaySetRoute(
               message.routeTarget === 'codex' ? 'codex' : 'claude',
@@ -237,9 +287,16 @@ export class ConfigPageViewProvider {
             await this._handleGatewayListProviders();
             break;
           case 'gatewaySaveProvider':
-            await this._handleGatewaySaveProvider(
-              message.provider as Partial<AiCliProviderConfig>
-            );
+          case 'gatewayUpdateProvider':
+            try {
+              if (message.command === 'gatewaySaveProvider') {
+                await this._handleGatewaySaveProvider(message.provider as Partial<AiCliProviderConfig>);
+              } else {
+                await this._handleGatewayUpdateProvider(message.provider as AiCliProviderConfig);
+              }
+            } catch {
+              this._panel.webview.postMessage({ command: 'gatewayProviderSaveFailed' });
+            }
             break;
           case 'gatewayRemoveProvider':
             await this._handleGatewayRemoveProvider(String(message.providerId ?? ''));
@@ -272,6 +329,17 @@ export class ConfigPageViewProvider {
           case 'gatewayGetUsage':
             await this._handleGatewayGetUsage();
             break;
+          case 'gatewaySaveBudget': {
+            const manager = ConfigPageViewProvider.gatewayManager;
+            try {
+              if (!manager) { throw Error('Gateway unavailable'); }
+              await manager.saveBudget(message.budget);
+              this._panel.webview.postMessage({ command: 'gatewayBudgetSaved', budget: manager.getBudgetStatus() });
+            } catch {
+              this._panel.webview.postMessage({ command: 'gatewayBudgetSaved', failed: true });
+            }
+            break;
+          }
           case 'gatewayClearUsage':
             await this._handleGatewayClearUsage();
             break;
@@ -283,9 +351,6 @@ export class ConfigPageViewProvider {
             break;
           case 'gatewaySavePricing':
             await this._handleGatewaySavePricing(message.pricing);
-            break;
-          case 'gatewayClearPricing':
-            await this._handleGatewayClearPricing();
             break;
           case 'gatewaySetFailover':
             await this._handleGatewaySetFailover(Boolean(message.enabled));
@@ -363,14 +428,15 @@ export class ConfigPageViewProvider {
             if (!fingerprint) {
               break;
             }
-            const cache: DefaultLlmValidationCache = {
-              fingerprint,
-              at: Date.now(),
-            };
-            await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, cache);
+            const revision = ++this.validationRevision;
+            const digest = await validationDigest(fingerprint);
+            if (revision === this.validationRevision) {
+              await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, digest);
+            }
             break;
           }
           case 'clearDefaultLlmValidation':
+            this.validationRevision++;
             await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, undefined);
             break;
           case 'saveEasyPaperConfig':
@@ -413,6 +479,7 @@ export class ConfigPageViewProvider {
 
     const workspaceInfo: WorkspaceInfo = {
       hasWorkspace: Boolean(workspaceFolder),
+      hasTopic: !!workspacePath && fs.existsSync(path.join(workspacePath, 'TOPIC.md')),
       workspacePath,
       envFilePath,
       hasCompletedInitialSetup,
@@ -423,11 +490,8 @@ export class ConfigPageViewProvider {
       backendHost: envConfig.backendHost || '127.0.0.1',
       backendPort: envConfig.backendPort ?? 8001,
       pythonPath: envConfig.pythonPath || '',
-      backendAutoStart: vscode.workspace
-        .getConfiguration('aiSocialScientist')
-        .get<boolean>('backend.autoStart', false),
-      llmApiBase: envConfig.llmApiBase || DEFAULT_LLM_API_BASE,
-      llmModel: envConfig.llmModel || DEFAULT_LLM_MODEL,
+      llmApiBase: envConfig.llmApiBase || DEFAULT_ENV_CONFIG.llmApiBase,
+      llmModel: envConfig.llmModel || DEFAULT_ENV_CONFIG.llmModel,
       backendLogLevel: envConfig.backendLogLevel || 'info',
       llmThinking: envConfig.llmThinking || '',
       llmTemperature: envConfig.llmTemperature ?? '',
@@ -442,21 +506,23 @@ export class ConfigPageViewProvider {
       coderLlmApiType: envConfig.coderLlmApiType as ConfigValues['coderLlmApiType'] || '',
       embeddingApiKey: envConfig.embeddingApiKey || '',
       embeddingApiBase: envConfig.embeddingApiBase || '',
-      embeddingModel: envConfig.embeddingModel || 'text-embedding-3-large',
+      embeddingModel: envConfig.embeddingModel || DEFAULT_ENV_CONFIG.embeddingModel,
       embeddingDims: envConfig.embeddingDims ?? 1024,
       literatureSearchMcpUrl:
         envConfig.literatureSearchMcpUrl || 'https://llmapi.fiblab.net/mcp/',
       literatureSearchApiKey: envConfig.literatureSearchApiKey || '',
     };
 
-    const defaultLlmValidation = this._context.workspaceState.get<DefaultLlmValidationCache>(
-      ONBOARDING_KEYS.defaultLlmValidation
-    );
+    this._postAutoStart();
+    const modelValidated = await hasValidatedModel(this._context.workspaceState, modelValidationInput(configValues));
 
+    if (modelValidated) {
+      void vscode.commands.executeCommand('setContext', 'aiSocialScientist.modelSaved', true);
+    }
     this._panel.webview.postMessage({
       command: 'initialConfig',
       config: configValues,
-      defaultLlmValidation: defaultLlmValidation ?? null,
+      modelValidated,
     });
 
     this._panel.webview.postMessage({
@@ -500,7 +566,7 @@ export class ConfigPageViewProvider {
   }
 
   public navigateToAdvancedTab(tab: 'models' | 'python' | 'literature' | 'claude' | 'easypaper'): void {
-    this._panel.webview.postMessage({ command: 'navigateAdvanced', tab });
+    this._navigate({ command: 'navigateAdvanced', tab });
   }
 
   public refreshBackendStatus(): void {
@@ -514,12 +580,9 @@ export class ConfigPageViewProvider {
   private async _sendClaudeInitialConfig(): Promise<void> {
     const cliStatus = await detectClaudeCli();
     await ConfigPageViewProvider.gatewayManager?.initialize();
-    const claudeConfig = ConfigPageViewProvider.gatewayManager?.claudeConfigForUi() ?? readClaudeConfig();
-    claudeConfig.permissionMode = vscode.workspace.getConfiguration('claudeCode').get<string>('initialPermissionMode', '');
     const codexStatus = ConfigPageViewProvider.gatewayManager?.getCodexRoutingStatus();
     this._panel.webview.postMessage({
       command: 'initialClaudeConfig',
-      config: claudeConfig,
       settingsPath: CLAUDE_SETTINGS_PATH,
       cliStatus,
       gatewayStatus: ConfigPageViewProvider.gatewayManager?.getPublicStatus(),
@@ -609,25 +672,11 @@ export class ConfigPageViewProvider {
 
   private async _handleGatewayListProviders(): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    let providers: AiCliProviderConfig[] = [];
     if (manager) {
       await manager.initialize();
-      providers = manager.getProviders();
       await manager.syncGatewayRoutesWithProviders();
     }
-    this._panel.webview.postMessage({
-      command: 'gatewayProvidersList',
-      providers,
-    });
-    if (manager) {
-      const active = manager.getActiveClaudeProvider();
-      if (active) {
-        this._panel.webview.postMessage({
-          command: 'activeProviderConfig',
-          config: manager.providerToClaudeConfig(active),
-        });
-      }
-    }
+    this._postProviders();
   }
 
   private async _handleGatewaySaveProvider(provider: Partial<AiCliProviderConfig>): Promise<void> {
@@ -664,7 +713,7 @@ export class ConfigPageViewProvider {
       codexAutoCompactLimit: provider.codexAutoCompactLimit,
       permissionMode: provider.permissionMode,
     });
-    await this._postProvidersAndActiveConfig();
+    this._postProviders();
     await this._postGatewayStatus();
     if (created.activeClaude) {
       vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
@@ -681,7 +730,7 @@ export class ConfigPageViewProvider {
     }
     const updated = await manager.updateProvider(provider.id, provider);
     await this._postGatewayStatus();
-    await this._postProvidersAndActiveConfig();
+    this._postProviders();
     if (updated.activeClaude) {
       vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
     }
@@ -690,22 +739,11 @@ export class ConfigPageViewProvider {
     }
   }
 
-  private async _postProvidersAndActiveConfig(includeClaude = true): Promise<void> {
-    const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
-      return;
-    }
+  private _postProviders(): void {
     this._panel.webview.postMessage({
       command: 'gatewayProvidersList',
-      providers: manager.getProviders(),
+      providers: ConfigPageViewProvider.gatewayManager?.getProviders() ?? [],
     });
-    const active = manager.getActiveClaudeProvider();
-    if (includeClaude && active) {
-      this._panel.webview.postMessage({
-        command: 'activeProviderConfig',
-        config: manager.providerToClaudeConfig(active),
-      });
-    }
   }
 
   private async _handleGatewayRemoveProvider(id: string): Promise<void> {
@@ -752,7 +790,7 @@ export class ConfigPageViewProvider {
     if (state.status === 'success') {
       // Refresh detection only; an explicit provider or gateway selection remains the user's choice.
       try {
-        await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin({ preserveRoute: true });
+        await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin();
         await this._postGatewayStatus();
       } catch {
         vscode.window.showWarningMessage(localize('aiCliGateway.codexLoginRefreshFailed'));
@@ -771,7 +809,7 @@ export class ConfigPageViewProvider {
     try {
       await manager.activateProvider(id, role);
       await this._postGatewayStatus();
-      await this._postProvidersAndActiveConfig();
+      this._postProviders();
       if (role === 'claude') {
         vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
       } else {
@@ -781,7 +819,7 @@ export class ConfigPageViewProvider {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(localize('aiCliGateway.toggleFailed', message));
       await this._postGatewayStatus();
-      await this._postProvidersAndActiveConfig();
+      this._postProviders();
     }
   }
 
@@ -837,7 +875,7 @@ export class ConfigPageViewProvider {
     try {
       await manager.toggleFailover(id, role);
       await this._postGatewayStatus();
-      await this._postProvidersAndActiveConfig();
+      this._postProviders();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(message);
@@ -878,7 +916,9 @@ export class ConfigPageViewProvider {
     const records = session.length > 0 ? [...persisted, ...session] : persisted;
     this._panel.webview.postMessage({
       command: 'gatewayUsageData',
+      budget: manager.getBudgetStatus(),
       records,
+      prices: this._gatewayPrices(manager),
       gatewayStatus: manager.getPublicStatus(),
     });
   }
@@ -899,44 +939,45 @@ export class ConfigPageViewProvider {
       return;
     }
     await manager.clearPersistedUsage();
-    this._panel.webview.postMessage({
-      command: 'gatewayUsageData',
-      records: [],
-    });
+    await this._postStoredGatewayUsage(manager);
   }
 
   private async _handleGatewayGetPricing(force = false): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager) {
-      this._panel.webview.postMessage({ command: 'gatewayPricingData', builtin: {}, custom: {} });
+      this._panel.webview.postMessage({ command: 'gatewayPricingData', refreshed: force, sources: [], remote: {}, custom: {} });
       return;
     }
-    const { getBuiltinPricing } = await import('./services/gatewayModelPricing');
     await manager.refreshObservedRemotePricing(force);
-    this._panel.webview.postMessage({
-      command: 'gatewayPricingData',
-      builtin: getBuiltinPricing(),
-      custom: { ...manager.getRemotePricing(), ...manager.getCustomPricing() },
-    });
+    this._postGatewayPrices(manager, 'gatewayPricingData', force);
   }
 
-  private async _handleGatewaySavePricing(pricing: unknown): Promise<void> {
-    const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager || !pricing || typeof pricing !== 'object') {
-      return;
-    }
-    const typed = JSON.parse(JSON.stringify(pricing)) as Record<string, { inputPerMillion: number; outputPerMillion: number; cacheReadPerMillion?: number; cacheCreationPerMillion?: number; cacheCreationLongPerMillion?: number }>;
-    await manager.saveCustomPricing(typed);
-    await this._handleGatewayGetPricing();
+  private _postGatewayPrices(manager: AiCliGatewayManager, command: 'gatewayPricingData' | 'gatewayPricingSaved', refreshed = false): void {
+    this._panel.webview.postMessage({ command, refreshed, budget: manager.getBudgetStatus(), ...this._gatewayPrices(manager) });
   }
 
-  private async _handleGatewayClearPricing(): Promise<void> {
+  private _gatewayPrices(manager: AiCliGatewayManager) {
+    return {
+      remote: manager.getRemotePricing(),
+      custom: manager.getCustomPricing(),
+      sources: manager.getPricingSources(),
+      configured: manager.getConfiguredPricingModelIds(),
+    };
+  }
+
+  private async _handleGatewaySavePricing(pricing?: ModelPricingMap): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
-      return;
+    try {
+      if (!manager || !pricing || typeof pricing !== 'object' || Array.isArray(pricing) ||
+          Object.entries(pricing).some(([id, price]) => !id.trim() || !isValidPrice(price))) {
+        throw new Error('Invalid gateway pricing');
+      }
+      // Local saves must not wait for either remote catalog.
+      await manager.saveCustomPricing(pricing);
+      this._postGatewayPrices(manager, 'gatewayPricingSaved');
+    } catch {
+      this._panel.webview.postMessage({ command: 'gatewayPricingSaved', failed: true });
     }
-    await manager.clearCustomPricing();
-    await this._handleGatewayGetPricing();
   }
 
   private async _handleGatewaySetFailover(enabled: boolean): Promise<void> {
@@ -984,19 +1025,6 @@ export class ConfigPageViewProvider {
    * Write Claude Code permission defaults to user settings.
    * These keys are machine-scoped and cannot be stored in workspace settings.
    */
-  private async _applyClaudeCodePermissionSettings(permissionMode?: string): Promise<void> {
-    const mode = (permissionMode || '').trim();
-    const claudeCfg = vscode.workspace.getConfiguration('claudeCode');
-    const target = vscode.ConfigurationTarget.Global;
-    if (mode === 'bypassPermissions') {
-      await claudeCfg.update('allowDangerouslySkipPermissions', true, target);
-      await claudeCfg.update('initialPermissionMode', 'bypassPermissions', target);
-      return;
-    }
-    await claudeCfg.update('allowDangerouslySkipPermissions', undefined, target);
-    await claudeCfg.update('initialPermissionMode', undefined, target);
-  }
-
   private async _handleRestartCodexCli(): Promise<void> {
     await this._restartCodexCli(true);
   }
@@ -1105,43 +1133,6 @@ export class ConfigPageViewProvider {
     }
   }
 
-  private async _handleSaveClaudeConfig(config: ClaudeCodeConfigValues): Promise<void> {
-    try {
-      const manager = ConfigPageViewProvider.gatewayManager;
-      const active = manager?.getActiveClaudeProvider();
-      if (active && manager) {
-        await manager.updateProvider(active.id, {
-          ...active,
-          baseUrl: config.baseUrl,
-          apiKey: config.apiKey,
-          model: config.model,
-          sonnetModel: config.sonnetModel,
-          opusModel: config.opusModel,
-          fableModel: config.fableModel,
-          haikuModel: config.haikuModel,
-          permissionMode: config.permissionMode,
-        });
-      } else if (manager?.getPublicStatus().enabled) {
-        await manager.syncUpstreamFromClaudeConfig(config);
-      } else {
-        writeClaudeConfig(config);
-      }
-
-      await this._applyClaudeCodePermissionSettings(config.permissionMode);
-
-      this._panel.webview.postMessage({ command: 'claudeSaveResult', success: true });
-      await this._postGatewayStatus();
-      await this._postOverviewStatus();
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      this._panel.webview.postMessage({
-        command: 'claudeSaveResult',
-        success: false,
-        error: message,
-      });
-    }
-  }
-
   private async _handleStartCasdoorDeviceAuth(): Promise<void> {
     this._cancelCasdoorDeviceAuth();
     const service = new AgentsocietyWebConfigService();
@@ -1149,12 +1140,14 @@ export class ConfigPageViewProvider {
     try {
       const imported = await service.importConfig({
         onDeviceAuthStarted: (info) => {
+          if (this._webConfigImport !== service) { return; }
           this._panel.webview.postMessage({
             command: 'casdoorDeviceAuthStarted',
             ...info,
           });
         },
         onPolling: () => {
+          if (this._webConfigImport !== service) { return; }
           this._panel.webview.postMessage({ command: 'casdoorDeviceAuthPolling' });
         },
       });
@@ -1165,7 +1158,6 @@ export class ConfigPageViewProvider {
       this._panel.webview.postMessage({
         command: 'webConfigImported',
         config: imported.config,
-        claudeConfig: imported.claudeConfig,
         easyPaperConfig: imported.easyPaperConfig,
         gatewayProvider: imported.gatewayProvider
           ? { ...imported.gatewayProvider, apiKey: '' }
@@ -1174,8 +1166,6 @@ export class ConfigPageViewProvider {
         modelOptions: imported.modelOptions,
         defaults: imported.defaults,
         authPath: imported.authPath,
-        codexConfiguredByUser: isCodexConfiguredByUser(),
-        claudeConfiguredByUser: isClaudeCodeConfiguredByUser(),
       });
     } catch (err) {
       if (this._webConfigImport !== service) {
@@ -1230,7 +1220,7 @@ export class ConfigPageViewProvider {
         targets,
       });
       this._pendingImportedGateway = undefined;
-      await this._postProvidersAndActiveConfig(targets.claude);
+      this._postProviders();
       await this._postGatewayStatus();
       this._panel.webview.postMessage({
         command: 'webConfigApplyResult',
@@ -1304,18 +1294,59 @@ export class ConfigPageViewProvider {
     }
   }
 
+  private _autoStartSetting() {
+    const settings = vscode.workspace.getConfiguration('aiSocialScientist');
+    return {
+      enabled: settings.get<boolean>('backend.autoStart', false),
+      workspace: settings.inspect<boolean>('backend.autoStart')?.workspaceValue !== undefined,
+    };
+  }
+
+  private _postAutoStart(error?: string): void {
+    void this._panel.webview.postMessage({
+      command: 'backendAutoStart', ...this._autoStartSetting(), error,
+    });
+  }
+
+  private async _setAutoStart(enabled: boolean): Promise<void> {
+    // Respect existing project overrides without copying them to user settings.
+    const target = this._autoStartSetting().workspace
+      ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+    try {
+      await vscode.workspace.getConfiguration('aiSocialScientist').update('backend.autoStart', enabled, target);
+      this._postAutoStart();
+    } catch (error) {
+      this._postAutoStart(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private async _postOverviewStatus(): Promise<void> {
     const backendStatus = await vscode.commands.executeCommand<BackendStatus>('aiSocialScientist.getBackendStatus');
     this._panel.webview.postMessage({
       command: 'backendStatus',
       backendStatus,
-      claudeCodeCustomized: isClaudeCodeEnvCustomized(),
     });
   }
 
-  private async _handleSaveConfig(config: Partial<ConfigValues>): Promise<void> {
+  private async _initializeProject(): Promise<void> {
+    const command = 'projectInitializationResult';
+    try {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!folder) { throw new Error(localize('configPage.noWorkspace')); }
+      const success = fs.existsSync(path.join(folder, 'TOPIC.md')) ||
+        await vscode.commands.executeCommand<boolean>('aiSocialScientist.initProject');
+      this._panel.webview.postMessage({ command, success: success === true });
+    } catch (err) {
+      this._panel.webview.postMessage({ command, success: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  private async _handleSaveConfig(config: Partial<ConfigValues>, guided: boolean): Promise<void> {
     try {
       await this._saveConfigInternal(config);
+      if (config.llmModel?.trim() && await hasValidatedModel(this._context.workspaceState, modelValidationInput(config))) {
+        void vscode.commands.executeCommand('setContext', 'aiSocialScientist.modelSaved', true);
+      }
       const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       const hasTopic = !!(workspacePath && fs.existsSync(path.join(workspacePath, 'TOPIC.md')));
       this._panel.webview.postMessage({
@@ -1323,7 +1354,7 @@ export class ConfigPageViewProvider {
         success: true,
         needsInit: !hasTopic,
       });
-      if (!hasTopic && (config.llmApiKey ?? '').trim()) {
+      if (!guided && !hasTopic && (config.llmApiKey ?? '').trim()) {
         void vscode.window
           .showInformationMessage(
             localize('extension.onboarding.afterSaveInit'),
@@ -1347,9 +1378,9 @@ export class ConfigPageViewProvider {
   }
 
 
-  private async _handleStartBackend(config: Partial<ConfigValues>): Promise<void> {
+  private async _handleStartBackend(config?: Partial<ConfigValues>): Promise<void> {
     try {
-      await this._saveConfigInternal(config);
+      if (config) { await this._saveConfigInternal(config); }
 
       const success = await vscode.commands.executeCommand<boolean>(
         'aiSocialScientist.startBackend',
@@ -1387,7 +1418,7 @@ export class ConfigPageViewProvider {
       backendPort: config.backendPort,
       pythonPath: config.pythonPath,
       llmApiBase: config.llmApiBase,
-      llmModel: (config.llmModel ?? '').trim() || DEFAULT_LLM_MODEL,
+      llmModel: (config.llmModel ?? '').trim() || DEFAULT_ENV_CONFIG.llmModel,
       backendLogLevel: config.backendLogLevel,
       llmThinking: config.llmThinking,
       llmTemperature: config.llmTemperature,
@@ -1408,12 +1439,6 @@ export class ConfigPageViewProvider {
       literatureSearchApiKey: config.literatureSearchApiKey,
     });
 
-    if (typeof config.backendAutoStart === 'boolean') {
-      await vscode.workspace
-        .getConfiguration('aiSocialScientist')
-        .update('backend.autoStart', config.backendAutoStart, vscode.ConfigurationTarget.Global);
-    }
-
     const llmKey = (config.llmApiKey ?? '').trim();
     if (llmKey) {
       await this._context.globalState.update(ONBOARDING_KEYS.hasCompletedInitialSetup, true);
@@ -1425,7 +1450,7 @@ export class ConfigPageViewProvider {
    */
   private async _handleValidateConfig(config: Partial<ConfigValues>, llmType: string = 'default', requestId?: number): Promise<void> {
     const validator = new LLMValidator();
-    const defaultModel = (config.llmModel ?? '').trim() || DEFAULT_LLM_MODEL;
+    const defaultModel = (config.llmModel ?? '').trim() || DEFAULT_ENV_CONFIG.llmModel;
 
     let apiKey: string = '';
     let apiBase: string = '';
@@ -1441,7 +1466,7 @@ export class ConfigPageViewProvider {
       case 'embedding':
         apiKey = config.embeddingApiKey || '';
         apiBase = config.embeddingApiBase || '';
-        model = config.embeddingModel || 'text-embedding-3-large';
+        model = config.embeddingModel || DEFAULT_ENV_CONFIG.embeddingModel;
         validationType = LLMType.Embedding;
         break;
       default: // default LLM
@@ -1492,7 +1517,7 @@ export class ConfigPageViewProvider {
   /**
    * 处理 Python 环境验证请求
    */
-  private async _handleValidatePython(config: Partial<ConfigValues>): Promise<void> {
+  private async _handleValidatePython(config: Partial<ConfigValues>, requestId?: number): Promise<void> {
     const validator = new PythonValidator();
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const resolved = resolveAgentsocietyPython({
@@ -1507,6 +1532,7 @@ export class ConfigPageViewProvider {
     this._panel.webview.postMessage({
       command: 'validationResult',
       llmType: 'python',
+      requestId,
       success: result.success,
       error: result.error || null,
     });
@@ -1707,7 +1733,7 @@ export class ConfigPageViewProvider {
     #root { min-height: 100vh; }
   </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
   <div id="root"></div>
   <script nonce="${nonce}">window.__AS_LANG__=${JSON.stringify(lang)};</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>

@@ -196,3 +196,23 @@ def test_fatal_truncation_not_usable_tool() -> None:
         )
     else:
         assert out is not None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "literal <think>keep this</think> text",
+        'example: ```json\n{"nested": 1}\n```',
+        '<tool_call>{"name":"read"}</tool_call>',
+        "<|im_start|>assistant",
+    ],
+)
+def test_clean_json_preserves_protocol_like_string_contents(value):
+    expected = {"message": value}
+    assert loads_llm_json(json.dumps(expected)) == expected
+
+
+@pytest.mark.parametrize("value", ["北京", "hello", 'say "hello"', "a\\b", "two words"])
+def test_missing_comma_preserves_complete_string_values(value):
+    text = '{"message":' + json.dumps(value) + ' "receiver_id":2}'
+    assert loads_llm_json(text) == {"message": value, "receiver_id": 2}

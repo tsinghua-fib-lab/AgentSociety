@@ -176,11 +176,11 @@ const router = createBrowserRouter([
 
 const theme: ThemeConfig = {
     token: {
-        colorPrimary: "#0000CC",
-        colorInfo: "#0000CC",
-        borderRadius: 16,
+        colorPrimary: "#1754ac",
+        colorInfo: "#1754ac",
+        borderRadius: 7,
         colorBgContainer: "#FFFFFF",
-        colorBgLayout: "#FFFFFF",
+        colorBgLayout: "#f4f6f9",
     },
     components: {
         Layout: {
@@ -203,7 +203,7 @@ const App = () => {
     return (
         <ConfigProvider
             theme={theme}
-            locale={i18n.language === 'en' ? enUS : zhCN}
+            locale={i18n.resolvedLanguage === 'en' ? enUS : zhCN}
         >
             <RouterProvider router={router} />
         </ConfigProvider>

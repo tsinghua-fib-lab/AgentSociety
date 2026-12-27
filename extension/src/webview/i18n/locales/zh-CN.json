@@ -1,6 +1,13 @@
 {
   "initConfig": {
     "add": "添加",
+    "participants": "参与者",
+    "participantName": "参与者姓名",
+    "participantIdAt": "第 {{row}} 行参与者 ID",
+    "participantNameAt": "第 {{row}} 行参与者姓名",
+    "removeParticipant": "删除第 {{row}} 行参与者",
+    "addParticipant": "添加参与者",
+    "removeAt": "删除第 {{row}} 项",
     "loading": "加载配置中...",
     "title": "实验初始化配置",
     "subtitle": "配置实验的环境模块和 Agent 参数",
@@ -22,54 +29,36 @@
     "cancel": "取消",
     "parameters": "参数配置",
     "noAgents": "暂无 Agent 配置",
-    "kwargs": "Kwargs 参数",
     "removeAgent": "确定删除此 Agent？",
     "moduleConfig": "环境模块配置",
     "agentConfig": "Agent 配置",
-    "moduleType": "模块类型：{{type}}",
     "parameterCount_other": "{{count}} 个参数"
   },
   "simSettings": {
     "title": "模拟环境配置",
-    "description": "配置用于检验该假设的模拟环境设置",
-    "descriptionDetail": "配置将用于检验该假设的模拟实验中的智能体类和环境模块。这些设置定义了用于验证研究假设的模拟环境。",
+    "description": "选择参与实验的智能体和环境模块。",
     "custom": "自定义",
     "builtin": "内置",
     "agentClasses": {
-      "title": "智能体类",
-      "description": "选择将参与模拟以检验该假设的智能体类。",
-      "placeholder": "选择智能体类（可多选）",
-      "hint": "点击卡片查看完整描述",
-      "viewDescription": "查看描述",
-      "selected": "已选择",
-      "available": "可用"
+      "title": "智能体类"
     },
     "envModules": {
-      "title": "环境模块",
-      "description": "选择将用于创建检验该假设的模拟环境的环境模块。",
-      "placeholder": "选择环境模块（可多选）",
-      "hint": "点击卡片查看完整描述",
-      "viewDescription": "查看描述",
-      "selected": "已选择",
-      "available": "可用"
+      "title": "环境模块"
     },
     "save": "保存设置",
-    "loadDefaults": "重置为默认值",
     "saved": "设置已保存",
     "loading": "正在加载智能体类和环境模块...",
-    "note": {
-      "title": "说明：",
-      "text1": "选中的智能体类和环境模块定义了将用于检验和验证该假设的模拟环境。",
-      "text2": "这些设置决定了将参与模拟的智能体类型以及它们将交互的环境条件。",
-      "text3": "保存模拟设置时会自动写入对应配置文件。"
-    },
     "descriptionModal": {
       "title": "描述",
       "noDescription": "暂无描述"
     },
     "close": "关闭",
-    "add": "添加",
-    "remove": "移除"
+    "search": "搜索名称、类名或说明",
+    "unknown": "当前不可用",
+    "empty": "未找到匹配项",
+    "offline": "没有可用项目，请检查后端连接后重试。",
+    "details": "查看 {{name}} 说明",
+    "onlySelected": "仅看已选"
   },
   "chat": {
     "title": "AI 助手",
@@ -123,16 +112,14 @@
     "loading": "正在加载预填充参数...",
     "error": "错误",
     "refresh": "刷新",
-    "openConfigFile": "打开 prefill_params.json",
-    "introHintTitle": "本页能做什么",
-    "introHintBody": "选中模块后可直接编辑预填参数并保存，或复制 init_config 片段粘到实验配置。自定义模块还能测试与打开源码。",
-    "searchPlaceholder": "搜索类...",
-    "noClasses": "未找到类",
-    "selectClass": "从左侧选择一个模块，查看说明并编辑预填参数",
+    "openConfigFile": "参数文件",
+    "searchPlaceholder": "搜索名称或类名",
+    "noClasses": "没有匹配的结果",
+    "selectClass": "选择环境或智能体查看详情",
     "classInfo": {
       "className": "类名",
       "kind": "类型",
-      "description": "描述",
+      "description": "说明",
       "prefillParams": "预填充参数",
       "noPrefillParams": "此类未配置预填充参数",
       "hasPrefill": "已配置预填充参数",
@@ -152,10 +139,10 @@
       "backendDisconnected": "后端服务未连接，请先启动后端服务"
     },
     "dirty": "未保存",
-    "clear": "清空预填",
+    "clear": "清空",
     "openSource": "打开源码",
     "unsavedConfirm": "当前预填参数尚未保存，确定离开吗？",
-    "editorHint": "写入 .agentsociety/prefill_params.json，供实验配置与助手预填使用。",
+    "editorHint": "保存后，创建实验时会自动填入这些参数。",
     "filter": {
       "all": "全部",
       "prefill": "已预填",
@@ -173,11 +160,6 @@
       "hint": "复制可粘贴到 init_config.json 的模块/智能体条目",
       "success": "已复制到剪贴板"
     },
-    "snippet": {
-      "title": "init_config 片段预览",
-      "hint": "按当前编辑器内容生成，保存预填后仍可直接粘贴进实验初始化配置。"
-    },
-    "catalogHint": "点选模块查看说明、编辑预填并复制配置片段",
     "backend": {
       "offlineTitle": "后端未启动",
       "offlineBody": "环境与智能体列表需要后端服务。需要启动后端，或打开配置页检查 Python / API Key。",
@@ -185,7 +167,115 @@
       "openConfig": "打开配置页",
       "started": "后端已启动，正在加载模块…",
       "startFailed": "启动后端失败，请打开配置页检查环境"
-    }
+    },
+    "example": "填入示例",
+    "docs": "使用说明",
+    "edit": "预填参数",
+    "preview": "配置片段",
+    "resetSearch": "清除筛选",
+    "catalog": {
+      "CommonsTragedyEnv": {
+        "name": "公地悲剧",
+        "summary": "共享资源的开采与分配。当总需求超过存量时，按比例分配资源。"
+      },
+      "CommonsTragedyAgent": {
+        "name": "公地悲剧",
+        "summary": "在公地悲剧中根据角色和当前情境做出决策。"
+      },
+      "EconomySpace": {
+        "name": "经济活动",
+        "summary": "管理智能体的资产、收入、支出和交易。"
+      },
+      "EndowmentEffectEnv": {
+        "name": "禀赋效应",
+        "summary": "比较拥有物品前后的估值差异。"
+      },
+      "EventSpace": {
+        "name": "行为事件",
+        "summary": "记录智能体的活动，查询活动进度。"
+      },
+      "GlobalInformationEnv": {
+        "name": "公共信息",
+        "summary": "向仿真中的智能体提供共享信息。"
+      },
+      "ImplicitAssociationTestEnv": {
+        "name": "内隐联想测验",
+        "summary": "通过分类任务观察概念之间的内隐关联。"
+      },
+      "MobilitySpace": {
+        "name": "城市出行",
+        "summary": "查询地点和路线，模拟智能体在城市中的移动。"
+      },
+      "PrisonersDilemmaEnv": {
+        "name": "囚徒困境",
+        "summary": "让参与者同时选择合作或背叛，比较不同策略的收益。"
+      },
+      "PrisonersDilemmaAgent": {
+        "name": "囚徒困境",
+        "summary": "在囚徒困境中根据角色和当前情境做出决策。"
+      },
+      "PublicGoodsEnv": {
+        "name": "公共物品博弈",
+        "summary": "观察参与者如何在个人收益和公共投入之间分配资源。"
+      },
+      "PublicGoodsAgent": {
+        "name": "公共物品博弈",
+        "summary": "在公共物品博弈中根据角色和当前情境做出决策。"
+      },
+      "ReputationGameEnv": {
+        "name": "声誉博弈",
+        "summary": "模拟捐赠决策，观察声誉变化对后续行为的影响。"
+      },
+      "SelfEnhancementEnv": {
+        "name": "自我提升效应",
+        "summary": "观察参与者在评价自己时的倾向。"
+      },
+      "SelfReferenceEffectEnv": {
+        "name": "自我参照效应",
+        "summary": "比较与自身相关的信息和其他信息对记忆的影响。"
+      },
+      "SimpleSocialSpace": {
+        "name": "社交通信",
+        "summary": "支持智能体之间直接收发消息。"
+      },
+      "SocialMediaSpace": {
+        "name": "社交媒体",
+        "summary": "模拟发帖、评论、点赞和关注等互动。"
+      },
+      "TrustGameEnv": {
+        "name": "信任博弈",
+        "summary": "模拟委托与返还资金的过程，观察信任和互惠行为。"
+      },
+      "TrustGameAgent": {
+        "name": "信任博弈",
+        "summary": "在信任博弈中根据角色和当前情境做出决策。"
+      },
+      "VolunteerDilemmaEnv": {
+        "name": "志愿者困境",
+        "summary": "观察参与者是否愿意承担个人成本，为群体创造收益。"
+      },
+      "VolunteerDilemmaAgent": {
+        "name": "志愿者困境",
+        "summary": "在志愿者困境中根据角色和当前情境做出决策。"
+      },
+      "WeatherEnvironment": {
+        "name": "天气与温度",
+        "summary": "为入门实验提供天气和温度查询工具。"
+      },
+      "LLMDonorAgent": {
+        "name": "捐赠决策",
+        "summary": "根据角色信息和声誉做出捐赠决策。"
+      },
+      "SpecialistAgent": {
+        "name": "领域专家",
+        "summary": "根据配置的专业背景回答问题。"
+      },
+      "PersonAgent": {
+        "name": "社会个体",
+        "summary": "结合个人档案、记忆和环境信息决定下一步行动。"
+      }
+    },
+    "examplePlaceholder": "示例 · 尚未填入"
   },
   "replay": {
     "rows": {
@@ -270,10 +360,26 @@
       "status": "实验状态",
       "refresh": "刷新",
       "step": "步骤 {{current}} / {{total}}",
-      "stepTooltip": "步骤 {{step}} - {{time}}"
+      "stepTooltip": "步骤 {{step}} - {{time}}",
+      "previous": "上一步",
+      "next": "下一步",
+      "play": "播放",
+      "pause": "暂停",
+      "seek": "选择回放步骤",
+      "speed": "播放速度"
     },
     "map": {
-      "loadFailed": "地图加载失败"
+      "loadFailed": "地图加载失败",
+      "find": "查找智能体或 ID",
+      "environment": "环境",
+      "close": "关闭智能体详情",
+      "random": "随机布局",
+      "geo": "地理位置",
+      "visible": "显示 {{total}} 个智能体",
+      "zoom": "缩放 {{zoom}}",
+      "empty": "暂无智能体数据",
+      "emptyHint": "检查实验是否记录了智能体状态。",
+      "coordinate": "坐标"
     },
     "placeholder": {
       "noLocation": "暂无位置数据",
@@ -289,18 +395,19 @@
     "refreshTimeline": "刷新时间轴"
   },
   "configPage": {
+    "loadErrorTitle": "配置页加载失败",
+    "loadErrorHint": "请重新加载窗口后重试。如果仍然失败，请重新打开配置页。",
     "title": "AI Social Scientist 配置",
     "subtitle": "配置保存至工作区 .env",
     "advancedConfig": "高级配置",
     "loading": "加载中…",
     "envFileLoaded": "配置文件：{{path}}",
     "webImport": {
-      "button": "从 AgentSociety Web 导入",
-      "buttonSignedIn": "从 AgentSociety Web 导入（已登录）",
+      "button": "使用推荐配置",
       "cachedTooltip": "已缓存登录凭据：{{path}}。点击可重新导入或换账号。",
-      "deviceTitle": "正在通过 Casdoor 登录",
+      "deviceTitle": "登录 AgentSociety Web",
       "userCode": "验证码",
-      "openedLogin": "请复制登录地址到浏览器打开，并按页面提示完成授权。授权后插件会自动读取现有 API Key 和模型列表并填入表单。",
+      "openedLogin": "打开登录页，按提示输入验证码。授权后回到这里，确认推荐配置。",
       "loginUrl": "登录地址",
       "openLogin": "打开登录页",
       "copyCode": "复制验证码",
@@ -308,18 +415,16 @@
       "codeCopied": "验证码已复制",
       "linkCopied": "登录地址已复制",
       "cancel": "取消",
-      "success": "已导入 AgentSociety Web 配置",
+      "success": "已导入推荐配置",
       "successDesc": "配置已填入表单，请检查后保存。",
       "successWithAuthPath": "配置已填入表单，请检查后保存。登录凭据已缓存到 {{path}}",
       "failed": "导入失败",
       "cachedAt": "登录凭据：{{path}}",
       "cachedShort": "已缓存登录",
-      "confirmTitle": "确认导入配置",
-      "confirmDesc": "确认后：Gateway 供应商立即写入；仿真 LLM 只预填表单，需在「保存配置」步写入 .env；EasyPaper 仅填入表单，请在 EasyPaper 步保存（跳过则不会落盘）。",
+      "confirmTitle": "确认推荐配置",
+      "confirmDesc": "确认后将保存网关供应商。仿真模型和 EasyPaper 配置会预填到各自的表单，需分别保存。",
       "confirmApply": "确认导入",
       "confirmCancel": "取消",
-      "prominentTitle": "导入配置（推荐）",
-      "prominentDesc": "Fiblab 用户可直接从 AgentSociety Web 拉取 API Key、模型与文献 MCP 配置，并自动创建名为 Fiblab 的 Gateway 供应商。跳过此步可手动填写后续配置。",
       "sectionSimulation": "仿真 LLM",
       "sectionGateway": "CLI Gateway 供应商",
       "sectionEasyPaper": "EasyPaper（可选）",
@@ -329,31 +434,34 @@
       "successWithGateway": "已保存供应商「{{name}}」并应用勾选的 CLI；仿真与 EasyPaper 配置已填入表单。",
       "gatewayApplyInvalid": "Gateway 供应商未正确保存 API Key，请保留当前窗口并重试。",
       "applyTimeout": "确认导入超时。配置可能已写入——可关闭对话框继续，或重试一次。",
-      "overwriteWarningTitle": "检测到已有的 Codex / Claude Code 配置",
-      "overwriteWarningDesc": "已有配置默认保留，可分别选择要更新的工具。",
-      "applyTargets": "选择要应用的 CLI",
+      "applyTargets": "同时更新本机工具（可选）",
       "applyClaude": "应用到 Claude Code",
       "applyCodex": "应用到 Codex",
-      "inventoryHint": "供应商会保存到管理列表。未勾选的 CLI 保留原有配置和权限设置。"
+      "inventoryHint": "默认保留本机配置。勾选后会切换对应工具的模型和连接。",
+      "connecting": "正在连接 AgentSociety Web…",
+      "copyFailed": "无法访问剪贴板，请选中文字手动复制。",
+      "retry": "重新登录"
     },
     "llm": {
-      "cardTitle": "默认 LLM",
-      "requiredTag": "必填",
-      "presetLabel": "快速选择",
+      "customConnection": "自定义连接",
+      "defaultConnection": "沿用默认连接",
+      "editConnection": "编辑连接",
+      "hideConnection": "收起连接",
+      "keySaved": "已填入密钥",
+      "cardTitle": "默认模型",
+      "presetLabel": "服务商",
       "presetOpenai": "OpenAI 官方",
       "presetFiblab": "Fiblab LLM API（LiteLLM）",
-      "presetFiblabHint": "与文献 MCP 使用同一套虚拟 Key；API 地址为 https://llmapi.fiblab.net/v1，支持拉取模型列表。",
+      "presetFiblabHint": "填写 Fiblab 虚拟密钥，可与文献 MCP 共用。",
       "presetCustom": "自定义",
       "fetchModels": "获取模型",
-      "fetchModelsHint": "填写地址与 Key 后获取供应商模型列表；也可直接输入模型 ID。",
       "modelsCount": "{{count}} 个候选",
-      "apiKey": "LLM API 密钥",
-      "apiKeyRequired": "LLM API 密钥 *",
-      "apiKeyRequiredHint": "用于默认对话、分析等核心功能",
+      "apiKey": "API 密钥",
+      "apiKeyRequiredHint": "在服务商控制台创建密钥，确认它有权访问所选模型。",
       "apiKeyPlaceholder": "请输入 API 密钥",
-      "apiBase": "LLM API 基础URL",
-      "apiBasePlaceholder": "默认值：https://api.openai.com/v1",
-      "modelName": "LLM 模型名称",
+      "apiBase": "API 地址",
+      "apiBasePlaceholder": "粘贴服务商提供的 API 地址",
+      "modelName": "模型",
       "modelPlaceholder": "选择模型或输入模型 ID",
       "thinking": "推理模式",
       "thinkingHint": "跟随默认保持服务原有行为。开启或关闭时发送所选格式的控制参数。保存后重启后端，新建实验生效。",
@@ -364,7 +472,7 @@
       "presetMinimax": "MiniMax（国内）",
       "presetSiliconflow": "硅基流动",
       "presetOpenrouter": "OpenRouter",
-      "presetBailianHint": "请使用与 API Key 同地域的地址；工作区专属域名可直接在 Base URL 中填写。",
+      "presetBailianHint": "北京地址需要北京地域的密钥。其他地域或使用工作区专属域名时，请修改 API 地址。",
       "modelRequired": "请选择或输入模型 ID"
     },
     "advancedValidation": {
@@ -379,79 +487,142 @@
       "clickToValidate": "点击验证",
       "statusIdleShort": "未验证"
     },
-    "sections": {
-      "inheritHintShort": "留空则沿用上方默认 LLM 的 API Key 与地址。",
-      "specializedModels": "专用模型"
-    },
     "pageTabs": {
-      "simulation": "仿真 LLM",
-      "specialized": "专用与运行",
+      "simulation": "仿真模型",
+      "specialized": "模型与运行环境",
       "literature": "文献 MCP",
       "cli": "Claude / Codex",
       "simulationIntroTitle": "仿真后端使用的默认大模型",
-      "simulationIntroBody": "保存后写入工作区 .env，供 AgentSociety 实验与后端调用。与下方 CLI 网关配置相互独立。",
-      "literatureIntroTitle": "学术文献检索",
-      "literatureIntroBody": "填写文献服务地址和 LiteLLM 密钥，然后点击「验证配置」。连接成功后，即可检索论文、阅读原文和查找引用段落。"
+      "simulationIntroBody": "保存后写入工作区 .env，供实验与后端使用。CLI 网关单独配置。",
+      "overview": "概览"
     },
+    "colorTheme": "切换插件配色",
     "setupGuide": {
+      "optionalSettings": "设置其他功能",
+      "importQuestion": "第一次使用，怎么选？",
+      "importHelp": "选「使用推荐配置」，登录后即可查看平台推荐的模型，无需提前在网页上设置。想用自己的 API 密钥，请选「手动配置」。",
+      "simulationQuestion": "没有找到想用的模型？",
+      "providerHelp": "选择发放密钥的服务商，保留自动填好的地址。列表中没有时选「自定义」，粘贴服务商给出的 API 地址。",
+      "keyHelp": "在服务商控制台找到 API 密钥，复制后粘贴到密钥栏。密钥可以用于消费账户额度，请勿分享。",
+      "modelHelp": "点击「获取模型」刷新列表。也可以直接输入服务商提供的模型 ID，按回车确认。密钥或地址有误时，点「上一步」修改。",
+      "models": "单独配置代码生成",
+      "embedding": "设置向量模型",
       "wizardTitle": "配置向导",
-      "wizardSubtitle": "可先导入现有配置，或逐步手动完成；可随时切换「全部设置」。",
-      "openWizard": "配置向导",
       "exitWizard": "全部设置",
-      "rerunWizard": "重新运行配置向导",
-      "exitWizardHint": "进入完整配置页，可直接改某一项",
-      "rerunWizardHint": "从「⋯」菜单进入；适合新同事或想再走一遍引导时",
-      "title": "推荐配置顺序",
-      "subtitle": "可先导入现有配置，或逐步手动完成核心配置。",
-      "stepImport": "导入配置",
-      "stepSimulation": "仿真 LLM",
-      "stepSave": "保存配置",
-      "stepBackend": "启动后端",
-      "stepLiterature": "文献 MCP",
-      "stepEasypaper": "EasyPaper",
-      "stepCli": "CLI 网关",
-      "optionalHint": "文献 MCP、EasyPaper 与 Claude/Codex 网关可在需要时再配置。",
-      "actionPrev": "上一步",
-      "actionNext": "下一步",
-      "actionSkip": "跳过",
-      "actionSave": "保存并继续",
-      "actionSaveAndStart": "保存并启动后端",
-      "actionValidate": "验证并继续",
+      "rerunWizard": "打开配置向导",
       "actionManual": "手动配置",
-      "actionFinish": "完成",
-      "actionFinishOverview": "完成并进入总览",
-      "actionSkipFinish": "跳过并完成",
-      "dontShowAgain": "下次打开配置页时不再显示向导（推荐；可随时从 ⋯ 重新运行）",
-      "saveReviewHint": "确认无误后点击「保存并继续」，配置将写入工作区 .env。",
-      "intro": {
-        "import": {
-          "title": "从 AgentSociety Web 导入配置",
-          "body": "登录后自动拉取 LiteLLM Key、默认模型与文献 MCP，并创建 Gateway 供应商 Fiblab。不需要可点「跳过」或「手动配置」逐步填写。"
+      "actionPrev": "上一步",
+      "importLabel": "选择方式",
+      "simulationLabel": "测试模型",
+      "saveLabel": "保存配置",
+      "backendLabel": "本地服务",
+      "importTitle": "你想怎么连接模型？",
+      "importHint": "先连接仿真模型，再保存到项目。研究主题、后端和其他工具可以稍后设置。",
+      "webHint": "登录 AgentSociety Web，确认推荐的模型和账号密钥。",
+      "manualHint": "使用模型服务商提供的 API Key。",
+      "simulationTitle": "选择一个对话模型",
+      "baseHint": "选择服务商自动填入地址，也可以粘贴服务商提供的 API 地址。",
+      "keyHint": "确认服务商后，粘贴从控制台复制的 API 密钥。",
+      "modelHint": "选择模型，或输入模型 ID 后按回车。",
+      "testHint": "确认模型名后再验证。插件会向服务商发送测试消息，可能产生少量费用。",
+      "retryHint": "核对服务商、密钥和模型权限后重试。重试会再次发送测试消息。",
+      "checkedHint": "这个模型已通过验证。可以继续，也可以换一个模型再试。",
+      "actionValidate": "发送测试消息",
+      "retry": "重新验证",
+      "review": "确认配置",
+      "saveTitle": "模型已连接",
+      "saveHint": "保存后，插件会把模型和密钥写入当前项目的 {{file}}。请勿分享这个文件。",
+      "actionSave": "保存并继续",
+      "topicTitle": "你想研究什么问题？",
+      "topicHint": "点击「填写研究主题」，在编辑器顶部写下研究问题。按回车创建研究目录和 TOPIC.md。",
+      "topicExample": "例如，通勤时间会影响居民的出行选择吗？",
+      "initialize": "填写研究主题",
+      "initPending": "尚未完成初始化。可以重新填写，或稍后从项目侧栏初始化。",
+      "later": "稍后填写",
+      "backendTitle": "要启动本地服务吗？",
+      "backendHint": "启动后就可以使用技能和实验回放。只想先浏览项目，也可以稍后启动。",
+      "start": "启动后端",
+      "laterStart": "稍后启动",
+      "retryStart": "重新启动",
+      "python": "检查 Python 环境",
+      "runningTitle": "后端已在运行",
+      "runningHint": "配置已保存。如果更换了模型，请重启后端以加载新配置。",
+      "finish": "继续选择功能",
+      "doneTitle": "接下来想做什么？",
+      "doneHint": "选择一项，跟着高亮提示逐步设置。只用基础功能时，直接回到概览即可。",
+      "overview": "回到概览",
+      "literature": "检索文献",
+      "easypaper": "用 EasyPaper 写作",
+      "claude": "连接 Claude / Codex",
+      "credentialsLabel": "连接信息",
+      "credentialsTitle": "核对服务商、地址和密钥",
+      "credentialsReady": "已填入地址和密钥。确认它们来自同一个服务商，下一步将获取可用模型。",
+      "credentialsQuestion": "在哪里找密钥和地址？",
+      "useCurrent": "继续使用当前连接",
+      "chooseModel": "下一步，选模型",
+      "returnWizard": "返回向导",
+      "stopHints": "关闭引导",
+      "next": "下一步",
+      "actions": {
+        "environment": "选择标为兼容的环境，或粘贴 Python 可执行文件的完整路径。请指定解释器文件，不要只填文件夹。",
+        "coder": "默认用仿真模型写代码。想保持默认可返回向导。需要其他模型时，先点「单独配置」。",
+        "validate": {
+          "python": "点击「验证」检查 Python 和 agentsociety2 是否可用。检查通过后，向导会指向保存按钮。",
+          "literature": "点击「验证连接」。成功后会显示可检索记录数和可用工具数。",
+          "models": "使用独立模型时，点击模型旁的「验证」发送测试请求，可能产生少量费用。沿用仿真模型时可以直接关闭引导。",
+          "embedding": "点击「验证」测试向量模型，可能产生少量费用。若返回维度不匹配，请对照模型说明修改。"
         },
-        "simulation": {
-          "title": "填写仿真用大模型",
-          "body": "实验与后端会读取工作区 .env 中的 API 地址、密钥和模型名。可先选预设，再点「获取模型」确认可用。"
-        },
-        "save": {
-          "title": "保存到工作区",
-          "body": "配置写入当前项目的 .env 后才会被 CLI 与后端使用。请确认上方信息无误后保存。"
-        },
-        "backend": {
-          "title": "启动本地后端",
-          "body": "后端提供 Agent 技能、实验 API 与回放等服务。可先选择/验证 Python，再启动。若后端已在运行，点「下一步」仍会保存对本步的修改（如 Python 路径）。"
-        },
-        "literature": {
-          "title": "文献检索（可选）",
-          "body": "做文献综述时可配置 Fiblab MCP 网关；Key 通常与上方 LLM 相同。不需要可点「跳过」。"
-        },
-        "easypaper": {
-          "title": "EasyPaper（可选）",
-          "body": "使用 /easypaper 生成论文时需配置 LLM 与可选 VLM，保存后写入 easypaper_config.yaml。Web 导入只会预填此处；点「跳过」不会保存。可从仿真 LLM 复制配置。"
-        },
-        "cli": {
-          "title": "Claude / Codex（可选）",
-          "body": "若使用 Claude Code 或 Codex CLI，可在此配置供应商与本地网关。仅跑实验可跳过。完成后默认进入状态总览（Gateway 优先）；勾选「不再显示向导」后下次将直接打开总览。"
-        }
+        "save": "确认验证已通过，点击页头的「保存」。若按钮不可用，请先配置仿真模型。返回向导不会自动保存。",
+        "writing": "点击复制按钮沿用仿真模型，或填写单独的服务商、密钥和写作模型。",
+        "vision": "只写文字可以跳过。需要检查 PDF 版面时，开启视觉模型并选择支持图片的模型。",
+        "savePaper": "点击本页下方的保存按钮，单独保存 EasyPaper 配置。",
+        "client": "先选 Claude Code 或 Codex。已有可用的本机配置且希望直连时，可以直接返回向导，无需修改。",
+        "provider": "需要切换服务商时，添加或编辑供应商，填写地址、密钥和模型，再保存。已经有合适的供应商可直接继续。",
+        "routing": "需要网关转发时再打开该工具的代理开关。保留直连时，工具会继续使用自己的连接。",
+        "scan": "点击扫描，查找当前环境里的 Python。已有解释器路径时，可以直接进入下一步。",
+        "literatureSearchMcpUrl": "粘贴文献服务提供的 MCP 地址，保留完整路径。这里需要检索服务的地址，和仿真模型的 API 地址不同。",
+        "literatureSearchApiKey": "填写已开通文献检索权限的 LiteLLM 虚拟密钥。已有密钥可以保留。",
+        "saveLiterature": "点击页头的「保存文献配置」。只保存地址和密钥，无需启动仿真后端。若没有改动，可以直接返回。",
+        "coderConnection": "使用同一服务商时可沿用仿真连接。换服务商时展开连接设置，填写配套的地址和密钥。",
+        "coderLlmModel": "选择支持代码生成的对话模型，或输入模型 ID 后按回车。暂时保留采样与推理的默认值。",
+        "vectorConnection": "向量模型把文本转换成一组数字，便于查找相似内容。换服务商时，展开连接设置并填写地址和密钥。",
+        "embeddingModel": "选择服务商标为 Embedding 的模型。列表中没有时，可手动输入完整模型 ID。",
+        "embeddingDims": "查阅模型说明中的输出维度。例如，模型每次返回 1024 个数，这里就填 1024。更换模型后要重新核对。",
+        "llmModelName": "确认写作模型支持对话，并核对上方的地址和密钥。这里的选择只用于 EasyPaper。",
+        "primary": "在供应商列表中，给刚才选择的工具指定主供应商。核对工具名称，避免改动另一项。",
+        "verified": "验证通过。点击下一步找到保存按钮。修改已验证的内容后，请重新验证。"
+      },
+      "importScope": "登录后核对推荐的模型。已有 Claude Code 或 Codex 配置时，保留两项不勾选，继续用原来的连接。",
+      "modelChoice": "先选支持对话的模型。向量模型用于检索，稍后单独设置。暂时不确定推理模式和温度时，保留默认值。",
+      "failureQuestion": "测试失败，先检查哪里？",
+      "accessHelp": "401 或 403 通常与凭据或权限有关。返回上一步，核对地址、密钥和所属地域，再确认账号有权使用该模型。",
+      "limitHelp": "如果提示 429，先检查额度和请求频率。短时间请求太多时，稍等再试。",
+      "networkHelp": "如果超时或找不到模型，检查网络、服务地址和完整的模型 ID。不要把密钥贴进对话。",
+      "saveQuestion": "保存后会影响哪些设置？",
+      "saveScope": "仿真使用这个模型。代码生成默认沿用它，已单独设置的模型会保留。Claude Code 和 Codex 可使用各自的连接。",
+      "saveHelp": "保存失败时，检查当前项目目录和配置文件是否可写。后端已在运行时，修改配置后要重启才会生效。",
+      "topicLabel": "研究主题",
+      "topicQuestion": "研究主题以后能改吗？",
+      "topicHelp": "在项目树展开「研究话题」，右键 TOPIC.md 并选择「打开源文件」即可修改。稍后填写时，从项目树选择初始化项目。",
+      "existingTopicTitle": "项目已有研究主题",
+      "existingTopicHint": "已找到 TOPIC.md。继续下一步会保留已有内容。",
+      "backendQuestion": "什么时候要检查 Python？",
+      "pythonHelp": "第一次在本机运行，或启动失败时，先检查 Python。选择已安装 agentsociety2 的解释器，验证并保存，再返回这里启动。",
+      "backendHelp": "只看文件时可以稍后启动。启动失败时，在命令面板中搜索 AI Social Scientist 的后端日志，检查环境和端口。",
+      "autoPython": "未指定解释器",
+      "doneLabel": "选配",
+      "saved": "模型已保存",
+      "topicReady": "已有研究主题",
+      "topicLater": "主题待填写",
+      "backendReady": "后端运行中",
+      "backendLater": "后端未启动",
+      "uses": {
+        "python": "选择运行后端的解释器",
+        "literature": "连接文献库，按主题查论文",
+        "models": "让编程任务使用另一个模型",
+        "embedding": "按语义匹配相近的文本",
+        "easypaper": "配置写作模型和 PDF 版面检查",
+        "claude": "保留直连，或通过网关切换模型"
       }
     },
     "readiness": {
@@ -474,20 +645,21 @@
       "metricModel": "仿真模型",
       "metricModelOk": "已通过连通性验证",
       "metricGateway": "CLI 网关",
-      "gatewayOn": "运行中 :{{port}}",
+      "gatewayOn": "运行中 · 端口 {{port}}",
       "modelMissing": "未填写",
       "modelUnset": "未指定"
     },
     "overview": {
       "backend": "后端服务",
-      "backendRunning": "运行中 :{{port}}",
+      "backendRunning": "运行中 · 端口 {{port}}",
       "backendStopped": "未启动",
-      "backendStoppedHint": "点击启动"
+      "backendStoppedHint": "选择 Python 环境后即可启动。"
     },
     "backend": {
-      "autoStartTitle": "启动行为",
-      "autoStartLabel": "打开工作区后自动启动本地后端",
-      "autoStartHint": "启用后，插件完成加载且工作区配置有效时会静默启动后端；关闭时仍可从状态面板手动启动。"
+      "autoStartLabel": "后端自动启动",
+      "autoStartHint": "用户设置 · 下次打开已配置密钥的项目时生效，不影响当前服务。",
+      "workspaceHint": "工作区设置 · 仅影响下次打开此工作区，不影响当前服务。",
+      "autoStartFailed": "无法保存后端自动启动设置"
     },
     "metrics": {
       "noWorkspace": "未打开工作区",
@@ -662,19 +834,17 @@
     },
     "resetWorkspaceDefaults": "重置工作区配置",
     "dashboard": {
-      "editConfig": "修改配置",
-      "editConfigHint": "日常先看上方 Gateway / 后端状态；改供应商、密钥或 Python 时再展开（默认打开 CLI 网关）。",
       "gatewayTrend": "近 7 日 Gateway 请求",
       "requestsSeries": "请求数",
-      "claudeUsageTitle": "Claude 用量趋势",
-      "claudeUsageSubtitle": "近 7 日通过 CLI 网关记录的输入/输出 tokens",
+      "claudeUsageTitle": "近 7 天网关用量",
       "claudeInputSeries": "输入 tokens",
       "claudeOutputSeries": "输出 tokens",
       "claudeInputTotal": "输入 {{count}}",
       "claudeOutputTotal": "输出 {{count}}",
-      "claudeUsageEmpty": "暂无用量记录。通过 Claude Code 发起请求后将在此显示趋势曲线。"
+      "claudeUsageEmpty": "暂无请求。启用代理后，Claude Code 和 Codex 的用量会显示在这里。",
+      "services": "运行状态",
+      "details": "查看明细"
     },
-    "resetClaudeDefaults": "重置 Claude 配置",
     "resetPersonAgentDefaults": "恢复 PersonAgent 默认",
     "resetPersonAgentDefaultsHint": "已恢复表单默认值；点击「保存配置」后才会写入 .env 并清除相关覆盖项。",
     "saveHint": "Claude 需同时填写 API Key 与 Base URL 才会一并保存",
@@ -712,9 +882,17 @@
     },
     "literature": {
       "title": "学术文献检索",
-      "hint": "通过 LiteLLM 检索馆藏、查阅全文和提取证据。",
-      "validateConfig": "验证配置",
-      "validateSuccess": "验证成功"
+      "hint": "连接共享馆藏，让研究助手检索论文、查阅原文和核对引用。",
+      "library": "打开文献库",
+      "validateConfig": "验证连接",
+      "ready": "已保存到工作区，尚未验证连接。",
+      "checking": "正在检查检索权限和馆藏状态…",
+      "connected": "已连接",
+      "records": "可检索 {{records}} 条记录",
+      "tools": "{{count}} 个可用工具",
+      "draft": "尚未保存，文献库仍使用原配置。",
+      "save": "保存文献配置",
+      "saved": "已保存"
     },
     "noWorkspace": "未检测到工作区",
     "noWorkspaceHint": "请先打开项目文件夹。API Key 会保存到该文件夹的 .env；未打开文件夹时无法保存。推荐顺序：打开文件夹 → 配置并保存 LLM → 初始化工作区 → 启动后端。",
@@ -723,28 +901,24 @@
     "revalidate": "重新验证",
     "validating": "验证中...",
     "coder": {
+      "inherited": "沿用仿真模型",
+      "customize": "单独配置",
       "shortTitle": "代码生成",
       "title": "代码生成 LLM",
-      "hint": "用于代码生成的专用模型，可留空并沿用上方默认 LLM 配置",
-      "apiKey": "代码生成 LLM API 密钥",
-      "apiKeyPlaceholder": "可留空，沿用上方默认 LLM 密钥",
-      "apiBase": "代码生成 LLM API 基础 URL",
-      "apiBasePlaceholder": "可留空，使用上方默认 LLM API 地址",
-      "model": "代码生成 LLM 模型",
-      "modelPlaceholder": "留空则沿用上方 LLM 模型（当前：{{model}}）",
+      "hint": "选择写代码时使用的模型，留空沿用仿真模型。",
+      "apiKeyPlaceholder": "可留空，沿用默认 LLM 密钥",
+      "apiBasePlaceholder": "可留空，使用默认 LLM API 地址",
+      "modelPlaceholder": "留空则沿用默认 LLM 模型（当前：{{model}}）",
       "thinking": "推理模式",
-      "thinkingHint": "代码生成是 token 消耗的大头，关闭推理通常在这里收益最明显。留空则沿用上方默认 LLM 的取值。"
+      "thinkingHint": "留空沿用默认模型的推理设置。关闭推理可减少代码生成时的用量。"
     },
     "advanced": {
       "embedding": {
         "shortTitle": "Embedding",
         "title": "Embedding 模型",
-        "hint": "用于文本嵌入（API Key/API URL 可留空并沿用上方默认 LLM 配置）",
-        "apiKey": "Embedding API 密钥",
-        "apiKeyPlaceholder": "可留空，沿用上方默认 LLM 密钥",
-        "apiBase": "Embedding API 基础 URL",
-        "apiBasePlaceholder": "可留空，使用上方默认 LLM API 地址",
-        "model": "Embedding 模型名称",
+        "hint": "设置文本嵌入模型及其向量维度。",
+        "apiKeyPlaceholder": "可留空，沿用默认 LLM 密钥",
+        "apiBasePlaceholder": "可留空，使用默认 LLM API 地址",
         "modelPlaceholder": "默认值：text-embedding-3-large",
         "dims": "向量维度",
         "dimsPlaceholder": "1024"
@@ -773,20 +947,18 @@
       "saveSuccessNextInit": "已写入 .env。若尚未初始化，请到侧栏点击「初始化工作区」。"
     },
     "linkedPlaceholders": {
-      "apiKey": "可留空，沿用上方默认 LLM 密钥（{{status}}）",
-      "apiBase": "可留空，沿用上方默认 LLM API 地址（当前：{{base}}）",
+      "apiKey": "可留空，沿用默认 LLM 密钥（{{status}}）",
+      "apiBase": "可留空，沿用默认 LLM API 地址（当前：{{base}}）",
       "configured": "已填写",
       "notConfigured": "未填写"
     },
     "validation": {
       "failed": "验证失败，请检查 API 密钥和基础 URL",
       "emptyApiKey": "API Key 或 Base URL 为空",
-      "needsApiKey": "请先填写当前项 API Key，或在上方填写默认 LLM API Key",
-      "needsApiBase": "请先填写当前项 API URL，或在上方填写默认 LLM API URL",
+      "needsApiKey": "请先填写当前项 API Key，或在「仿真模型」中填写默认 LLM API Key",
+      "needsApiBase": "请先填写当前项 API URL，或在「仿真模型」中填写默认 LLM API URL",
       "literatureUrlRequired": "请输入 LiteLLM 文献 MCP 地址",
-      "literatureValidateSuccess": "学术文献检索配置验证成功",
-      "literatureValidateSuccessDesc": "已调用 {{tool}}，验证了 {{count}} 个读者工具，馆藏可检索记录 {{records}} 条。",
-      "literatureAuthRequired": "需要输入 API Key",
+      "literatureAuthRequired": "填写有文献检索权限的密钥后即可验证。",
       "literatureAuthInvalid": "API Key 无效或已过期",
       "literatureGatewayError": "学术文献检索网关不可用（HTTP {{status}}）。请确认 MCP 地址正确，且 Key 已开通学术文献检索权限。",
       "invalidKey": "API Key 无效或已过期",
@@ -814,7 +986,12 @@
       "coderFormat": "代码生成控制格式",
       "formatHint": "按接口文档选择参数格式；Messages 使用原生 thinking。额外请求体中的其他字段会保留。"
     },
-    "openWorkspace": "打开文件夹"
+    "openWorkspace": "打开文件夹",
+    "more": "更多设置",
+    "resetHint": "当前表单将恢复默认值。点击保存后才会写入工作区。",
+    "openBackend": "打开服务",
+    "startBackend": "启动服务",
+    "saveWorkspace": "保存 .env"
   },
   "easyPaperConfig": {
     "infoTitle": "EasyPaper（可选功能）",
@@ -838,7 +1015,6 @@
     "validationFailed": "请检查表单",
     "required": "请填写此项",
     "vlmProvider": "VLM 接口类型",
-    "visionHint": "模型列表来自供应商，可能同时包含文本、图像等模型。请选择支持图像输入的模型；模型 ID 按当前服务填写。",
     "copyLlmConnection": "复制上方 LLM 的连接信息",
     "loadFailed": "EasyPaper 配置读取失败"
   },
@@ -874,11 +1050,100 @@
     "installLocationHint": "选择技能安装位置：工作区（仅当前项目）或全局（所有项目可用）"
   },
   "skillManagement": {
+    "galleryView": "卡片视图",
+    "listView": "列表视图",
+    "viewMode": "显示方式",
+    "catalog": {
+      "daily-guidance": {
+        "title": "日程规划",
+        "summary": "安排智能体一天的活动，根据实际进展调整后续计划。"
+      },
+      "economic-reasoning": {
+        "title": "经济决策",
+        "summary": "结合收入、物价、税收和交易机会，帮助智能体做出消费与交易决策。"
+      },
+      "event": {
+        "title": "行为事件",
+        "summary": "启动或停止一项活动，查看智能体当前的行为状态。"
+      },
+      "mobility": {
+        "title": "城市出行",
+        "summary": "查找附近的地点，选择目的地，让智能体沿城市路网出行。"
+      },
+      "social-media": {
+        "title": "社交互动",
+        "summary": "浏览动态、搜索话题，通过发帖、评论和关注与其他智能体互动。"
+      },
+      "agentsociety-analysis": {
+        "title": "实验分析",
+        "summary": "比较实验组，绘制图表，整理支撑研究结论的证据。"
+      },
+      "agentsociety-create-agent": {
+        "title": "创建智能体",
+        "summary": "为实验设计新的智能体类型，或调整现有智能体的行为。"
+      },
+      "agentsociety-create-dataset": {
+        "title": "发布数据集",
+        "summary": "打包和校验数据集，发布到 AgentSociety 供其他研究复用。"
+      },
+      "agentsociety-create-env-module": {
+        "title": "构建环境模块",
+        "summary": "为仿真添加环境规则和可供智能体调用的工具。"
+      },
+      "agentsociety-experiment-config": {
+        "title": "配置实验",
+        "summary": "根据研究假设生成实验配置，检查参数并修正配置文件。"
+      },
+      "agentsociety-hypothesis": {
+        "title": "研究假设",
+        "summary": "提炼可检验的研究假设，设计实验组和对照组。"
+      },
+      "agentsociety-literature-search": {
+        "title": "文献检索",
+        "summary": "查找期刊论文和预印本，核对原文并保存引用。"
+      },
+      "agentsociety-paper-review": {
+        "title": "论文评审",
+        "summary": "模拟多位审稿人独立评阅论文，汇总修改建议。"
+      },
+      "agentsociety-research-pipeline": {
+        "title": "研究流程",
+        "summary": "接续上次研究，查看当前阶段，确定下一步任务。"
+      },
+      "agentsociety-run-experiment": {
+        "title": "运行实验",
+        "summary": "启动仿真、跟踪运行进度，或停止正在进行的实验。"
+      },
+      "agentsociety-scan-modules": {
+        "title": "查找模块",
+        "summary": "查看工作区里可用的智能体和环境模块，核对模块名称。"
+      },
+      "agentsociety-use-dataset": {
+        "title": "使用数据集",
+        "summary": "搜索和预览外部数据集，选取合适的数据用于实验。"
+      },
+      "docx": {
+        "title": "Word 文档",
+        "summary": "阅读、撰写和编辑 Word 文档。"
+      },
+      "pdf": {
+        "title": "PDF 文档",
+        "summary": "提取文本与表格，合并或拆分 PDF 文件。"
+      },
+      "pptx": {
+        "title": "演示文稿",
+        "summary": "阅读、创建和修改 PowerPoint 演示文稿。"
+      },
+      "xlsx": {
+        "title": "电子表格",
+        "summary": "整理表格数据，编辑工作簿和公式。"
+      }
+    },
     "title": "技能管理",
     "subtitle": "管理已安装技能、远程市场与 MCP。市场源与 Token 在页头「设置」中统一配置。",
-    "subtitleAgent": "仿真运行时已安装技能：内置、环境模块与工作区。",
-    "subtitleClaude": "Claude / Codex 目录中的已安装技能与扩展模板。",
-    "subtitleIntegrations": "将 MCP 同步到 Claude Code 与 Codex；文献检索来自工作区配置。",
+    "subtitleAgent": "仿真中的智能体会按需使用这些技能。",
+    "subtitleClaude": "将模板同步到当前项目，或管理已安装的 Claude 技能。",
+    "subtitleIntegrations": "连接外部工具，选择 Claude Code 或 Codex 使用它们。",
     "agentTabIntroTitle": "Agent 运行时技能",
     "agentTabIntroBody": "此处与模拟运行时可发现的技能目录保持一致。「内置」随软件提供；「环境」由环境模块提供；「工作区」包含您导入或从市场安装的技能。目录项均可按需被模型选择，无需手动启停。",
     "claudeTabIntroTitle": "Claude 目录技能",
@@ -928,10 +1193,9 @@
     },
     "marketplaceErr": {
       "noSources": "当前未配置任何 GitHub 市场源。",
-      "noSourcesAgent": "尚未配置 Agent 技能市场源。请点击技能市场里「Agent 市场源设置」，添加 GitHub 仓库列表；安装位置为工作区下的 custom/skills。",
-      "noSourcesClaude": "尚未配置 Claude 技能市场源。请点击「Claude 市场源设置」添加仓库（与 Agent 侧配置相互独立）；安装位置为 .claude/skills。",
       "network": "暂时无法连接到技能市场，请检查网络后重试。",
-      "sourceFailed": "来源「{{source}}」暂时无法加载，请稍后重试。"
+      "sourceFailed": "来源「{{source}}」暂时无法加载，请稍后重试。",
+      "rateLimit": "GitHub 请求已达限额。稍后刷新，或在「市场源」中配置 GitHub Token。"
     },
     "marketplaceLoadIssues": "加载提示",
     "statEnabledAgent": "运行时",
@@ -940,9 +1204,15 @@
     "statMarketplace": "市场",
     "statClaude": "Claude",
     "searchPlaceholder": "搜索技能...",
-    "agentSkillsTab": "运行时",
-    "claudeCodeSkillsTab": "Claude",
-    "marketplaceTab": "市场",
+    "allSources": "全部来源",
+    "importLocal": "导入技能",
+    "scanProject": "扫描工作区",
+    "syncTemplates": "同步全部模板",
+    "sourceSettings": "市场源",
+    "reviewUpdate": "查看更新",
+    "agentSkillsTab": "仿真技能",
+    "claudeCodeSkillsTab": "Claude 技能",
+    "marketplaceTab": "技能市场",
     "loading": "加载中...",
     "refresh": "刷新",
     "workspace": "工作区",
@@ -973,11 +1243,15 @@
     "agentSkillsCount": "共 {{count}} 项",
     "claudeCodeSkillsCount": "共 {{count}} 项",
     "marketplaceSkillsCount": "共 {{count}} 个可用技能",
-    "noAgentSkills": "暂未发现可用的 Agent 技能，请稍后刷新或查看上方提示",
+    "runtimeUnavailable": "无法加载运行时技能",
+    "openConfiguration": "打开配置",
+    "retry": "重试",
+    "refreshAllShort": "刷新全部",
+    "noAgentSkills": "还没有运行时技能。可从工作区扫描、导入文件或浏览市场。",
     "noClaudeCodeSkills": "暂未发现 Claude 目录技能或内置模板，可先尝试从市场安装或同步模板",
     "noMarketplaceSkills": "当前没有可用的市场条目（请检查配置与网络提示）",
-    "noMarketplaceSkillsAgent": "Agent 市场当前没有可用条目。请确认已在「Agent 市场源设置」中配置源，并查看上方加载说明或网络提示。",
-    "noMarketplaceSkillsClaude": "Claude 市场当前没有可用条目。请确认已在「Claude 市场源设置」中配置源（与 Agent 侧无关），并查看上方说明。",
+    "noMarketplaceSkillsAgent": "暂无仿真技能。可从 AgentSociety 示例开始，或添加自己的仓库。",
+    "noMarketplaceSkillsClaude": "暂无可用技能。选择市场源，或添加自己的仓库。",
     "viewDocumentation": "在编辑器打开 SKILL.md",
     "scanAgentSkills": "扫描工作区 Agent 技能",
     "syncExtensionSkills": "将内置模板复制到当前项目",
@@ -1026,12 +1300,9 @@
     "updateAvailable": "可更新",
     "updateTo": "更新到 v{{version}}",
     "detailInstalledVersion": "本地版本",
-    "sourcesConfigHint": "粘贴仓库链接（GitHub / GitLab / Gitee）或 owner/repo，需要时再填技能目录，添加后立即保存。",
     "addSource": "添加源",
-    "noSources": "暂无配置的市场源",
     "sourceOwner": "所有者",
     "sourceRepo": "仓库名",
-    "sourceBranch": "分支",
     "sourcePath": "技能目录",
     "sourcePlatform": "平台",
     "sourceBaseUrl": "自定义域名（可选）",
@@ -1044,32 +1315,29 @@
     "diffAdded": "新增 {{count}}",
     "diffDeleted": "删除 {{count}}",
     "diffModified": "修改 {{count}}",
-    "sourcesConfigHintWithDefault": "已加载内置源。粘贴仓库链接可添加来源；删除后可恢复内置源。",
-    "resetToDefault": "恢复内置源",
-    "resetToDefaultTooltip": "将配置重置为内置默认源（anthropics/skills、obra/superpowers、affaan-m/everything-claude-code）",
     "isDefaultSource": "内置",
     "helpTooltip": "查看使用帮助",
     "helpTitle": "技能管理使用指南",
     "helpAgentTabTitle": "Agent 运行时技能",
     "helpAgentTabDesc": "管理 Agent 模拟运行时使用的技能。",
     "helpAgentTabDescFull": "此处与模拟运行时可发现的技能目录保持一致。「内置」随软件提供；「环境」由环境模块提供；「工作区」包含您导入或从市场安装的技能。所有目录项都可供模型按需选择，无需手动启停。",
-    "helpAgentZones": "分区说明：「运行时内置」随后端提供；「环境模块技能」随环境模块加载；「工作区技能」在 custom/skills/；底部「远程仓库」用于从 GitHub 等安装。",
-    "helpClaudeZones": "分区说明：「扩展附带模板」需同步到工作区；「当前项目」是已安装技能；底部「远程仓库」用于浏览安装。",
-    "helpVersionManage": "agentsociety-* 技能可在卡片「更多」中创建快照或恢复快照；内置技能更新通过“将内置模板复制到当前项目”完成。",
+    "helpAgentZones": "按来源筛选内置、环境或工作区技能。点击名称查看详情，右侧菜单可以打开文件。",
+    "helpClaudeZones": "按来源筛选模板、工作区或用户目录。与模板同名的项目副本会合并显示，用户目录中的副本单独列出。",
+    "helpVersionManage": "通过技能右侧的更多菜单创建或恢复快照。「同步全部模板」会把所有内置模板复制到当前项目。",
     "helpAgentEnable": "按需激活：目录中的技能始终可供选择，模型会在每一步自行决定是否使用。",
-    "helpAgentImport": "导入：从本地文件夹导入新的 Agent 技能。",
-    "helpAgentScan": "扫描工作区：重新扫描工作区目录，发现新增的技能。",
+    "helpAgentImport": "用「导入技能」从本地文件夹添加技能。",
+    "helpAgentScan": "手动复制了技能文件后，选择「扫描工作区」重新发现技能。",
     "helpClaudeTabTitle": "Claude 目录技能",
     "helpClaudeTabDesc": "管理写入 Claude 配置目录的技能。",
     "helpClaudeTabDescFull": "展示合并列表：扩展自带的模板排在前面，可使用「同步到工作区」拷贝到当前项目；其余为您本机已有的技能文件夹。同步不会删除您已从市场安装的其它技能。",
-    "helpClaudeSync": "同步到工作区：将扩展附带的模板拷贝到当前项目。",
+    "helpClaudeSync": "点击单个模板右侧的同步按钮可只复制该模板。",
     "helpClaudeToggle": "启用/关闭：控制 Claude 是否加载该技能目录。",
     "helpClaudeDelete": "永久删除：从磁盘删除技能文件，不可恢复。如只想暂时不用，请使用「关闭」。",
     "helpMarketplaceTitle": "技能市场",
     "helpMarketplaceDesc": "从远程仓库发现和安装技能。",
     "helpMarketplaceInstall": "安装：选择安装为 Agent 技能（custom/skills）或 Claude 技能（.claude/skills）。",
-    "helpMarketplaceSources": "页头「设置」里粘贴仓库链接添加市场源。Claude 默认已有内置源；GitHub 限流时在同一弹窗底部填写 Token。",
-    "helpMarketplaceUpdate": "已安装技能有新版本时卡片显示「可更新」，按钮会写明目标版本。",
+    "helpMarketplaceSources": "在页头的「市场源」里添加仓库。遇到 GitHub 限流时，可在同一窗口中填写令牌。",
+    "helpMarketplaceUpdate": "选择「查看更新」比较本地与远程版本，再决定是否更新。",
     "autoRefresh": "自动刷新",
     "autoRefreshOn": "开启自动刷新（每 5 秒）",
     "autoRefreshOff": "关闭自动刷新",
@@ -1081,17 +1349,16 @@
     "optional": "可选",
     "saveToken": "保存 Token",
     "tokenSaved": "GitHub Token 已保存",
-    "sourcesList": "市场源列表",
     "integrationsTab": "MCP",
     "statMcp": "MCP",
     "mcpIntroTitle": "Claude Code / Codex MCP",
     "mcpIntroBody": "选择使用的客户端后，配置会自动写入 ~/.claude.json 或 ~/.codex/config.toml，供所有项目使用。OAuth 授权由对应客户端保存和刷新。文献检索的 URL 与密钥在配置页修改。",
     "mcpBuiltinSection": "工作区内置",
     "mcpBuiltinSectionHint": "文献检索的 URL 与密钥在配置页「文献检索」修改。",
-    "mcpBuiltinEmpty": "尚未配置文献 MCP（请在配置页填写 URL 与 Key）",
+    "mcpBuiltinEmpty": "文献检索尚未配置，本地文献仍可使用。",
     "mcpCustomSection": "自定义 MCP",
     "mcpCustomSectionHint": "保存配置或切换客户端时自动同步；本地 stdio、远程 HTTP 均可使用。",
-    "mcpBuiltinLiteratureDesc": "Literature 的八项读者工具。可在配置页的「文献 MCP」查看连接状态。",
+    "mcpBuiltinLiteratureDesc": "使用工作区保存的地址和密钥。在文献服务设置中验证检索权限。",
     "mcpRecommended": "推荐添加",
     "mcpAddPresetAction": "点击添加",
     "mcpPresetAgentsocietyDesc": "连接本地 FastAPI 后端（需 uv + agentsociety2），适合实验与回放工具。",
@@ -1112,7 +1379,7 @@
     "mcpStdioHint": "stdio",
     "mcpSseClaudeOnly": "仅支持 Claude Code",
     "mcpRemove": "移除",
-    "mcpEditInConfig": "在配置页编辑",
+    "mcpEditInConfig": "文献服务设置",
     "mcpEmpty": "暂无 MCP 服务器",
     "mcpSave": "保存",
     "mcpNameRequired": "请填写名称",
@@ -1128,8 +1395,8 @@
     "helpMcpTitle": "MCP 集成",
     "helpMcpDesc": "为 Claude Code 与 Codex 配置 Model Context Protocol 工具源。",
     "helpMcpSync": "保存后自动写入 Claude / Codex 配置文件；可用「同步」强制刷新。",
-    "helpMcpLiterature": "文献检索 MCP 只读展示，请在配置页「高级 → 文献检索」修改 URL 与 Key。",
-    "subtitleMarketplace": "从远程仓库浏览并安装到运行时或 Claude 目录。",
+    "helpMcpLiterature": "在配置页「文献 MCP」修改检索地址和密钥，并验证连接。",
+    "subtitleMarketplace": "先选择安装位置，再浏览和安装技能。",
     "pageSettings": "设置",
     "goToMarketplace": "去市场安装",
     "marketplaceTabTitle": "技能市场",
@@ -1137,7 +1404,7 @@
     "marketplaceTargetAgent": "装到运行时",
     "marketplaceTargetClaude": "装到 Claude",
     "searchAgentPlaceholder": "搜索运行时技能…",
-    "searchClaudePlaceholder": "搜索 Claude 技能…",
+    "searchClaudePlaceholder": "搜索技能、插件或命令",
     "searchMarketplacePlaceholder": "搜索市场技能…",
     "detailLatestVersion": "可更新至",
     "sourceUrlLabel": "仓库地址",
@@ -1146,8 +1413,6 @@
     "sourcePathPlaceholder": "例如 skills 或 .agents/skills",
     "sourceParseInvalid": "无法识别仓库地址。请粘贴 GitHub / GitLab / Gitee 链接，或填写 owner/repo。",
     "sourceDuplicate": "这个源已经在列表里了",
-    "sourceRepoRoot": "仓库根目录",
-    "sourceSkillsDir": "技能目录 {{path}}",
     "githubTokenCollapse": "GitHub Token（遇限流时填写）",
     "skillSourcesAgentTitle": "Agent 技能源",
     "skillSourcesClaudeTitle": "Claude 技能源",
@@ -1265,7 +1530,21 @@
       "mcp_invalid_tools_response": "接口返回的工具列表无效。",
       "mcp_configuration_changed": "服务配置已变化，请重新检查。"
     },
-    "mcpCommand": "启动命令"
+    "mcpCommand": "启动命令",
+    "section": "技能分类",
+    "matches": "匹配 {{total}} 项",
+    "sourcePicker": {
+      "presets": "内置市场源",
+      "agent": "仅用于仿真。开启后可浏览技能，安装前请检查脚本和所需的环境模块。",
+      "claude": "开启后可在市场浏览，技能需单独安装。部分技能依赖特定命令行工具。",
+      "restore": "补回默认源",
+      "custom": "添加其他仓库",
+      "example": "自定义仿真技能示例",
+      "data": "数据分析与可视化",
+      "huggingface": "数据集与评估",
+      "openai": "Codex 精选工具",
+      "vercel": "前端与交互设计"
+    }
   },
   "claudeCodeConfig": {
     "gatewayClaudeBlockTitle": "Claude Code",
@@ -1297,7 +1576,6 @@
     "fetchModels": "获取模型列表",
     "providerQuotaAfterSave": "保存供应商后可查询额度",
     "autoMapModels": "智能填充映射",
-    "autoMapDone": "已根据模型列表填充空白映射项（不会覆盖你已填写的内容）",
     "modelsCount": "已获取 {{count}} 个模型",
     "modelsFetchErrors": {
       "missing_credentials": "请先填写 Base URL 与 API Key",
@@ -1364,7 +1642,7 @@
       "qianfanCodex": "百度千帆 Coding Plan（Codex）"
     },
     "permissionMode": "默认运行模式",
-    "permissionModePlaceholder": "选择运行模式",
+    "permissionModePlaceholder": "沿用本机设置",
     "permissionModeDefault": "默认（需要权限确认）",
     "permissionModeBypass": "跳过权限确认",
     "gatewayHint": "为 Claude Code 和 Codex 选择连接方式。官方订阅使用各自的账户登录，API 供应商可经本地网关转发。",
@@ -1567,68 +1845,113 @@
     "failoverBackupsFor": "{{role}} 备用：",
     "showGatewayLog": "查看日志",
     "usageDivider": "用量统计",
+    "usageOpen": "用量与预算",
+    "usageAllProviders": "全部供应商",
+    "usageAllModels": "全部模型",
+    "usageNoMatches": "没有匹配的请求。请清除筛选条件或切换日期。",
+    "usageConfirmClear": "清除所有日期、应用和供应商的本地用量记录？",
+    "usageCancel": "取消",
+    "usageKnownCost": "已知费用 · USD",
+    "usageSources": "上报 {{reported}} 次 · 估算 {{estimated}} 次 · 缺数据 {{missing}} 次",
+    "budgetSet": "设置预算提醒",
+    "budgetHint": "达到预算的 80% 和 100% 时提醒，不会中断请求。",
+    "budgetHelp": "合计本地记录的 Claude 与 Codex 费用。按插件所在时区的自然日或自然月统计，达到 80% 和 100% 时提醒，不中断请求。",
+    "budgetDaily": "日预算",
+    "budgetMonthly": "月预算",
+    "budgetToday": "今日预算",
+    "budgetMonth": "本月预算",
+    "budgetLimit": "预算金额（美元）",
+    "budgetEdit": "调整预算",
+    "budgetOff": "关闭提醒",
+    "budgetSave": "保存预算",
+    "budgetFailed": "预算保存失败，请重试。",
+    "budgetScope": "Claude 与 Codex 的本地已知费用合计，不受筛选影响。",
+    "budgetLeft": "剩余 {{amount}}",
+    "budgetReached": "已达到预算",
+    "budgetOver": "已超出 {{amount}}",
+    "budgetPlanOver": "若本周期内完成，预计超出预算 {{amount}}。",
+    "budgetMissing": "{{count}} 条请求缺少用量或单价，未计入预算。",
+    "budgetFull": "旧版已清除部分明细，本期费用可能不全。",
+    "budgetConfirmClear": "清空所有本地用量记录并重置本期预算进度？预算设置会保留。",
+    "usagePlan": "计划调用",
+    "usagePlanHint": "按所选请求的平均费用估算",
+    "usagePlanSample": "按 {{total}} 次请求中可计价的 {{priced}} 次均价估算",
+    "usagePlanEnter": "请输入计划调用次数",
+    "usagePlanNeedRates": "补齐模型或缓存单价后即可估算",
+    "usagePlanNeedUsage": "暂无用量或上游费用，收到数据后自动估算",
+    "usageLatest": "仅显示最近 {{count}} 条匹配记录。",
+    "usageUniqueModel": "请填写未重复的模型 ID",
+    "usageValidRate": "请填写非负单价",
+    "usageRemovePrice": "移除此项定价",
+    "usagePriceRefreshing": "正在获取 OpenRouter 和 LiteLLM 的参考价…",
+    "usagePriceSources": "最近成功获取的价目表 · {{sources}}",
+    "usagePriceOffline": "暂时无法更新，继续使用已有价格。请检查出站代理或稍后重试。",
     "usageTitle": "Claude / Codex 用量概览",
     "usageFilterAll": "全部",
     "usageNoData": "暂无用量记录。开启代理并产生对话后会自动统计。",
     "usageProbeOnlyTitle": "只有模型列表请求，没有对话用量",
     "usageProbeOnlyDesc": "当前 {{count}} 条记录都来自拉取模型列表，不是实际对话。请先开启 Claude 本地代理，确认供应商已填写 API Key，重启 Claude Code 后再对话。",
-    "usageProbeOnlyEmpty": "概览已排除模型列表请求；可在「请求日志」中查看。",
     "usageClaudeRouteOffTitle": "Claude 未走本地网关",
-    "usageClaudeRouteOffDesc": "本地网关已运行，但 Claude 代理开关未开启。对话会直连上游，这里不会出现 Claude 用量。请开启上方 Claude 代理并重启 Claude Code。",
-    "usageProbeTag": "模型列表",
+    "usageClaudeRouteOffDesc": "Claude 代理已关闭。此时仍可查看本地会话记录，直连请求可能缺少耗时或状态。",
     "usageRangeEmpty": "当前时间范围内没有用量记录，可切换其他范围或查看全部",
     "usageViewAll": "查看全部",
     "usageRefresh": "刷新",
     "usageClear": "清除记录",
     "usageTotalRequests": "请求数",
     "usageTotalTokens": "总 Token",
-    "usageAvgTokens": "平均每次 {{value}} Token",
-    "usageOutputRatio": "输出占有效 Token {{value}}%",
-    "usagePricingComplete": "全部请求已匹配定价",
-    "usagePricingCoverage": "已定价 {{priced}} / {{total}} 次请求",
     "usageCostIncludesCache": "优先采用上游报告费用，否则按当前美元单价区分普通输入、输出、缓存读取和短时/长时缓存写入进行估算；长上下文、处理层级、地域及工具调用附加费以供应商账单为准。",
     "usageRangeToday": "今天",
     "usageRange7d": "7 天",
     "usageRange30d": "30 天",
     "usageRangeAll": "全部",
     "usageCacheHitRate": "缓存命中率",
-    "usageTokenBreakdown": "Token 构成",
     "usageTrendTitle": "每日趋势",
     "usageChartRequests": "请求",
     "usageChartTokens": "Token",
     "usageChartCost": "费用",
-    "usageTrendNeedMore": "累计至少两个日期后显示趋势",
-    "usageEstCost": "估算费用",
+    "usageTrendNeedMore": "有两天的用量记录后，将在这里显示趋势。",
     "usageCacheRead": "缓存命中",
     "usageCacheCreation": "缓存写入",
     "usageByModel": "模型用量",
     "usageColModel": "模型",
     "usageColInput": "输入",
     "usageColOutput": "输出",
-    "usageColCost": "估算费用",
+    "usageColCost": "已知费用",
     "usageColRequests": "请求数",
     "usageColTime": "时间",
     "usageColProvider": "供应商",
     "usageColDuration": "耗时",
     "usageColStatus": "状态",
     "usageSuccessRate": "成功率",
-    "usageSuccessRateHint": "基于代理请求日志中的 HTTP 状态",
+    "usageSuccessRateHint": "仅计有 HTTP 状态的请求",
     "usageViewOverview": "概览",
     "usageViewRequests": "请求日志",
     "usageViewProviders": "按供应商",
     "usageRequests": "次请求",
-    "usagePricingTitle": "模型定价设置",
-    "usagePricingHint": "常见模型自动匹配内置参考价；也会尝试从 OpenRouter 与 LiteLLM 获取当前模型价格并缓存。这里可按每百万 Token（USD）覆盖中转价格。",
+    "usagePricingTitle": "模型定价",
+    "usagePricingHint": "美元 / 百万 Token。优先使用上游返回的费用，其余按手动、远程、内置的顺序估算。缓存单价未知请留空，免费填 0。",
+    "usagePriceSource": "单价来源",
+    "usagePriceRemote": "远程",
+    "usagePriceBuiltin": "内置",
+    "usagePriceManual": "手动定价",
+    "usagePriceMissing": "未匹配",
+    "usagePricingFix": "补充单价",
+    "usagePriceOverride": "自定义",
+    "usagePricingFailed": "定价保存失败，已保留填写内容，请重试。",
+    "usagePricingSaved": "模型定价已保存",
+    "usageMissingTokens": "{{count}} 条缺少用量，无法估算",
+    "usageMissingPrice": "{{count}} 条缺少模型单价",
+    "usageMissingCache": "{{count}} 条缺少缓存单价",
     "usagePricingAdd": "添加定价",
     "usagePricingModel": "模型 ID",
-    "usagePricingInput": "输入价格 ($/M tokens)",
-    "usagePricingOutput": "输出价格 ($/M tokens)",
+    "usagePricingInput": "输入",
+    "usagePricingOutput": "输出",
     "usagePricingCacheRead": "缓存读取",
     "usagePricingCacheCreation": "缓存写入",
     "usagePricingCacheCreationLong": "长时缓存写入",
     "usagePricingSave": "保存定价",
-    "usagePricingReset": "重置为内置默认",
-    "usageCacheSavings": "缓存节省估算",
+    "usagePricingReset": "移除全部手动定价",
+    "usageCacheSavings": "缓存读取预估节省",
     "providerProtocolAuto": "自动识别",
     "providerProtocolOpenAiDetected": "OpenAI-compatible",
     "providerProtocolAnthropicDetected": "Anthropic",
@@ -1680,6 +2003,15 @@
       "field_unit": "单位（例如 CNY、USD、次）",
       "field_divisor": "数值除数（原始值 ÷ 此数）"
     },
-    "usageLocalScope": "统计当前筛选范围内的本地调用记录；费用采用上报金额或配置定价估算。"
+    "usageLocalScope": "仅统计去重后的本地对话。账户余额请到供应商设置查询。"
+  },
+  "documentEditor": {
+    "invalid": "配置文件格式有误。请用文本编辑器修正后再保存。",
+    "failed": "未能保存。草稿已保留，请重试。",
+    "changed": "文件已在其他位置修改。请复制需要保留的内容，再载入最新版本。",
+    "restore": "还原更改",
+    "reload": "载入最新版本",
+    "dirty": "未保存",
+    "remove": "删除此项"
   }
 }

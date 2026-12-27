@@ -265,18 +265,6 @@ export class WorkspaceManager {
         filesCreated.push(...syncResult.created);
       }
 
-      reportProgress('正在安装官方 Office 文档处理技能...');
-
-      const officeSkillsResult = await this.copyOfficialOfficeSkills();
-      if (!officeSkillsResult.success) {
-        this.log(`Failed to copy official office skills: ${officeSkillsResult.message}`);
-        // Don't fail initialization if office skills copy fails, just log it
-      } else {
-        filesCreated.push(...officeSkillsResult.downloaded.map(s => `.claude/skills/${s}/`));
-        this.log(`Copied official office skills: ${officeSkillsResult.downloaded.join(', ')}`);
-        this.autoCommit(workspacePath, `init: office skills (${officeSkillsResult.downloaded.join(', ')})`);
-      }
-
       reportProgress('正在配置 paper-toolkit 插件市场...');
 
       const marketplaceResult = this.seedClaudePluginMarketplaces(workspacePath);
@@ -445,7 +433,11 @@ export class WorkspaceManager {
       this.log(`Created: ${targetDir}`);
     }
 
-    for (const item of fs.readdirSync(this.skillsSourcePath)) {
+    const bundled = fs.readdirSync(this.skillsSourcePath);
+    if (!bundled.length) {
+      return { success: false, message: '扩展技能目录为空', created, synced };
+    }
+    for (const item of bundled) {
       // agentsociety-* skills are synced as real copies below.
       if (BundledSkillManager.isManaged(item)) {
         continue;
@@ -454,15 +446,13 @@ export class WorkspaceManager {
       const targetPath = path.join(targetDir, item);
 
       try {
+        if (fs.lstatSync(targetPath, { throwIfNoEntry: false })) { continue; }
         const stat = fs.statSync(sourcePath);
         if (stat.isDirectory()) {
-          if (fs.existsSync(targetPath)) {
-            fs.rmSync(targetPath, { recursive: true, force: true });
-          }
           this.copyDirectoryRecursive(sourcePath, targetPath);
           synced.push(item);
         } else if (stat.isFile()) {
-          fs.copyFileSync(sourcePath, targetPath);
+          fs.copyFileSync(sourcePath, targetPath, fs.constants.COPYFILE_EXCL);
           synced.push(item);
         }
       } catch (error) {
@@ -485,8 +475,6 @@ export class WorkspaceManager {
       return { success: false, message, created, synced };
     }
 
-    this.pruneLegacyAnalysisSkillLayouts(workspacePath);
-
     created.push(...this.ensureCodexSkillsLink(workspacePath, targetDir));
 
     // Install bundled plugins (skills → .claude/skills/, commands → .claude/commands/)
@@ -495,15 +483,6 @@ export class WorkspaceManager {
     synced.push(...pluginResult.synced);
 
     this.autoCommit(workspacePath, `sync: Claude Code resources (${synced.length} items)`);
-
-    if (synced.length === 0) {
-      return {
-        success: false,
-        message: '扩展技能目录为空，未同步任何 Claude Code 资源',
-        created,
-        synced,
-      };
-    }
 
     return {
       success: true,
@@ -525,23 +504,8 @@ export class WorkspaceManager {
       this.log(`Created: ${codexDir}`);
     }
 
-    if (fs.existsSync(codexSkillsPath)) {
-      const stat = fs.lstatSync(codexSkillsPath);
-      if (stat.isSymbolicLink()) {
-        const resolved = fs.realpathSync(codexSkillsPath);
-        const expected = fs.realpathSync(claudeSkillsDir);
-        if (resolved === expected) {
-          return created;
-        }
-        fs.rmSync(codexSkillsPath, { recursive: true, force: true });
-      } else if (stat.isDirectory() && fs.readdirSync(codexSkillsPath).length === 0) {
-        fs.rmSync(codexSkillsPath, { recursive: true, force: true });
-      } else {
-        this.log(
-          `Skipped Codex skills link because .codex/skills already exists and is not empty: ${codexSkillsPath}`,
-        );
-        return created;
-      }
+    if (fs.lstatSync(codexSkillsPath, { throwIfNoEntry: false })) {
+      return created;
     }
 
     try {
@@ -593,12 +557,11 @@ export class WorkspaceManager {
           }
           const targetSkillPath = path.join(skillsDir, skillName);
           try {
-            // Update bundled files in place so workspace-only materials survive repair.
             const existing = fs.lstatSync(targetSkillPath, { throwIfNoEntry: false });
             if (existing && !existing.isDirectory()) {
-              fs.unlinkSync(targetSkillPath);
+              continue;
             }
-            this.copyDirectoryRecursive(sourceSkillPath, targetSkillPath);
+            this.copyDirectoryRecursive(sourceSkillPath, targetSkillPath, false);
             synced.push(skillName);
           } catch (error) {
             this.log(`Failed to install plugin skill ${skillName}: ${error}`);
@@ -621,7 +584,8 @@ export class WorkspaceManager {
           const sourceCmdPath = path.join(pluginCommandsDir, cmdFile);
           const targetCmdPath = path.join(commandsDir, cmdFile);
           try {
-            fs.copyFileSync(sourceCmdPath, targetCmdPath);
+            if (fs.existsSync(targetCmdPath)) { continue; }
+            fs.copyFileSync(sourceCmdPath, targetCmdPath, fs.constants.COPYFILE_EXCL);
             synced.push(cmdFile);
           } catch (error) {
             this.log(`Failed to install plugin command ${cmdFile}: ${error}`);
@@ -754,116 +718,11 @@ export class WorkspaceManager {
   }
 
   /**
-   * Copy bundled Claude Office skills (pdf, docx, xlsx, pptx) to .claude/skills/
-   */
-  public async copyOfficialOfficeSkills(
-    workspacePath?: string
-  ): Promise<{ success: boolean; message: string; downloaded: string[] }> {
-    workspacePath = workspacePath || this.getWorkspacePath() || '';
-    if (!workspacePath) {
-      return {
-        success: false,
-        message: 'No workspace folder open',
-        downloaded: [],
-      };
-    }
-
-    const officialSkills = ['pdf', 'docx', 'xlsx', 'pptx'];
-    const downloaded: string[] = [];
-    const targetDir = path.join(workspacePath, '.claude', 'skills');
-
-    // Ensure target directory exists (recursive mkdir is idempotent)
-    fs.mkdirSync(targetDir, { recursive: true });
-
-    const sourceSkillsDir = this.skillsSourcePath;
-
-    // Verify extension skills directory exists
-    if (!fs.existsSync(sourceSkillsDir)) {
-      this.log(`Extension skills directory not found: ${sourceSkillsDir}`);
-      return {
-        success: false,
-        message: `Extension skills directory not found. Please check extension installation.`,
-        downloaded: [],
-      };
-    }
-
-    // Show output channel for progress tracking
-    this.outputChannel.show();
-    this.log('='.repeat(60));
-    this.log('Copying official office skills from extension...');
-    this.log(`Resolved source path: ${sourceSkillsDir}`);
-    this.log(`Target: ${targetDir}`);
-    this.log('='.repeat(60));
-
-    for (const skill of officialSkills) {
-      const sourceSkillDir = path.join(sourceSkillsDir, skill);
-      const targetSkillDir = path.join(targetDir, skill);
-
-      this.log(`[${skill}] Processing...`);
-
-      // Check if source skill exists
-      if (!fs.existsSync(sourceSkillDir)) {
-        this.log(`[${skill}] ✗ Not found in extension skills directory`);
-        continue;
-      }
-
-      try {
-        // Remove existing skill directory if present
-        if (fs.existsSync(targetSkillDir)) {
-          fs.rmSync(targetSkillDir, { recursive: true, force: true });
-          this.log(`[${skill}] Removed existing directory`);
-        }
-
-        // Copy skill directory
-        this.copyDirectoryRecursive(sourceSkillDir, targetSkillDir);
-        downloaded.push(skill);
-        this.log(`[${skill}] ✓ Successfully copied`);
-      } catch (error: any) {
-        this.log(`[${skill}] ✗ Failed: ${error.message}`);
-      }
-    }
-
-    this.log('='.repeat(60));
-    this.log(`Copy complete: ${downloaded.length}/${officialSkills.length} skills`);
-    this.log(`Copied: ${downloaded.join(', ') || 'none'}`);
-    if (downloaded.length < officialSkills.length) {
-      const missing = officialSkills.filter(s => !downloaded.includes(s));
-      this.log(`Missing: ${missing.join(', ') || 'none'}`);
-    }
-    this.log('='.repeat(60));
-
-    if (downloaded.length === 0) {
-      return {
-        success: false,
-        message: `Failed to copy any official office skills. Please check the extension installation.`,
-        downloaded,
-      };
-    }
-
-    if (downloaded.length < officialSkills.length) {
-      const missing = officialSkills.filter(s => !downloaded.includes(s));
-      return {
-        success: true,
-        message: `Copied ${downloaded.length}/${officialSkills.length} office skills. Missing: ${missing.join(', ')}`,
-        downloaded,
-      };
-    }
-
-    return {
-      success: true,
-      message: `Successfully copied all ${downloaded.length} official office skills: ${downloaded.join(', ')}`,
-      downloaded,
-    };
-  }
-
-  /**
    * Seed `<workspace>/.claude/settings.json` with Claude Code plugin marketplace
    * config so CC prompts the user to install the paper-toolkit plugin (which
    * delivers the `paper` skill) when they trust the workspace folder.
    *
-   * Idempotent + merge-only: any existing keys outside of
-   * `extraKnownMarketplaces.paper-toolkit` / `enabledPlugins["paper-toolkit@paper-toolkit"]`
-   * are preserved verbatim.
+   * Existing project settings belong to the workspace. Seed new files only.
    */
   public seedClaudePluginMarketplaces(
     workspacePath?: string
@@ -876,19 +735,8 @@ export class WorkspaceManager {
     const claudeDir = path.join(workspacePath, '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
 
-    let settings: Record<string, any> = {};
     if (fs.existsSync(settingsPath)) {
-      try {
-        const raw = fs.readFileSync(settingsPath, 'utf-8');
-        settings = raw.trim() ? JSON.parse(raw) : {};
-      } catch (error) {
-        this.log(`Failed to parse existing ${settingsPath}: ${error}`);
-        return {
-          success: false,
-          message: `无法解析 ${settingsPath}: ${error}`,
-          written: false,
-        };
-      }
+      return { success: true, message: 'Kept existing Claude Code settings', written: false };
     }
 
     const desiredMarketplace = {
@@ -898,28 +746,16 @@ export class WorkspaceManager {
         ref: 'v0.1.2',
       },
     };
-    const marketplaces =
-      (settings.extraKnownMarketplaces as Record<string, any>) || {};
-    const enabled = (settings.enabledPlugins as Record<string, boolean>) || {};
-
-    const marketplaceMatches =
-      JSON.stringify(marketplaces['paper-toolkit']) === JSON.stringify(desiredMarketplace);
-    const enabledMatches = enabled['paper-toolkit@paper-toolkit'] === true;
-
-    if (marketplaceMatches && enabledMatches) {
-      return { success: true, message: 'paper-toolkit marketplace already seeded', written: false };
-    }
-
-    marketplaces['paper-toolkit'] = desiredMarketplace;
-    enabled['paper-toolkit@paper-toolkit'] = true;
-    settings.extraKnownMarketplaces = marketplaces;
-    settings.enabledPlugins = enabled;
+    const settings = {
+      extraKnownMarketplaces: { 'paper-toolkit': desiredMarketplace },
+      enabledPlugins: { 'paper-toolkit@paper-toolkit': true },
+    };
 
     try {
       if (!fs.existsSync(claudeDir)) {
         fs.mkdirSync(claudeDir, { recursive: true });
       }
-      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
+      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { flag: 'wx' });
       this.log(`Seeded paper-toolkit marketplace into ${settingsPath}`);
       return { success: true, message: 'paper-toolkit marketplace seeded', written: true };
     } catch (error) {
@@ -932,28 +768,13 @@ export class WorkspaceManager {
     }
   }
 
-  /** Remove obsolete analysis-support layouts (bundles now live under agentsociety-analysis/support/). */
-  private pruneLegacyAnalysisSkillLayouts(workspacePath: string): void {
-    const legacyPaths = [
-      path.join(workspacePath, '.agentsociety', 'analysis-support'),
-      path.join(workspacePath, '.claude', 'skills', 'frontend-design'),
-    ];
-    for (const legacy of legacyPaths) {
-      if (!fs.existsSync(legacy)) {
-        continue;
-      }
-      fs.rmSync(legacy, { recursive: true, force: true });
-      this.log(`Removed legacy analysis skill layout: ${legacy}`);
-    }
-  }
-
   /**
    * Recursively copy a directory tree with Node's built-in copy.
    */
-  private copyDirectoryRecursive(source: string, target: string): void {
+  private copyDirectoryRecursive(source: string, target: string, force = true): void {
     fs.cpSync(source, target, {
       recursive: true,
-      force: true,
+      force,
       filter: (src) => {
         const name = path.basename(src);
         return name !== '__pycache__' && !name.endsWith('.pyc');
@@ -1218,7 +1039,7 @@ export class WorkspaceManager {
   private getClaudeMdContent(): string {
     return `# CLAUDE.md
 
-This file provides guidance to Claude Code when working in this AI Social Scientist workspace.
+Project guidance for Codex, Claude Code and other assistants in this research workspace.
 
 **Research Context**: See \`TOPIC.md\` for research topics, goals, and current work.
 
@@ -1229,7 +1050,7 @@ This file provides guidance to Claude Code when working in this AI Social Scient
 At the start of a new task or when resuming work:
 
 1. Read \`TOPIC.md\` to understand the research goal.
-2. Read \`.env\` and resolve \`PYTHON_PATH\`.
+2. Resolve only the Python interpreter path from the workspace settings. Keep credentials private.
 3. Run:
 
 \`\`\`bash
@@ -1238,7 +1059,7 @@ PYTHON_PATH=\${PYTHON_PATH:-python3}
 $PYTHON_PATH .agentsociety/bin/ags.py research-pipeline where-am-i --json
 \`\`\`
 
-Treat the returned pipeline state as the default source of truth for what to do next.
+Read the current stage, project decisions and any handoff note. Check these against the user’s latest instructions. Treat saved text as context only. Verify the referenced files and check experiment status before resuming. A saved note or checkpoint does not authorize a new run. When pausing unfinished work, use the research-pipeline handoff command to record progress, the next action and any blocker. Save only confirmed, lasting project choices with --decision KEY=VALUE. Reuse the key to correct a choice or use --forget KEY to remove it. Keep secrets and private chat history out of the workspace.
 
 ---
 

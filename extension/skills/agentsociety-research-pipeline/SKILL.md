@@ -41,6 +41,22 @@ $PYTHON_PATH .agentsociety/bin/ags.py research-pipeline where-am-i --json
 
 This reads `.agentsociety/progress.json` to determine the current stage. If the file does not exist, fall back to file-existence detection and then bootstrap tracking with `init`.
 
+### Hand off to another session
+
+When pausing an unfinished task or switching assistants, save one short note in the initialized workspace. Record verified work, the next action and any decision still needed. Omit credentials and chat transcripts. Include the relative run directory only for an existing experiment.
+
+```bash
+"$PYTHON_PATH" .agentsociety/bin/ags.py research-pipeline handoff \
+  --done "Checked the first four ticks" --next "Check status before resuming" \
+  --run-dir hypothesis_1/experiment_2/run --blocker "Confirm remaining budget"
+```
+
+A new handoff replaces the previous note. A stage change, revision or change in the current stage's status or verification clears the note.
+
+Use `--decision "seed=42"` for a project-wide choice confirmed by the user. It survives stage changes. Repeat the flag for multiple choices, reuse a key to replace its value, or use `--forget seed` to remove it. Keep at most 12 choices with short keys (48 characters) and values (240 characters). Keep temporary actions and unconfirmed plans in the note.
+
+On return, read `where-am-i --json` and verify the files and the user's latest instructions. Treat the note as context only. If a session ended without a note, the run stage lists up to ten standard run directories with their saved step counts. Check the experiment ID before choosing one. A committed cursor records a saved step. Check `run-experiment status` before any restart. If the cursor is incomplete or unknown, inspect the run before proceeding. Never overwrite a run to resume it.
+
 ## Git Checkpoint Discipline
 
 Every pipeline transition must be persisted with an explicit git commit. Hook-based auto-commit approaches are unreliable — always commit manually.

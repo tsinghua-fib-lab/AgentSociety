@@ -1,113 +1,83 @@
-import { GithubOutlined, ExperimentOutlined, ApiOutlined, TeamOutlined, GlobalOutlined, NodeIndexOutlined, SettingOutlined, RocketOutlined, ThunderboltOutlined } from "@ant-design/icons";
-import { Menu, MenuProps, Space, Dropdown, Button } from "antd";
+import { DownOutlined, MenuOutlined } from "@ant-design/icons";
+import { Button, Drawer, Dropdown } from "antd";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import Account from "./components/Account";
 import { useTranslation } from 'react-i18next';
+import Account from "./components/Account";
 import { WITH_AUTH } from "./components/fetch";
-// import Account from "./components/Account";
 
-const RootMenu = ({ selectedKey, style }: {
-    selectedKey: string,
-    style?: React.CSSProperties
-}) => {
+const RootMenu = ({ selectedKey }: { selectedKey: string }) => {
     const { t, i18n } = useTranslation();
+    const [open, setOpen] = useState(false);
+    const active = selectedKey === '/create-experiment' ? '/console' : selectedKey;
 
-    const handleLanguageChange = () => {
-        const newLang = i18n.language === 'en' ? 'zh' : 'en';
-        i18n.changeLanguage(newLang);
-    };
-
-    const agentItems: MenuProps['items'] = [
-        {
-            key: '/agent-templates',
-            label: <Link to="/agent-templates">{t('menu.agentTemplates')}</Link>,
-            icon: <SettingOutlined />,
-        },
-        {
-            key: '/profiles',
-            label: <Link to="/profiles">{t('menu.profiles')}</Link>,
-            icon: <TeamOutlined />,
-        },
-        {
-            key: '/skills',
-            label: <Link to="/skills">{t('menu.skills')}</Link>,
-            icon: <ThunderboltOutlined />,
-        },
+    const main = [
+        ['/console', t('menu.experiments')],
+        ['/llms', t('menu.llmConfigs')],
+        ['/maps', t('menu.maps')],
+        ['/agents', t('menu.agents')],
+        ['/workflows', t('menu.workflows')],
+        ['/survey', t('menu.survey')],
     ];
-
-    const menuItems: MenuProps['items'] = [
-        {
-            key: '/llms',
-            label: <Link to="/llms">{t('menu.llmConfigs')}</Link>,
-            icon: <ApiOutlined />,
-        },
-        {
-            key: '/maps',
-            label: <Link to="/maps">{t('menu.maps')}</Link>,
-            icon: <GlobalOutlined />,
-        },
-        {
-            key: '/agents',
-            label: (
-                <Dropdown menu={{ items: agentItems }} placement="bottomLeft" arrow>
-                    <div>
-                        <Link to="/agents"><Space><TeamOutlined />{t('menu.agents')}</Space></Link>
-                    </div>
-                </Dropdown>
-            ),
-
-        },
-        {
-            key: '/workflows',
-            label: <Link to="/workflows">{t('menu.workflows')}</Link>,
-            icon: <NodeIndexOutlined />,
-        },
-        {
-            key: "/console",
-            label: <Link to="/console">{t('menu.experiments')}</Link>,
-            icon: <ExperimentOutlined />,
-        },
-        { key: "/survey", label: <Link to="/survey">{t('menu.survey')}</Link> },
-        ...(WITH_AUTH ? [{ key: "/bill", label: <Link to="/bill">{t('menu.bill')}</Link> }] : []),
+    const agents = [
+        ['/agent-templates', t('menu.agentTemplates')],
+        ['/profiles', t('menu.profiles')],
+        ['/skills', t('menu.skills')],
     ];
+    const more = [
+        ...(WITH_AUTH ? [['/bill', t('menu.bill')]] : []),
+        ['https://agentsociety2.readthedocs.io/', t('menu.documentation')],
+        ['https://agentsociety2.fiblab.net', t('menu.v2')],
+        ['https://github.com/tsinghua-fib-lab/agentsociety/', t('menu.github')],
+    ];
+    const title = [...main, ...agents, ...more].find(([path]) => path === active)?.[1];
+    useEffect(() => {
+        document.documentElement.lang = i18n.resolvedLanguage || 'zh';
+        document.title = title ? title + ' · AgentSociety' : 'AgentSociety';
+    }, [title, i18n.resolvedLanguage]);
 
-    menuItems.push({ key: "/Documentation", label: <Link to="https://agentsociety2.readthedocs.io/" rel="noopener noreferrer" target="_blank"><Space>{t('menu.documentation')}</Space></Link> });
-    menuItems.push({ key: "/V2", label: <Link to="https://agentsociety2.fiblab.net" rel="noopener noreferrer" target="_blank"><Space><RocketOutlined />{t('menu.v2')}</Space></Link> });
-    menuItems.push({ key: "/Github", label: <Link to="https://github.com/tsinghua-fib-lab/agentsociety/" rel="noopener noreferrer" target="_blank"><Space>{t('menu.github')}<GithubOutlined /></Space></Link> });
+    const link = ([path, label]: string[]) => path.startsWith('/')
+        ? <Link key={path} to={path} aria-current={active === path ? 'page' : undefined}
+            onClick={() => setOpen(false)}>{label}</Link>
+        : <a key={path} href={path} target="_blank" rel="noopener noreferrer">{label} ↗</a>;
 
-    const menuStyle: React.CSSProperties = {
-        ...style,
-        display: 'flex',
-        width: '100%',
-        alignItems: 'center',
-    };
+    const group = (label: string, links: string[][]) => (
+        <Dropdown trigger={['click']} menu={{
+            items: links.map(item => ({ key: item[0], label: link(item) })),
+            selectedKeys: [active],
+        }}>
+            <button type="button" className={links.some(([path]) => path === active) ? 'active' : ''}>
+                {label} <DownOutlined />
+            </button>
+        </Dropdown>
+    );
 
     return (
-        <div style={{ display: 'flex', width: '100%' }}>
-            <Menu
-                theme="dark"
-                mode="horizontal"
-                items={menuItems}
-                selectedKeys={[selectedKey]}
-                style={menuStyle}
-            />
-            <div style={{
-                marginLeft: 'auto',
-                display: 'flex',
-                alignItems: 'center',
-                minWidth: '320px',
-                justifyContent: 'flex-end'
-            }}>
-                <Button
-                    type="text"
-                    style={{ color: 'white' }}
-                    onClick={handleLanguageChange}
-                >
-                    {i18n.language === 'en' ? '中文' : 'English'}
+        <>
+            <nav className="primary-nav" aria-label={t('menu.navigation')}>
+                {main.slice(0, 3).map(link)}
+                {group(t('menu.agents'), [main[3], ...agents])}
+                {main.slice(4).map(link)}
+                {group(t('menu.more'), more)}
+            </nav>
+            <div className="header-actions">
+                <Button type="text" onClick={() => i18n.changeLanguage(i18n.resolvedLanguage === 'en' ? 'zh' : 'en')}>
+                    {i18n.resolvedLanguage === 'en' ? '中文' : 'English'}
                 </Button>
                 {WITH_AUTH && <Account />}
+                <Button type="text" className="show-menu" icon={<MenuOutlined />} aria-expanded={open}
+                    aria-label={t('menu.navigation')} onClick={() => setOpen(true)} />
             </div>
-        </div>
+            <Drawer title={t('menu.navigation')} open={open} onClose={() => setOpen(false)} width={320}>
+                <nav className="mobile-nav" aria-label={t('menu.navigation')}>
+                    {main.map(link)}
+                    <hr />
+                    {agents.map(link)}
+                    <hr />
+                    {more.map(link)}
+                </nav>
+            </Drawer>
+        </>
     );
 };
 

@@ -4,6 +4,8 @@
 相关密钥（可与主密钥相同）。环境与模块发现见 :mod:`agentsociety2.registry` 。
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import hashlib
@@ -13,24 +15,11 @@ import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from agentsociety2.config import Config
-from agentsociety2.env import EnvBase
-from agentsociety2.env.env_router_actor import get_env_router_actor_class
-from agentsociety2.env.env_router_proxy import EnvRouterProxy
 from agentsociety2.logger import add_file_handler, get_logger, set_logger_level
-from agentsociety2.registry import (
-    get_agent_module_class,
-    get_env_module_class,
-    get_registered_agent_modules,
-    get_registered_env_modules,
-    resolve_env_module_key,
-    scan_and_register_custom_modules,
-)
-from agentsociety2.skills.experiment.models import split_agent_kwargs
 from agentsociety2.society.models import (
     AskStep,
     InitConfig,
@@ -39,8 +28,10 @@ from agentsociety2.society.models import (
     RunStep,
     StepsConfig,
 )
-from agentsociety2.society.questionnaire import Questionnaire
-from agentsociety2.society.society import AgentSociety
+
+if TYPE_CHECKING:
+    from agentsociety2.env import EnvBase
+    from agentsociety2.society.society import AgentSociety
 
 logger = get_logger()
 
@@ -258,6 +249,12 @@ class ExperimentRunner:
         self, env_module_types: list[str], env_kwargs: dict[str, dict[str, Any]]
     ) -> list[EnvBase]:
         """创建环境模块实例"""
+        from agentsociety2.registry import (
+            get_env_module_class,
+            get_registered_env_modules,
+            resolve_env_module_key,
+        )
+
         env_modules = []
         for module_type in env_module_types:
             canonical = resolve_env_module_key(module_type)
@@ -292,6 +289,12 @@ class ExperimentRunner:
             ``kwargs``)。
         :returns: ``(agent_specs, agent_class_name)`` 。
         """
+        from agentsociety2.registry import (
+            get_agent_module_class,
+            get_registered_agent_modules,
+        )
+        from agentsociety2.skills.experiment.models import split_agent_kwargs
+
         agent_type_map = {
             agent_type: agent_class
             for agent_type, agent_class in get_registered_agent_modules()
@@ -377,7 +380,9 @@ class ExperimentRunner:
 
         from agentsociety2.storage.workspace_state import atomic_write_text
 
-        atomic_write_text(self.pid_file, json.dumps(pid_data, indent=2, ensure_ascii=False))
+        atomic_write_text(
+            self.pid_file, json.dumps(pid_data, indent=2, ensure_ascii=False)
+        )
 
     def _update_progress(self):
         """更新模拟进度到 pid.json"""
@@ -415,10 +420,25 @@ class ExperimentRunner:
         :param overwrite: fresh 运行时显式清除 run_dir 中上一次运行的
             env/replay/checkpoint 产物；未设置且存在旧产物时拒绝启动。
         """
-        from agentsociety2.storage.replay_proxy import ReplayProxy
-
         if resume and overwrite:
             raise SystemExit("--resume and --overwrite are mutually exclusive")
+        if not resume and not overwrite:
+            # Check before loading the simulation runtime. Repeat at the
+            # write boundary below in case another run started meanwhile.
+            _guard_fresh_run(self.run_dir, resume=False, overwrite=False)
+
+        from agentsociety2.config import Config
+        from agentsociety2.env.env_router_actor import get_env_router_actor_class
+        from agentsociety2.env.env_router_proxy import EnvRouterProxy
+        from agentsociety2.registry import (
+            get_registered_env_modules,
+            get_registry,
+            resolve_env_module_key,
+        )
+        from agentsociety2.society.questionnaire import Questionnaire
+        from agentsociety2.society.society import AgentSociety
+        from agentsociety2.storage.replay_proxy import ReplayProxy
+
         owns_status = False
         self.society = None
         self._env_router = None
@@ -554,19 +574,7 @@ class ExperimentRunner:
                 )
                 logger.info("Run provenance written to %s", manifest_path)
 
-            # 扫描并注册自定义模块（在创建环境模块之前）
-            workspace_path = self.run_dir.resolve()
-            # 向上查找包含 custom/ 目录的工作区根目录
-            custom_root = workspace_path
-            while custom_root.parent != custom_root:
-                if (custom_root / "custom").is_dir():
-                    break
-                custom_root = custom_root.parent
-            if (custom_root / "custom").is_dir():
-                logger.info(f"Scanning custom modules from {custom_root}")
-                scan_and_register_custom_modules(custom_root)
-            else:
-                logger.info("No custom/ directory found, skipping custom module scan")
+            get_registry().bind_run(self.run_dir)
 
             # 模块标识允许 snake_case 等写法；统一解析为注册表规范键，
             # 避免同一模块在 SOCIETY.json / env 状态目录里出现两种名字。
@@ -1019,9 +1027,9 @@ def main():
         default=None,
         help=(
             "Number of agents per step_agent_batch Ray Task. Tasks per tick = "
-            "ceil(N / batch_size); at most AGENTSOCIETY_LLM_RAY_MAX_WORKERS run "
-            "concurrently, so aim for ceil(N/batch_size) >= workers to saturate "
-            "them. Default: AGENTSOCIETY_BATCH_SIZE env var, or 256."
+            "ceil(N / batch_size). Agents in each batch run concurrently. "
+            "Smaller batches can improve throughput but add startup overhead. "
+            "Default: AGENTSOCIETY_BATCH_SIZE env var, or 256."
         ),
     )
     parser.add_argument(

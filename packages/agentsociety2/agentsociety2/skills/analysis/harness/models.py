@@ -83,6 +83,10 @@ class AnalysisPlan(BaseModel):
     table_checks: list[TableCheck] = Field(default_factory=list)
 
     def resolved_eda_profiles(self) -> list[EdaProfile]:
+        """确定应执行的探索分析配置，未设置列表时使用单项配置。
+
+        :returns: 可独立修改的配置列表。
+        """
         if self.eda_profiles:
             return list(self.eda_profiles)
         return [self.eda_profile]
