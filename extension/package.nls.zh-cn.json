@@ -2,7 +2,7 @@
   "walkthrough.aiSocialScientist.gettingStarted.title": "AI Social Scientist 快速入门",
   "walkthrough.aiSocialScientist.gettingStarted.description": "连接模型，写下研究问题，开始第一次对话。",
   "walkthrough.step.welcome.title": "从这里开始",
-  "walkthrough.step.welcome.description": "用一个小问题试一遍，了解项目会保存哪些内容。",
+  "walkthrough.step.welcome.description": "认识 AgentSociety²，看看一个研究问题如何变成仿真实验。",
   "walkthrough.step.firstLaunch.title": "打开项目文件夹",
   "walkthrough.step.firstLaunch.description": "新建或选择研究项目。只信任你了解的文件夹。\n[打开文件夹](command:workbench.action.files.openFolder)",
   "walkthrough.step.meetLayout.title": "认识项目树",

@@ -8,6 +8,16 @@
 
 ![开始对话](../images/gif/start-chat.gif)
 
+### 从研究问题到论文初稿
+
+这次对话涵盖了研究流程的前三步。你和助手一起界定问题、提出假设、设计实验。确认方案后，再配置仿真、运行实验、分析结果，最后起草论文。
+
+每一步都可以回头检查。比如，发现两组通勤者的票价不同，就可以修改仿真配置，重新运行实验。
+
+![AI Social Scientist 研究工作流](../images/ai-social-scientist-workflow.png)
+
+*[AgentSociety 2 论文，图 9](https://arxiv.org/html/2607.11895v2#S4.F9) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)*
+
 ### 下次怎么接着做
 
 在同一环境的项目终端运行 `codex resume`，选择原对话。新对话没有原聊天记录。换助手前，可以发这句话：
@@ -23,5 +33,3 @@
 ### 文献库小提示
 
 在侧边栏 **文献库** 导入 PDF 或输入 DOI、arXiv 编号。已有笔记可点「关联本地 PDF」补上原件。阅读馆藏章节或 PDF 页时点「阅读馆藏正文」；需要引用时勾选条目并复制 BibTeX。
-
-![AI Social Scientist 研究工作流](../images/ai-social-scientist-workflow.png)

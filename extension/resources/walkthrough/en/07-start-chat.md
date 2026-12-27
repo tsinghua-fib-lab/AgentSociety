@@ -8,6 +8,16 @@ For the commuter example, check that only the weather changes, that fares and di
 
 ![Start a chat](../images/gif/start-chat.gif)
 
+### From research question to first draft
+
+Your first conversation covers three stages. You define the question, develop a hypothesis with the assistant and design the experiment. Once you approve the design, you can configure the simulation, run it, analyze the results and draft a paper.
+
+You can revisit any stage. If the logs show that fares differed between groups, for example, adjust the simulation settings and rerun the study.
+
+![AI Social Scientist research workflow](../images/ai-social-scientist-workflow.png)
+
+*[AgentSociety 2, Figure 9](https://arxiv.org/html/2607.11895v2#S4.F9) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)*
+
 ### Pick up where you left off
 
 Run `codex resume` in the project terminal in the same environment to select a previous chat. A new chat starts without that history. Before switching assistants, try this prompt.
@@ -23,5 +33,3 @@ When a project is ready to hand off, use **Export Workspace** in the sidebar. Th
 ### Literature library tip
 
 In the **Literature Library**, import a PDF or enter a DOI or arXiv ID. Use **Attach local PDF** to add a file to an existing entry, **Read catalogue text** to open a section or indexed PDF page, or select entries to copy their BibTeX citations.
-
-![AI Social Scientist research workflow](../images/ai-social-scientist-workflow.png)

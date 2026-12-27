@@ -2,7 +2,7 @@
   "walkthrough.aiSocialScientist.gettingStarted.title": "AI Social Scientist Quick Start",
   "walkthrough.aiSocialScientist.gettingStarted.description": "Connect a model and start your first research chat.",
   "walkthrough.step.welcome.title": "Start here",
-  "walkthrough.step.welcome.description": "Try one research question and see what your project saves.",
+  "walkthrough.step.welcome.description": "Meet AgentSociety² and see how a research question becomes a simulation experiment.",
   "walkthrough.step.firstLaunch.title": "Open a project folder",
   "walkthrough.step.firstLaunch.description": "Create or choose a folder. Only trust projects you know.\n[Open folder](command:workbench.action.files.openFolder)",
   "walkthrough.step.meetLayout.title": "Explore the project tree",
