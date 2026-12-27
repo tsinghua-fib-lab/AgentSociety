@@ -58,7 +58,7 @@ Run `npm run dev` in the project you are editing. To reproduce CI dependency rep
 
 In a repository session, invoke `$agentsociety-maintain` to review bot PRs and CodeQL findings, validate targeted fixes in a new local branch, and prepare the changes for review. The skill includes commands for read-only GitHub intake, image smoke tests and before/after measurements. [Maintenance skill](.agents/skills/agentsociety-maintain/SKILL.md)
 
-Treat mirror PRs as review inputs. Start a local maintenance branch from `develop`. After local tests and diff review, integrate the verified changes into `develop`, the branch for online packaging and testing. Check the GitLab pipeline for the candidate commit and, for image changes, test its build in the Coder test workspace. Once the candidate passes online verification, open a GitLab MR from `develop` into `main`. [CI and Coder testing](scripts/ci/README.md)
+Treat mirror PRs as review inputs. Start a local maintenance branch from `develop`. After local tests and diff review, integrate the verified changes into `develop`, the branch for online packaging and testing. Check the GitLab pipeline for the candidate commit and, for image changes, test its build in the Coder test workspace. Once the candidate passes online verification, open the GitLab MR directly from `develop` into `main` and keep the source branch after merge. Record the verified commit SHA in the MR so reviewers can track later pushes to `develop` without maintaining a separate review branch. [CI and Coder testing](scripts/ci/README.md)
 
 The SDK manifest and root `uv.lock` form one workspace. Run `uv lock --check` before using a frozen CI install.
 
