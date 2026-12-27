@@ -25,5 +25,16 @@ jobs:
         run: |
           bash scripts/rebuild_frontend.sh
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: cd packages/agentsociety && uv build
+      - name: Test the built SDK before publishing
+        working-directory: packages/agentsociety
+        env:
+          HF_HUB_OFFLINE: "1"
+          RAY_USAGE_STATS_ENABLED: "0"
+        run: |
+          uv build --no-sources
+          uv venv --python 3.12
+          uv pip install dist/*.whl
+          uv pip check
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/packages/agentsociety/.venv/bin/python" -m unittest discover -s "$GITHUB_WORKSPACE/packages/agentsociety/tests"
       - run: cd packages/agentsociety && uv publish --trusted-publishing always
