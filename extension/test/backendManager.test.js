@@ -61,7 +61,7 @@ function harness({ env = '', inheritedEnv = {}, fetchImpl, spawn, vscodeOverride
     appendSharedOutputLine() {},
   };
   const i18n = load('i18n.ts', { vscode });
-  const envModule = load('envManager.ts', { vscode, fs: fakeFs, './shared/outputChannels': outputChannels });
+  const envModule = load('envManager.ts', { './shared/configDefaults': require('../out/shared/configDefaults'), vscode, fs: fakeFs, './shared/outputChannels': outputChannels });
   const runtimeConfig = load('runtimeConfig.ts', { vscode, './envManager': envModule });
   const shared = { '../envManager': envModule, '../runtimeConfig': runtimeConfig, '../i18n': i18n };
   const process = { env: inheritedEnv };

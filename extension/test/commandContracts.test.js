@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { loadProjectTree } = require('./projectTreeFixture');
 
 const extensionRoot = path.resolve(__dirname, '..');
 const sourceRoot = path.join(extensionRoot, 'src');
@@ -47,6 +48,8 @@ function stringCommandProperty(object) {
 
 function collectContracts() {
   const registrations = new Map();
+  const translations = {};
+  const translationCalls = [];
   const outboundWebviewCommands = new Set();
   const handledHostCommands = new Set();
   const referencedExtensionCommands = new Set();
@@ -55,6 +58,24 @@ function collectContracts() {
     const source = parseSource(file);
     const isWebview = file.includes(`${path.sep}webview${path.sep}`);
     const visit = (node) => {
+      if (file === path.join(sourceRoot, 'i18n.ts') && ts.isVariableDeclaration(node)
+        && node.name.getText() === 'translations') {
+        for (const locale of node.initializer.properties) {
+          translations[locale.name.text] = Object.fromEntries(
+            locale.initializer.properties.map(entry => [entry.name.text, entry.initializer.text])
+          );
+        }
+      }
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+        && node.expression.text === (isWebview ? 't' : 'localize')) {
+        const [key, ...args] = node.arguments;
+        if (key && ts.isStringLiteralLike(key)) {
+          translationCalls.push({
+            web: isWebview, key: key.text, file: path.relative(extensionRoot, file),
+            argumentCount: args.some(ts.isSpreadElement) ? Infinity : args.length,
+          });
+        }
+      }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const firstArgument = node.arguments[0];
@@ -109,6 +130,8 @@ function collectContracts() {
     visit(source);
   }
   return {
+    translations,
+    translationCalls,
     registrations,
     outboundWebviewCommands,
     handledHostCommands,
@@ -151,12 +174,15 @@ function loadModule(name, dependencies) {
   return exports;
 }
 
+// All contract checks share a single parse of the extension and webview sources.
+const contracts = collectContracts();
+
 test('every contributed extension command has exactly one implementation', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'package.json'), 'utf8'));
   const declared = manifest.contributes.commands.map((entry) => entry.command);
   assert.equal(new Set(declared).size, declared.length, 'package.json contains duplicate command ids');
 
-  const { registrations } = collectContracts();
+  const { registrations } = contracts;
   const missing = declared.filter((command) => !registrations.has(command));
   const duplicates = declared.filter((command) => (registrations.get(command)?.length ?? 0) !== 1);
   assert.deepEqual(missing, []);
@@ -167,7 +193,7 @@ test('every contributed extension command has exactly one implementation', () =>
 });
 
 test('every static webview action has an extension-host handler', () => {
-  const { outboundWebviewCommands, handledHostCommands } = collectContracts();
+  const { outboundWebviewCommands, handledHostCommands } = contracts;
   const missing = [...outboundWebviewCommands]
     .filter((command) => !handledHostCommands.has(command))
     .sort();
@@ -179,7 +205,7 @@ test('every menu, walkthrough, and source command reference resolves', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'package.json'), 'utf8'));
   const declared = new Set(manifest.contributes.commands.map((entry) => entry.command));
   const manifestReferences = collectManifestCommandReferences(manifest.contributes);
-  const { registrations, referencedExtensionCommands } = collectContracts();
+  const { registrations, referencedExtensionCommands } = contracts;
 
   const menus = manifest.contributes.menus;
   for (const entries of Object.values(menus)) {
@@ -212,11 +238,12 @@ function projectTreeFixture(t) {
     './replicationTree': loadModule('replicationTree', { fs, path, crypto: require('node:crypto') }),
     './envManager': { EnvManager: class { readEnv() { return {}; } } },
     './runtimeConfig': { hasConfiguredLlmApiKey: () => true },
+    './services/literatureIndex': require('../out/services/literatureIndex'),
     './workspaceManager': { WorkspaceManager: class { dispose() {} } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
     './i18n': { localize: (key, ...args) => [key, ...args].join(' '), isExtensionZh: () => false },
   };
-  const { ProjectStructureProvider } = loadModule('projectStructureProvider', dependencies);
+  const { ProjectStructureProvider } = loadProjectTree(dependencies);
   const tree = new ProjectStructureProvider({ subscriptions: [] }, {});
   t.after(() => tree.dispose());
   workspace.workspaceFolders = [{ uri: { fsPath: root } }];
@@ -515,4 +542,91 @@ test('opening chat and setting a default are independent actions', async () => {
   await chat.pickProvider();
   assert.deepEqual(updates, ['global', 'workspace']);
   assert.equal(workspaceOverride, 'codex');
+});
+
+function flattenMessages(messages, prefix = '') {
+  return Object.fromEntries(Object.entries(messages).flatMap(([key, message]) =>
+    typeof message === 'string' ? [[prefix + key, message]]
+      : Object.entries(flattenMessages(message, prefix + key + '.'))
+  ));
+}
+
+function assertLocalePair(zh, en, placeholders) {
+  for (const key of new Set([...Object.keys(zh), ...Object.keys(en)])) {
+    assert.ok(zh[key]?.trim(), 'Missing zh-CN translation: ' + key);
+    assert.ok(en[key]?.trim(), 'Missing en-US translation: ' + key);
+    const tokens = text => [...new Set(text.match(placeholders))].sort();
+    assert.deepEqual(tokens(zh[key]), tokens(en[key]), 'Mismatched placeholders: ' + key);
+  }
+}
+
+test('Chinese and English UI keys and placeholders agree, including locale-specific plurals', () => {
+  const host = contracts.translations;
+  assertLocalePair(host['zh-CN'], host['en-US'], /\{\d+\}/g);
+  const zh = flattenMessages(require('../src/webview/i18n/locales/zh-CN.json'));
+  const en = flattenMessages(require('../src/webview/i18n/locales/en-US.json'));
+  // i18next chooses "_other" for every Chinese count, including one.
+  for (const key of Object.keys(en).filter(key => key.endsWith('_one'))) {
+    const other = key.replace(/_one$/, '_other');
+    assert.ok(en[other], 'Missing plural: ' + other);
+    zh[key] ??= zh[other];
+  }
+  assertLocalePair(zh, en, /\{\{[^}]+\}\}/g);
+  for (const { web, key, argumentCount, file } of contracts.translationCalls) {
+    const text = web ? en[key] ?? en[key + '_other'] : host['en-US'][key];
+    assert.ok(text, file + ' references unknown translation ' + key);
+    if (!web) {
+      for (const [, index] of text.matchAll(/\{(\d+)\}/g)) {
+        assert.ok(Number(index) < argumentCount, file + ' omits argument ' + index + ' for ' + key);
+      }
+    }
+  }
+});
+
+test('manifest labels, settings and walkthrough command links resolve in both languages', () => {
+  const zh = require('../package.nls.zh-cn.json');
+  const en = require('../package.nls.json');
+  const manifest = require('../package.json');
+  const keys = new Set(Array.from(JSON.stringify(manifest).matchAll(/"%([^"%]+)%"/g), match => match[1]));
+  assert.deepEqual(keys, new Set(Object.keys(en)));
+  assertLocalePair(zh, en, /command:[\w.-]+/g);
+  for (const setting of Object.values(manifest.contributes.configuration.properties)) {
+    for (const label of [setting.description, setting.markdownDescription].filter(Boolean)) {
+      assert.match(label, /^%[^%]+%$/);
+    }
+  }
+});
+
+test('snapshot commands follow the active language and validate tags before writing', async () => {
+  const commands = new Map();
+  let language = 'en-US';
+  const prompts = [];
+  const vscode = {
+    Disposable: { from() {} },
+    commands: { registerCommand: (id, handler) => commands.set(id, handler) },
+    workspace: {
+      workspaceFolders: [{ uri: { fsPath: '/workspace' } }],
+      getConfiguration: () => ({ get: () => language }),
+    },
+    window: {
+      showWarningMessage: text => prompts.push(text),
+      showInputBox: ({ prompt, validateInput }) => {
+        prompts.push(prompt);
+        assert.ok(validateInput('..'));
+        assert.equal(validateInput('test-01'), null);
+        return undefined;
+      },
+    },
+  };
+  const i18n = loadModule('i18n', { vscode });
+  const bundled = loadModule('bundledSkillManager', { path, './i18n': i18n });
+  const { registerSkillSnapshotCommands } = loadModule('skillSnapshotCommands', {
+    vscode, './i18n': i18n, './bundledSkillManager': bundled,
+  });
+  registerSkillSnapshotCommands({ listManagedSkills: () => ['agentsociety-demo'], listSnapshots: () => [] });
+  await commands.get('aiSocialScientist.snapshotCurrentSkill')('agentsociety-demo');
+  language = 'zh-CN';
+  await commands.get('aiSocialScientist.restoreSkillSnapshot')('agentsociety-demo');
+  assert.match(prompts[0], /Name the snapshot/);
+  assert.match(prompts[1], /agentsociety-demo.*暂无快照/);
 });

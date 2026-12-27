@@ -3,13 +3,14 @@ import * as React from 'react';
 import { Button, Checkbox, ConfigProvider, Input, Modal, Spin, Tag, Typography } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import type { VSCodeAPI, SimSettings, AgentInfo, EnvModuleInfo } from './types';
+import type { ModuleInfo } from '../../shared/backendResponses.gen';
+import type { VSCodeAPI, SimSettings } from './types';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { JsonEditorHeader, useJsonDraft } from '../JsonEditor';
 import { useVscodeTheme } from '../theme';
 import '../i18n';
 
-type Catalog = { agentClasses: Record<string, AgentInfo>; envModules: Record<string, EnvModuleInfo> };
+type Catalog = { agentClasses: Record<string, ModuleInfo>; envModules: Record<string, ModuleInfo> };
 const groups = ['agentClasses', 'envModules'] as const;
 const valid = (value: SimSettings) => groups.every(key =>
   value[key] === undefined || (Array.isArray(value[key]) && value[key].every(id => typeof id === 'string'))

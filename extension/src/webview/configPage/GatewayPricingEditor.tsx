@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { AutoComplete, Button, Form, InputNumber, Modal, Space, Typography } from 'antd';
 import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';

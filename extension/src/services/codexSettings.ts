@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as cp from 'child_process';
 import { parse as parseToml } from 'smol-toml';
-import writeFileAtomic from 'write-file-atomic';
+import { writeCliConfig } from './cliConfigFiles';
 import {
   getOrCreateGatewayAuthToken,
   AI_CLI_GATEWAY_PLACEHOLDER_TOKEN,
@@ -45,14 +45,6 @@ export function resolveCodexConfigPath(): string {
 
 export function resolveCodexAuthPath(): string {
   return path.join(resolveCodexHome(), 'auth.json');
-}
-
-function atomicWriteFile(filePath: string, content: string): void {
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  writeFileAtomic.sync(filePath, content, { encoding: 'utf8', mode: 0o600 });
 }
 
 export type CodexAuthTokens = {
@@ -243,7 +235,7 @@ export function readCodexConfigText(): string {
 export function writeCodexConfigText(text: string): void {
   const normalized = text.endsWith('\n') ? text : `${text}\n`;
   parseCodexConfigText(normalized);
-  atomicWriteFile(resolveCodexConfigPath(), normalized);
+  writeCliConfig(resolveCodexConfigPath(), normalized);
 }
 
 function parseCodexConfigText(text: string): Record<string, unknown> {

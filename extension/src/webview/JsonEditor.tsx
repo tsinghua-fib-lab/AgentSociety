@@ -19,15 +19,15 @@ export function useJsonDraft<T extends object>(
 
   React.useEffect(() => {
     const receive = ({ data }: MessageEvent) => {
-      if (!['initialData', 'update', 'saveResult'].includes(data.command)) return;
-      setSource({ text: data.text, version: data.version });
+      if (!['initialData', 'update', 'saveResult'].includes(data.command)) { return; }
+      setSource({ text: data.text.replace(/\r\n/g, '\n'), version: data.version });
       if (data.command === 'initialData') {
         onLoad?.(data);
         setLoaded(true);
       }
       if (data.command === 'saveResult') {
         setState(data.success ? 'saved' : 'failed');
-        if (data.success) setDraft(undefined);
+        if (data.success) { setDraft(undefined); }
       } else {
         setState(prev => prev === 'saved' ? 'idle' : prev);
       }
@@ -40,7 +40,7 @@ export function useJsonDraft<T extends object>(
   const file = React.useMemo(() => {
     try {
       const value = JSON.parse(source?.text || '{}');
-      if (value && typeof value === 'object' && !Array.isArray(value) && valid(value)) return value as T;
+      if (value && typeof value === 'object' && !Array.isArray(value) && valid(value)) { return value as T; }
     } catch {
       // Leave malformed files untouched until repaired in the text editor.
     }
@@ -52,8 +52,8 @@ export function useJsonDraft<T extends object>(
   return {
     loaded, value: draft ?? file, saving,
     update(next: T) {
-      if (saving) return;
-      if (!draft) setRaw(source?.text);
+      if (saving) { return; }
+      if (!draft) { setRaw(source?.text); }
       setState('idle');
       setDraft(next);
     },
@@ -61,7 +61,7 @@ export function useJsonDraft<T extends object>(
       state, changed, dirty: !!draft, invalid: !file,
       restore() { setDraft(undefined); setState('idle'); },
       save() {
-        if (!draft || saving || changed || !file) return;
+        if (!draft || saving || changed || !file) { return; }
         setState('saving');
         vscode.postMessage({ command: 'save', content, version: source?.version });
       },

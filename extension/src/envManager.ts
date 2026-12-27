@@ -1,3 +1,4 @@
+import { DEFAULT_ENV_CONFIG as defaults } from './shared/configDefaults';
 /**
  * Environment Manager - .env file operations
  *
@@ -136,19 +137,7 @@ const WRITE_SKIP_ENV_KEYS = new Set([
   'AGENTSOCIETY_CODER_LLM_EXTRA_BODY',
 ]);
 
-/**
- * Default values for configuration
- */
-export const DEFAULT_ENV_CONFIG: Partial<EnvConfig> = {
-  llmApiBase: 'https://api.openai.com/v1',
-  llmModel: 'gpt-5.5',
-  backendHost: '127.0.0.1',
-  backendPort: 8001,
-  backendLogLevel: 'info',
-  embeddingModel: 'text-embedding-3-large',
-  embeddingDims: 1024,
-  literatureSearchMcpUrl: 'https://llmapi.fiblab.net/mcp/',
-};
+export const DEFAULT_ENV_CONFIG: Partial<EnvConfig> = defaults;
 
 /** Decode the JSON value without changing its original .env representation. */
 export function readJsonEnvValue(raw: string): string {
@@ -389,9 +378,9 @@ export class EnvManager {
 # LLM API Key / LLM API 密钥
 AGENTSOCIETY_LLM_API_KEY=your-api-key-here
 # LLM API Base URL / LLM API 基础 URL
-AGENTSOCIETY_LLM_API_BASE=https://api.openai.com/v1
+AGENTSOCIETY_LLM_API_BASE=${DEFAULT_ENV_CONFIG.llmApiBase}
 # LLM Model Name / LLM 模型名称
-AGENTSOCIETY_LLM_MODEL=gpt-5.5
+AGENTSOCIETY_LLM_MODEL=${DEFAULT_ENV_CONFIG.llmModel}
 
 # ========== Coder LLM / Coder LLM (代码生成) ==========
 # Coder LLM for code generation / 用于代码生成的 LLM
@@ -436,22 +425,22 @@ AGENTSOCIETY_CODER_LLM_EXTRA_BODY=
 # Embedding model for vector search / 用于向量搜索的嵌入模型
 AGENTSOCIETY_EMBEDDING_API_KEY=
 AGENTSOCIETY_EMBEDDING_API_BASE=
-AGENTSOCIETY_EMBEDDING_MODEL=text-embedding-3-large
-AGENTSOCIETY_EMBEDDING_DIMS=1024
+AGENTSOCIETY_EMBEDDING_MODEL=${DEFAULT_ENV_CONFIG.embeddingModel}
+AGENTSOCIETY_EMBEDDING_DIMS=${DEFAULT_ENV_CONFIG.embeddingDims}
 
 # ========== Backend Configuration / 后端配置 ==========
 # Backend host / 后端主机地址
-BACKEND_HOST=127.0.0.1
+BACKEND_HOST=${DEFAULT_ENV_CONFIG.backendHost}
 # Backend port / 后端端口
-BACKEND_PORT=8001
+BACKEND_PORT=${DEFAULT_ENV_CONFIG.backendPort}
 # Log level (debug, info, warning, error) / 日志级别
-BACKEND_LOG_LEVEL=info
+BACKEND_LOG_LEVEL=${DEFAULT_ENV_CONFIG.backendLogLevel}
 # Python executable path / Python 可执行文件路径
 PYTHON_PATH=
 
 # ========== Literature Search / 文献搜索 ==========
 # LiteLLM reader gateway / 新版八项文献读者工具
-LITERATURE_SEARCH_MCP_URL=https://llmapi.fiblab.net/mcp/
+LITERATURE_SEARCH_MCP_URL=${DEFAULT_ENV_CONFIG.literatureSearchMcpUrl}
 # Literature search MCP bearer token / 文献搜索 MCP 密钥（LiteLLM sk- 虚拟密钥）
 LITERATURE_SEARCH_API_KEY=
 `;

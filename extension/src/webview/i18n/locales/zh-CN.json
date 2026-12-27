@@ -395,6 +395,8 @@
     "refreshTimeline": "刷新时间轴"
   },
   "configPage": {
+    "loadErrorTitle": "配置页加载失败",
+    "loadErrorHint": "请重新加载窗口后重试。如果仍然失败，请重新打开配置页。",
     "title": "AI Social Scientist 配置",
     "subtitle": "配置保存至工作区 .env",
     "advancedConfig": "高级配置",
@@ -1574,7 +1576,6 @@
     "fetchModels": "获取模型列表",
     "providerQuotaAfterSave": "保存供应商后可查询额度",
     "autoMapModels": "智能填充映射",
-    "autoMapDone": "已根据模型列表填充空白映射项（不会覆盖你已填写的内容）",
     "modelsCount": "已获取 {{count}} 个模型",
     "modelsFetchErrors": {
       "missing_credentials": "请先填写 Base URL 与 API Key",
@@ -1870,7 +1871,7 @@
     "budgetOver": "已超出 {{amount}}",
     "budgetPlanOver": "若本周期内完成，预计超出预算 {{amount}}。",
     "budgetMissing": "{{count}} 条请求缺少用量或单价，未计入预算。",
-    "budgetFull": "记录已达保存上限，本期费用可能不全。",
+    "budgetFull": "旧版已清除部分明细，本期费用可能不全。",
     "budgetConfirmClear": "清空所有本地用量记录并重置本期预算进度？预算设置会保留。",
     "usagePlan": "计划调用",
     "usagePlanHint": "按所选请求的平均费用估算",

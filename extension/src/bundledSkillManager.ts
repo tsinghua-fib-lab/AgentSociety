@@ -14,6 +14,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { localize } from './i18n';
 import { getMainOutputChannel } from './shared/outputChannels';
 
 const SNAPSHOT_ROOT_REL = path.join('.agentsociety', 'skill-versions');
@@ -28,13 +29,8 @@ export interface SkillSyncResult {
   errors: Array<{ skill: string; message: string }>;
 }
 
-function isSafeSnapshotTag(tag: string): boolean {
-  return (
-    /^[A-Za-z0-9._-]+$/.test(tag) &&
-    tag !== '.' &&
-    tag !== '..' &&
-    !tag.includes('/')
-  );
+export function isSafeSnapshotTag(tag: string): boolean {
+  return /^[A-Za-z0-9._-]+$/.test(tag) && tag !== '.' && tag !== '..';
 }
 
 export class BundledSkillManager {
@@ -106,7 +102,7 @@ export class BundledSkillManager {
         const stat = fs.statSync(path.join(dir, e.name));
         out.push({
           id: e.name,
-          label: `Snapshot · ${stat.mtime.toISOString().slice(0, 10)}`,
+          label: localize('extension.snapshot.date', stat.mtime.toISOString().slice(0, 10)),
         });
       }
       return out.sort((a, b) => a.id.localeCompare(b.id));
@@ -126,30 +122,30 @@ export class BundledSkillManager {
     tag: string,
   ): { success: boolean; message: string; path?: string } {
     if (!BundledSkillManager.isManaged(skillName)) {
-      return { success: false, message: `不是受管内置技能: ${skillName}` };
+      return { success: false, message: localize('extension.snapshot.unmanaged', skillName) };
     }
     const trimmed = tag.trim();
-    if (!trimmed || !isSafeSnapshotTag(trimmed)) {
-      return { success: false, message: `tag 非法（仅允许字母/数字/. _ -）: ${tag}` };
+    if (!isSafeSnapshotTag(trimmed)) {
+      return { success: false, message: localize('extension.snapshot.invalidTag') };
     }
     const liveDir = path.join(workspacePath, '.claude', 'skills', skillName);
     if (!fs.existsSync(liveDir)) {
       return {
         success: false,
-        message: `未找到 .claude/skills/${skillName}/，请先同步内置技能再快照`,
+        message: localize('extension.snapshot.notSynced', skillName),
       };
     }
 
     const targetDir = path.join(this.snapshotSkillDir(skillName), trimmed);
     if (fs.existsSync(targetDir)) {
-      return { success: false, message: `快照 tag 已存在: ${trimmed}` };
+      return { success: false, message: localize('extension.snapshot.exists', trimmed) };
     }
 
     try {
       this.replaceWithCopy(fs.realpathSync(liveDir), targetDir, false);
-      return { success: true, message: `已生成快照: ${targetDir}`, path: targetDir };
+      return { success: true, message: localize('extension.snapshot.created', targetDir), path: targetDir };
     } catch (e) {
-      return { success: false, message: `快照失败: ${(e as Error).message}` };
+      return { success: false, message: localize('extension.snapshot.createFailed', (e as Error).message) };
     }
   }
 
@@ -160,21 +156,21 @@ export class BundledSkillManager {
     tag: string,
   ): { success: boolean; message: string } {
     if (!BundledSkillManager.isManaged(skillName)) {
-      return { success: false, message: `不是受管内置技能: ${skillName}` };
+      return { success: false, message: localize('extension.snapshot.unmanaged', skillName) };
     }
     if (!isSafeSnapshotTag(tag)) {
-      return { success: false, message: `tag 非法: ${tag}` };
+      return { success: false, message: localize('extension.snapshot.invalidTag') };
     }
     const source = path.join(this.snapshotSkillDir(skillName), tag);
     if (!fs.existsSync(source) || !fs.statSync(source).isDirectory()) {
-      return { success: false, message: `快照不存在: ${tag}` };
+      return { success: false, message: localize('extension.snapshot.notFound', tag) };
     }
     const liveDir = path.join(workspacePath, '.claude', 'skills', skillName);
     try {
       this.replaceWithCopy(source, liveDir);
-      return { success: true, message: `已从快照恢复: ${liveDir}` };
+      return { success: true, message: localize('extension.snapshot.restored', liveDir) };
     } catch (e) {
-      return { success: false, message: `恢复快照失败: ${(e as Error).message}` };
+      return { success: false, message: localize('extension.snapshot.restoreFailed', (e as Error).message) };
     }
   }
 
@@ -188,7 +184,7 @@ export class BundledSkillManager {
   private syncSkill(workspacePath: string, skillName: string, migrateSnapshot: boolean): SkillSyncResult {
     const result: SkillSyncResult = { applied: [], errors: [] };
     if (!BundledSkillManager.isManaged(skillName)) {
-      result.errors.push({ skill: skillName, message: '不是受管内置技能' });
+      result.errors.push({ skill: skillName, message: localize('extension.snapshot.unmanaged', skillName) });
       return result;
     }
     let source = this.bundledSkillPath(skillName);
@@ -205,7 +201,7 @@ export class BundledSkillManager {
         }
       }
       if (!fs.statSync(path.join(source, 'SKILL.md'), { throwIfNoEntry: false })?.isFile()) {
-        result.errors.push({ skill: skillName, message: '内置技能目录不存在' });
+        result.errors.push({ skill: skillName, message: localize('extension.snapshot.missingBundle', skillName) });
         return result;
       }
       this.replaceWithCopy(source, target);

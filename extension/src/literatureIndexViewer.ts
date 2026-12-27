@@ -26,30 +26,7 @@ import {
   formatLiteratureSyncSummary,
 } from './services/literatureIngest';
 
-interface LiteratureEntry {
-  title?: string;
-  file_path?: string;
-  authors?: string[];
-  year?: number;
-  abstract?: string;
-  keywords?: string[];
-  doi?: string;
-  url?: string;
-  journal?: string;
-  at_ref?: string;
-  extra_fields?: {
-    article_id?: string;
-    [key: string]: any;
-  };
-  [key: string]: any;
-}
-
-interface LiteratureIndex {
-  version?: string;
-  created_at?: string;
-  updated_at?: string;
-  entries: LiteratureEntry[];
-}
+import { InvalidLiteratureIndex, readLiteratureIndex, writeLiteratureIndex, type LiteratureEntry, type LiteratureIndex } from './services/literatureIndex';
 
 export class LiteratureIndexViewer {
   private static current?: { panel: vscode.WebviewPanel; filePath: string; entries: LiteratureEntry[] };
@@ -63,23 +40,14 @@ export class LiteratureIndexViewer {
     return isInside ? candidatePath : undefined;
   }
 
-  private static reloadIndex(indexPath: string): LiteratureIndex {
-    const content = fs.readFileSync(indexPath, 'utf-8');
-    const data = JSON.parse(content) as LiteratureIndex;
-    if (!Array.isArray(data?.entries) || data.entries.some(entry => !entry || typeof entry !== 'object')) {
-      throw new Error(isExtensionZh() ? '请检查文献索引中的 entries 列表。' : 'Check the entries list in the literature index.');
-    }
-    return data;
-  }
-
   public static refreshIfOpen(indexPath: string): void {
     if (this.current?.filePath === indexPath) {
-      this.updateWebview(this.current.panel, this.reloadIndex(indexPath), indexPath);
+      this.updateWebview(this.current.panel, readLiteratureIndex(indexPath), indexPath);
     }
   }
 
   private static refreshPanel(panel: vscode.WebviewPanel, indexPath: string): void {
-    const data = this.reloadIndex(indexPath);
+    const data = readLiteratureIndex(indexPath);
     this.updateWebview(panel, data, indexPath);
     void vscode.commands.executeCommand('aiSocialScientist.refreshProjectView');
   }
@@ -430,10 +398,16 @@ export class LiteratureIndexViewer {
     // 读取 JSON 文件
     let data: LiteratureIndex;
     try {
-      data = this.reloadIndex(filePath);
+      data = readLiteratureIndex(filePath);
     } catch (error: any) {
       const isZh = isExtensionZh();
-      vscode.window.showErrorMessage(isZh ? `无法读取文献索引: ${error.message}` : `Could not read literature index: ${error.message}`);
+      if (error instanceof InvalidLiteratureIndex || error instanceof SyntaxError) {
+        vscode.window.showErrorMessage(isZh
+          ? '文献索引格式错误，请检查 JSON 和 entries 数组。'
+          : 'Invalid literature index. Check the JSON and the entries array.');
+      } else {
+        vscode.window.showErrorMessage(isZh ? `无法读取文献索引：${error.message}` : `Could not read literature index: ${error.message}`);
+      }
       return;
     }
 
@@ -604,7 +578,7 @@ export class LiteratureIndexViewer {
           try {
             const workspaceRoot = workspaceFolder.uri.fsPath;
             const indexPath = filePath;
-            const currentData = this.reloadIndex(indexPath);
+            const currentData = readLiteratureIndex(indexPath);
             const currentEntries = currentData.entries;
             if (JSON.stringify(selected) !== JSON.stringify(currentEntries[entryIndex])) {
               this.updateWebview(panel, currentData, indexPath);
@@ -630,8 +604,7 @@ export class LiteratureIndexViewer {
             }
 
             currentData.entries = currentEntries;
-            currentData.updated_at = new Date().toISOString();
-            fs.writeFileSync(indexPath, JSON.stringify(currentData, null, 2), 'utf-8');
+            writeLiteratureIndex(indexPath, currentData);
             this.updateWebview(panel, currentData, indexPath);
             void vscode.commands.executeCommand('aiSocialScientist.refreshProjectView');
             vscode.window.showInformationMessage(isZh ? `已删除「${title}」` : `Deleted "${title}"`);

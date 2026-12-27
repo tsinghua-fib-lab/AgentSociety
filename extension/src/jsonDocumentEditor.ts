@@ -6,6 +6,7 @@ export async function saveJsonDocument(
   document: vscode.TextDocument, version: number, content: string
 ): Promise<boolean> {
   if (version !== document.version) { return false; }
+  if (document.eol === vscode.EndOfLine.CRLF) { content = content.replace(/\r?\n/g, '\r\n'); }
   if (content !== document.getText()) {
     const edit = new vscode.WorkspaceEdit();
     edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), content);

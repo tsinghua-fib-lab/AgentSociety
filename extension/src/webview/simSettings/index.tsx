@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { SimSettingsApp } from './SimSettingsApp';
 import type { VSCodeAPI } from './types';

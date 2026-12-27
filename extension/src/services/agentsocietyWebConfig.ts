@@ -1,3 +1,4 @@
+import { DEFAULT_ENV_CONFIG } from '../shared/configDefaults';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -9,7 +10,6 @@ import type {
   ImportedModelDefaults,
   EasyPaperConfigValues,
 } from '../webview/configPage/types';
-import type { ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
 import {
   buildGatewayProviderFromWebImport,
   resolveWebImportClaudeConfig,
@@ -91,7 +91,6 @@ export interface DeviceAuthStarted {
 
 export interface ImportedWebConfig {
   config: Partial<ConfigValues>;
-  claudeConfig: Partial<ClaudeCodeConfigValues>;
   easyPaperConfig: Partial<EasyPaperConfigValues>;
   gatewayProvider?: WebImportGatewayProviderDraft;
   modelOptions: ImportedModelOptions;
@@ -313,15 +312,6 @@ export class AgentsocietyWebConfigService {
         literatureSearchMcpUrl: this.ensureTrailingSlash(searchUrl),
         literatureSearchApiKey: user.search_api_key || apiKey,
       },
-      claudeConfig: {
-        apiKey,
-        baseUrl: this.normalizeClaudeBase(rawBase),
-        model: importedClaudeModels.model ?? '',
-        sonnetModel: importedClaudeModels.sonnetModel ?? '',
-        opusModel: importedClaudeModels.opusModel ?? '',
-        fableModel: importedClaudeModels.fableModel ?? '',
-        haikuModel: importedClaudeModels.haikuModel ?? '',
-      },
       easyPaperConfig: {
         llmModelName: this.pickModel(modelOptions.openaiCompatible, defaults.simulation),
         llmApiKey: apiKey,
@@ -451,14 +441,10 @@ export class AgentsocietyWebConfigService {
     return trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`;
   }
 
-  private normalizeClaudeBase(base: string): string {
-    return this.trimTrailingSlash(base);
-  }
-
   private normalizeMcpUrl(base: string): string {
     const trimmed = this.trimTrailingSlash(base);
     if (!trimmed) {
-      return 'https://llmapi.fiblab.net/mcp/';
+      return DEFAULT_ENV_CONFIG.literatureSearchMcpUrl;
     }
     const gateway = trimmed.replace(/\/v1$/, '');
     return this.ensureTrailingSlash(`${gateway}/mcp`);

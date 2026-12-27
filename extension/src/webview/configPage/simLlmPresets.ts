@@ -1,3 +1,4 @@
+import { OFFICIAL_OPENAI_BASE_URL } from '../../aiCli/officialEndpoints';
 export type SimLlmPreset = {
   id: string;
   labelKey: string;
@@ -9,7 +10,7 @@ export const SIM_LLM_PRESETS: SimLlmPreset[] = [
   {
     id: 'openai',
     labelKey: 'configPage.llm.presetOpenai',
-    baseUrl: 'https://api.openai.com/v1',
+    baseUrl: OFFICIAL_OPENAI_BASE_URL,
   },
   {
     id: 'fiblab',

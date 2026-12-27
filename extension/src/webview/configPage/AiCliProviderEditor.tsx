@@ -178,7 +178,7 @@ export function ProviderEditor({
   const isOpenAiProvider = layoutApiKind === 'openai';
   // Do not force both Claude/Codex panels open for a blank "new" draft.
   const servesClaude =
-    (layoutApiKind != null && layoutApiKind !== 'openai') ||
+    layoutApiKind === 'anthropic' ||
     draft.activeClaude ||
     draft.failoverClaude;
   const servesCodex =

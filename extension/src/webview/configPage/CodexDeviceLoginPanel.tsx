@@ -148,7 +148,7 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
 }
 
 export function CodexDeviceLoginPanel({ t }: { t: TFunction }) {
-  const { state, pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
+  const { pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
   const loginLabel = t(pending ? 'claudeCodeConfig.deviceLoginContinue' : authenticated ? 'claudeCodeConfig.deviceLoginAgain' : 'claudeCodeConfig.deviceLoginStart');
   return (
     <section aria-label={t('claudeCodeConfig.codexAccountTitle')} style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--vscode-panel-border, #ddd)' }}>

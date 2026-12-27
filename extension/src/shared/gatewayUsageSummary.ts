@@ -12,7 +12,7 @@ export function localDateKey(value: string | number | Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function requestCost(record: TokenUsageRecord, pricing: ModelPricingMap) {
+export function requestCost(record: Pick<TokenUsageRecord, 'model' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'cacheCreationLongTokens' | 'reportedCostUsd'>, pricing: ModelPricingMap) {
   const { model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, reportedCostUsd } = record;
   if (reportedCostUsd !== undefined && Number.isFinite(reportedCostUsd) && reportedCostUsd >= 0) {
     return { amount: reportedCostUsd, source: 'reported' as const };

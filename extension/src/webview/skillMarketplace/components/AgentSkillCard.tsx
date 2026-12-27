@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Button, Dropdown, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {

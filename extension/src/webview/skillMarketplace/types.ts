@@ -1,3 +1,5 @@
+import type { SkillItem } from '../../shared/backendResponses.gen';
+
 /**
  * 技能管理 Webview 类型定义
  * 
@@ -14,17 +16,7 @@ export interface VSCodeAPI {
 
 // ============ Agent Skills（后端管理，Agent 运行时） ============
 
-export interface AgentSkill {
-  skill_id: string;
-  name: string;
-  description: string;
-  /** Registry source: `built-in` | `custom` | `env` (backend skill_registry). */
-  source: string;
-  source_label?: string;
-  path: string;
-  has_skill_md: boolean;
-  script: string;
-}
+export type AgentSkill = SkillItem;
 
 // ============ Claude Code Skills（IDE 使用） ============
 
@@ -209,8 +201,6 @@ export interface ExtensionMessage {
   | 'setClaudeSkillActive'
   | 'purgeClaudeCodeSkill'
   // Skill Snapshots
-  | 'createSkillSnapshot'
-  | 'restoreSkillSnapshot'
   | 'invokeSnapshotSkillCommand'
   | 'invokeRestoreSkillSnapshotCommand'
   // 市场源配置
@@ -248,8 +238,6 @@ export interface WebviewMessage {
   | 'installProgress'
   | 'installComplete'
   | 'installFailed'
-  // Skill Snapshots
-  | 'skillSnapshotCreated'
   // 更新相关
   | 'skillUpdateDiffLoaded'
   | 'skillUpdateDiffError'

@@ -52,14 +52,16 @@ export class PidStatusViewer {
     PidStatusViewer.currentPanel.update(filePath);
   }
 
-  private update(filePath: string): void {
+  private update(filePath: string, retries = 2): void {
     clearTimeout(this.timer);
     this.filePath = filePath;
-    let data: any = {};
+    let data: any;
+    let unreadable = false;
     try {
       const content = fs.readFileSync(filePath, 'utf-8');
       data = JSON.parse(content);
-    } catch (e) {
+    } catch {
+      unreadable = true;
       data = { status: isExtensionZh() ? '暂时无法读取状态' : 'Status unavailable' };
     }
 
@@ -67,8 +69,9 @@ export class PidStatusViewer {
 
     const html = this.getWebviewContent(data, isChinese);
     if (html !== this.panel.webview.html) { this.panel.webview.html = html; }
-    if (this.panel.visible && !['completed', 'failed', 'cancelled', 'stopped'].includes(data.status)) {
-      this.timer = setTimeout(() => this.update(filePath), 5000);
+    const active = ['running', 'pending', 'created', 'queued', 'starting', 'initializing'].includes(data.status);
+    if (this.panel.visible && (active || (unreadable && retries > 0))) {
+      this.timer = setTimeout(() => this.update(filePath, unreadable ? retries - 1 : undefined), 5000);
     }
   }
 
@@ -76,7 +79,7 @@ export class PidStatusViewer {
     const esc = (value: unknown): string => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const status = String(data.status || 'unknown');
     const chineseStatus = new Map([
-      ['completed', '已完成'], ['running', '运行中'], ['failed', '失败'],
+      ['completed', '已完成'], ['completed_with_errors', '已完成（有错误）'], ['running', '运行中'], ['failed', '失败'],
       ['pending', '待运行'], ['created', '待运行'], ['queued', '待运行'], ['unknown', '未知'],
     ]);
 
@@ -139,7 +142,7 @@ export class PidStatusViewer {
   <div class="container">
     <div class="header">
       <h1>${labels.title}</h1>
-      <span class="status-badge">${esc(isChinese ? chineseStatus.get(status) ?? status : status)}</span>
+      <span class="status-badge">${esc(isChinese ? chineseStatus.get(status) ?? status : status.replace(/_/g, ' '))}</span>
     </div>
     <div class="info-grid">
       ${data.pid ? `

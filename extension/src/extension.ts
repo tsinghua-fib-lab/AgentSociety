@@ -1,3 +1,5 @@
+import { updateLiteraturePath } from './services/literatureIndex';
+import { LiteratureIndexViewer } from './literatureIndexViewer';
 /**
  * VSCode插件主入口文件
  *
@@ -30,6 +32,7 @@ import { PrefillParamsViewProvider } from './prefillParamsViewProvider';
 import { ReplayWebviewProvider } from './replayWebviewProvider';
 import { ConfigPageViewProvider } from './configPageViewProvider';
 import { ONBOARDING_KEYS } from './onboardingState';
+import { registerSkillSnapshotCommands } from './skillSnapshotCommands';
 import { registerQuickStart } from './quickStart';
 import { ApiClient } from './apiClient';
 import { ProjectDragAndDropController } from './dragAndDropController';
@@ -266,6 +269,18 @@ function activateExtension(context: vscode.ExtensionContext) {
   );
 
   // 删除文献命令 (使用本地文件操作)
+  function syncLiteraturePath(previous: string, next?: string): void {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) { return; }
+    try {
+      const file = updateLiteraturePath(root, previous, next);
+      if (file) { LiteratureIndexViewer.refreshIfOpen(file); }
+    } catch (error) {
+      console.error('Failed to update literature index:', error);
+      void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
+    }
+  }
+
   const deleteLiteratureCommand = vscode.commands.registerCommand(
     'aiSocialScientist.deleteLiterature',
     async (item: any) => {
@@ -304,24 +319,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         fs.unlinkSync(filePath);
         vscode.window.showInformationMessage(localize('extension.deleteLiterature.success', fileName));
 
-        // Update literature_index.json if it exists
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (workspaceFolder) {
-          const indexPath = path.join(workspaceFolder.uri.fsPath, 'papers', 'literature_index.json');
-          if (fs.existsSync(indexPath)) {
-            try {
-              const indexData = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-              const relativePath = path.relative(workspaceFolder.uri.fsPath, filePath).replace(/\\/g, '/');
-              indexData.entries = (indexData.entries || []).filter((e: any) => e.file_path !== relativePath);
-              indexData.updated_at = new Date().toISOString();
-              fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
-            } catch (error) {
-              console.error('Failed to update literature index:', error);
-              void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
-            }
-          }
-        }
-
+        syncLiteraturePath(filePath);
         projectStructureProvider.refresh();
       } catch (error: any) {
         vscode.window.showErrorMessage(localize('extension.deleteLiterature.failed', error.message || error));
@@ -364,30 +362,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         await vscode.workspace.fs.rename(vscode.Uri.file(item.filePath), vscode.Uri.file(newPath), { overwrite: false });
         vscode.window.showInformationMessage(localize('extension.renameLiterature.success', newName));
 
-        // Update literature_index.json if it exists
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (workspaceFolder) {
-          const indexPath = path.join(workspaceFolder.uri.fsPath, 'papers', 'literature_index.json');
-          if (fs.existsSync(indexPath)) {
-            try {
-              const indexData = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-              const oldRelativePath = path.relative(workspaceFolder.uri.fsPath, item.filePath).replace(/\\/g, '/');
-              const newRelativePath = path.join(path.dirname(oldRelativePath), newName).replace(/\\/g, '/');
-
-              const entry = (indexData.entries || []).find((e: any) => e.file_path === oldRelativePath);
-              if (entry) {
-                entry.file_path = newRelativePath;
-                entry.title = newName.replace(/\.(md|json)$/, '');
-                indexData.updated_at = new Date().toISOString();
-                fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
-              }
-            } catch (error) {
-              console.error('Failed to update literature index:', error);
-              void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
-            }
-          }
-        }
-
+        syncLiteraturePath(item.filePath, newPath);
         projectStructureProvider.refresh();
       } catch (error: any) {
         vscode.window.showErrorMessage(localize('extension.renameLiterature.failed', error.message || error));
@@ -853,85 +828,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
-  const snapshotCurrentSkillCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.snapshotCurrentSkill',
-    async (presetSkillName?: string) => {
-      const wf = vscode.workspace.workspaceFolders?.[0];
-      if (!wf) {
-        vscode.window.showErrorMessage('请先打开工作区文件夹');
-        return;
-      }
-      const skillManager = projectStructureProvider.getBundledSkillManager();
-      const skillNames = skillManager.listManagedSkills();
-      if (skillNames.length === 0) {
-        vscode.window.showWarningMessage('未发现可快照的 agentsociety-* skill');
-        return;
-      }
-      const skill =
-        presetSkillName && skillNames.includes(presetSkillName)
-          ? presetSkillName
-          : await vscode.window.showQuickPick(skillNames, {
-            placeHolder: 'Snapshot Current Skill: 选择要快照的 skill',
-          });
-      if (!skill) {
-        return;
-      }
-      const tag = await vscode.window.showInputBox({
-        prompt: `输入快照 tag（仅字母/数字/. _ -）`,
-        placeHolder: `如 stable-${new Date().toISOString().slice(0, 10)}`,
-        validateInput: (v) => (/^[A-Za-z0-9._-]+$/.test(v.trim()) ? null : '非法字符'),
-      });
-      if (!tag) {
-        return;
-      }
-      const result = skillManager.createSnapshot(wf.uri.fsPath, skill, tag);
-      if (result.success) {
-        vscode.window.showInformationMessage(result.message);
-      } else {
-        vscode.window.showErrorMessage(result.message);
-      }
-    }
-  );
-
-  const restoreSkillSnapshotCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.restoreSkillSnapshot',
-    async (presetSkillName?: string) => {
-      const wf = vscode.workspace.workspaceFolders?.[0];
-      if (!wf) {
-        vscode.window.showErrorMessage('请先打开工作区文件夹');
-        return;
-      }
-      const skillManager = projectStructureProvider.getBundledSkillManager();
-      const skill =
-        presetSkillName && skillManager.listManagedSkills().includes(presetSkillName)
-          ? presetSkillName
-          : await vscode.window.showQuickPick(skillManager.listManagedSkills(), {
-            placeHolder: 'Restore Skill Snapshot: 选择要恢复的 skill',
-          });
-      if (!skill) {
-        return;
-      }
-      const snapshots = skillManager.listSnapshots(skill);
-      if (snapshots.length === 0) {
-        vscode.window.showWarningMessage(`技能 ${skill} 没有可用快照`);
-        return;
-      }
-      const picked = await vscode.window.showQuickPick(
-        snapshots.map((s) => ({ label: s.id, description: s.label })),
-        { placeHolder: '选择要恢复的快照' }
-      );
-      if (!picked) {
-        return;
-      }
-      const result = skillManager.restoreSnapshot(wf.uri.fsPath, skill, picked.label);
-      if (result.success) {
-        vscode.window.showInformationMessage(result.message);
-      } else {
-        vscode.window.showErrorMessage(result.message);
-      }
-    }
-  );
-
   // 文献库：打开索引 / 同步完善 / Bib 导入导出（插件侧，不经 MCP）
   const literatureLibraryCommands = registerLiteratureLibraryCommands(context);
 
@@ -1267,8 +1163,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     toggleLanguageCommand,
     openAgentSkillDocCommand,
     updateExtensionSkillsCommand,
-    snapshotCurrentSkillCommand,
-    restoreSkillSnapshotCommand,
+    registerSkillSnapshotCommands(projectStructureProvider.getBundledSkillManager()),
     viewStepsYamlCommand,
     viewPidStatusCommand,
     previewDataFileCommand,

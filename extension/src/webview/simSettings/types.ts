@@ -8,26 +8,6 @@ export interface VSCodeAPI {
 }
 
 /**
- * Agent 类信息
- */
-export interface AgentInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-/**
- * Environment 模块类信息
- */
-export interface EnvModuleInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-/**
  * SIM Settings 数据结构
  * 
  * 注意：hypothesis 和 groups 的详细信息已存储在 HYPOTHESIS.md 和 EXPERIMENT.md 中，

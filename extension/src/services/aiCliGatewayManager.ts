@@ -1,5 +1,7 @@
+import { withCliFileRollback } from './cliConfigFiles';
 import { localize } from '../i18n';
 import { budgetStatus, isUsageBudget, type BudgetStatus, type UsageBudget } from '../shared/gatewayBudget';
+import { appendUsage, readHistory, type StoredUsage } from './gatewayUsageHistory';
 import { localDateKey } from '../shared/gatewayUsageSummary';
 import { randomBytes } from 'crypto';
 import * as vscode from 'vscode';
@@ -28,13 +30,11 @@ import {
 import { inferOpenAiApiFormat } from './codexApiFormat';
 import { resolveCodexChatModel } from './codexModelMapping';
 import {
-  sanitizeUsageRecords,
   type TokenUsageRecord,
 } from './gatewayUsageTracker';
 import {
   type ModelPricingMap,
   formatCost,
-  getBuiltinPricing,
   mergeModelPricing,
 } from './gatewayModelPricing';
 import {
@@ -117,7 +117,6 @@ const CODEX_LIVE_BACKUP_SECRET_KEY = 'aiCliGateway.codexLiveBackup.secret';
 const OUTBOUND_PROXY_SECRET_KEY = 'aiCliGateway.outboundProxy.secret';
 const RECTIFIER_STATE_KEY = 'aiCliGateway.rectifier';
 const OPTIMIZER_STATE_KEY = 'aiCliGateway.optimizer';
-const MAX_USAGE_RECORDS = 10000;
 const REMOTE_PRICING_TTL_MS = 24 * 60 * 60 * 1000;
 const REMOTE_PRICING_RETRY_MS = 60_000;
 
@@ -178,12 +177,13 @@ export class AiCliGatewayManager {
   private readonly gateway = new AiCliGateway();
   private outputChannel: vscode.OutputChannel;
   private sessionUsage: TokenUsageRecord[] = [];
+  private disposed = false;
+  private usageRetries = 0;
   private usagePersistTimer: NodeJS.Timeout | undefined;
   private usageChangeListener: (() => void) | null = null;
   private usageWriteQueue: Promise<void> = Promise.resolve();
-  private usageClearGeneration = 0;
   private budgetCache?: {
-    records: unknown[]; custom?: ModelPricingMap; remote?: ModelPricingMap; day: string; status: BudgetStatus;
+    records: StoredUsage; custom?: ModelPricingMap; remote?: ModelPricingMap; day: string; status: BudgetStatus;
   };
   private sessionRefresh?: Promise<number>;
   private pendingSessionCursor?: ClaudeSessionUsageCursor;
@@ -228,6 +228,7 @@ export class AiCliGatewayManager {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.usagePersistTimer) {
       clearTimeout(this.usagePersistTimer);
       this.usagePersistTimer = undefined;
@@ -379,13 +380,13 @@ export class AiCliGatewayManager {
   }
 
   private async storeCodexLiveBackup(text: string): Promise<void> {
-    this.codexLiveBackupCache = text;
     await this.context.secrets.store(CODEX_LIVE_BACKUP_SECRET_KEY, text);
+    this.codexLiveBackupCache = text;
   }
 
   private async clearCodexLiveBackup(): Promise<void> {
-    this.codexLiveBackupCache = undefined;
     await this.context.secrets.delete(CODEX_LIVE_BACKUP_SECRET_KEY);
+    this.codexLiveBackupCache = undefined;
   }
 
   /**
@@ -514,8 +515,8 @@ export class AiCliGatewayManager {
   }
 
   private async persistUpstream(upstream: AiCliGatewayUpstream): Promise<void> {
-    this.storedUpstreamCache = upstream;
     await this.context.secrets.store(UPSTREAM_SECRET_KEY, JSON.stringify(upstream));
+    this.storedUpstreamCache = upstream;
   }
 
   private async persistEnabled(enabled: boolean): Promise<void> {
@@ -740,26 +741,6 @@ export class AiCliGatewayManager {
     return this.getProviders().find((p) => p.activeCodex);
   }
 
-  claudeConfigForUi(): ClaudeCodeConfigValues {
-    const active = this.getActiveClaudeProvider();
-    if (active) {
-      return this.providerToClaudeConfig(active);
-    }
-    const live = readClaudeConfig();
-    if (!this.ownsClaudeGateway()) {
-      return live;
-    }
-    const upstream = this.getStoredUpstream();
-    if (!upstream) {
-      return live;
-    }
-    return {
-      ...live,
-      baseUrl: upstream.baseUrl,
-      apiKey: upstream.apiKey,
-    };
-  }
-
   // Other proxies use loopback too. Match the connection we installed, even
   // after a host restart, without putting credentials in VS Code globalState.
   private ownsClaudeGateway(): boolean {
@@ -879,14 +860,6 @@ export class AiCliGatewayManager {
     return this.getPublicStatus();
   }
 
-  async syncUpstreamFromClaudeConfig(config: ClaudeCodeConfigValues): Promise<AiCliGatewayPublicStatus> {
-    const enabled = this.context.globalState.get<boolean>(ENABLED_STATE_KEY, false);
-    if (!enabled) {
-      return this.getPublicStatus();
-    }
-    return this.enableWithClaudeConfig(config);
-  }
-
   async restoreIfEnabled(): Promise<void> {
     await this.initialize();
     // A user can change either CLI while the extension is closed. Resume only
@@ -982,7 +955,7 @@ export class AiCliGatewayManager {
   async addProvider(
     provider: Omit<AiCliProviderConfig, 'id' | 'activeClaude' | 'activeCodex' | 'failoverClaude' | 'failoverCodex'> &
       Partial<Pick<AiCliProviderConfig, 'activeClaude' | 'activeCodex' | 'failoverClaude' | 'failoverCodex'>>,
-    options?: { inventoryOnly: boolean }
+    importTargets?: { claude: boolean; codex: boolean }
   ): Promise<AiCliProviderConfig> {
     await this.initialize();
     const providers = this.getProviders();
@@ -1011,8 +984,7 @@ export class AiCliGatewayManager {
         p.activeCodex = p.id === entry.id;
       }
     }
-    await this.saveProviders(providers);
-    if (!options?.inventoryOnly) { await this.applyProviderAfterSave(entry); }
+    await this.saveProviderChange(providers, entry, importTargets);
     return entry;
   }
 
@@ -1071,17 +1043,15 @@ export class AiCliGatewayManager {
       activeCodex: targets.codex || existing?.activeCodex || false,
       permissionMode: existing?.permissionMode ?? readClaudeConfig().permissionMode,
     } as Omit<AiCliProviderConfig, 'id' | 'failoverClaude' | 'failoverCodex'>;
-    const provider = existing
-      ? await this.updateProvider(existing.id, payload, { inventoryOnly: true })
-      : await this.addProvider(payload, { inventoryOnly: true });
-    await this.applyImportedClients(provider, targets);
-    return provider;
+    return existing
+      ? this.updateProvider(existing.id, payload, targets)
+      : this.addProvider(payload, targets);
   }
 
   async updateProvider(
     id: string,
     patch: Partial<AiCliProviderConfig>,
-    options?: { inventoryOnly: boolean }
+    importTargets?: { claude: boolean; codex: boolean }
   ): Promise<AiCliProviderConfig> {
     await this.initialize();
     const providers = this.getProviders();
@@ -1101,9 +1071,59 @@ export class AiCliGatewayManager {
         p.activeCodex = p.id === id;
       }
     }
-    await this.saveProviders(providers);
-    if (!options?.inventoryOnly) { await this.applyProviderAfterSave(next); }
+    await this.saveProviderChange(providers, next, importTargets);
     return next;
+  }
+
+  private async saveProviderChange(
+    providers: AiCliProviderConfig[], next: AiCliProviderConfig,
+    importTargets?: { claude: boolean; codex: boolean }
+  ): Promise<void> {
+    await this.applyProviderChange(providers, () => importTargets
+      ? this.applyImportedClients(next, importTargets)
+      : this.applyProviderAfterSave(next));
+  }
+
+  /** 保存和显式切换使用相同的回滚范围，避免关闭代理后恢复失败的配置。 */
+  private async applyProviderChange<T>(providers: AiCliProviderConfig[], apply: () => Promise<T>): Promise<T> {
+    const previous = this.getProviders();
+    const { globalState, secrets } = this.context;
+    const routes = [ROUTE_CLAUDE_STATE_KEY, ROUTE_CODEX_STATE_KEY, ENABLED_STATE_KEY]
+      .map(key => [key, globalState.get<boolean>(key)] as const);
+    const backup = this.codexLiveBackupCache;
+    const connection = this.claudeGatewayConnection;
+    const upstream = this.storedUpstreamCache;
+    return withCliFileRollback(async () => {
+      try {
+        await this.saveProviders(providers);
+        return await apply();
+      } catch (error) {
+        const restore = async (key: string, value?: string) =>
+          value === undefined ? secrets.delete(key) : secrets.store(key, value);
+        const rollback = [this.saveProviders(previous)];
+        if (backup !== this.codexLiveBackupCache) {
+          this.codexLiveBackupCache = backup;
+          rollback.push(restore(CODEX_LIVE_BACKUP_SECRET_KEY, backup));
+        }
+        if (connection !== this.claudeGatewayConnection) {
+          this.claudeGatewayConnection = connection;
+          rollback.push(restore(CLAUDE_CONNECTION_SECRET_KEY, connection));
+        }
+        if (upstream !== this.storedUpstreamCache) {
+          this.storedUpstreamCache = upstream;
+          rollback.push(restore(UPSTREAM_SECRET_KEY, JSON.stringify(upstream)));
+        }
+        const results = await Promise.allSettled(rollback);
+        const failures = results.flatMap(r => r.status === 'rejected' ? [r.reason] : []);
+        for (const [key, value] of routes) {
+          if (globalState.get(key) !== value) {await globalState.update(key, value);}
+        }
+        // saveProviders 在恢复路由标志之前已同步过一次运行中的网关。
+        this.syncFailoverToGateway();
+        if (failures.length) { throw new AggregateError([error, ...failures], 'Could not restore provider settings'); }
+        throw error;
+      }
+    });
   }
 
   private async applyProviderAfterSave(provider: AiCliProviderConfig): Promise<void> {
@@ -1119,12 +1139,10 @@ export class AiCliGatewayManager {
     if (!targets.claude && !targets.codex) { return; }
     const normalized = this.normalizeProvider(provider);
     if (targets.claude) {
-      writeClaudeConfig({ ...this.providerToClaudeConfig(normalized), permissionMode: readClaudeConfig().permissionMode });
-      await this.persistUpstream(this.providerToGatewayUpstream(normalized));
+      writeClaudeConfig({ ...this.providerToClaudeConfig(normalized), permissionMode: '' });
     }
-    if (targets.codex) {
-      await this.projectCodexProviderLive(normalized, undefined);
-    }
+    if (targets.codex) {await this.projectCodexProviderLive(normalized);}
+    if (targets.claude) {await this.persistUpstream(this.providerToGatewayUpstream(normalized));}
   }
 
   private async applyActiveClaudeProvider(provider: AiCliProviderConfig): Promise<AiCliGatewayPublicStatus> {
@@ -1233,11 +1251,9 @@ export class AiCliGatewayManager {
         p.activeCodex = p.id === id;
       }
     }
-    await this.saveProviders(providers);
-    if (role === 'claude') {
-      return this.applyActiveClaudeProvider(target);
-    }
-    return this.applyActiveCodexProvider(target);
+    return this.applyProviderChange(providers, () => role === 'claude'
+      ? this.applyActiveClaudeProvider(target)
+      : this.applyActiveCodexProvider(target));
   }
 
   showLogChannel(): void {
@@ -1327,7 +1343,7 @@ export class AiCliGatewayManager {
     }
     // The usage and pricing messages share the same immutable storage snapshots.
     const state = this.context.globalState;
-    const records = state.get<unknown[]>(USAGE_STATE_KEY, []);
+    const records = state.get<StoredUsage>(USAGE_STATE_KEY, []);
     const custom = state.get<ModelPricingMap>(CUSTOM_PRICING_STATE_KEY);
     const remote = state.get<ModelPricingMap>(REMOTE_PRICING_STATE_KEY);
     const now = new Date();
@@ -1337,7 +1353,7 @@ export class AiCliGatewayManager {
         cache.day === day && cache.status.limitUsd === saved.limitUsd && cache.status.period === saved.period) {
       return cache.status;
     }
-    const status = budgetStatus(saved, records, mergeModelPricing(remote ?? {}, custom ?? {}), MAX_USAGE_RECORDS, now);
+    const status = budgetStatus(saved, records, mergeModelPricing(remote ?? {}, custom ?? {}), now);
     this.budgetCache = { records, custom, remote, day, status };
     return status;
   }
@@ -1379,23 +1395,24 @@ export class AiCliGatewayManager {
     }
   }
 
-  // Keep a stable buffer until clear so queued writes can retry in order.
-  private trimUsage(buffer: TokenUsageRecord[]): void {
-    if (buffer.length > MAX_USAGE_RECORDS) {
-      buffer.splice(0, buffer.length - MAX_USAGE_RECORDS);
-    }
+  private storedUsage(): StoredUsage {
+    return this.context.globalState.get<StoredUsage>(USAGE_STATE_KEY, []);
   }
 
   private addUsageRecord(record: TokenUsageRecord): void {
     this.sessionUsage.push(record);
-    this.trimUsage(this.sessionUsage);
+    this.usageRetries = 0;
+    this.scheduleUsageWrite(300);
+  }
+
+  private scheduleUsageWrite(delay: number): void {
     if (!this.usagePersistTimer) {
       this.usagePersistTimer = setTimeout(() => {
         this.usagePersistTimer = undefined;
         void this.persistUsage().then(() => {
           this.usageChangeListener?.();
         });
-      }, 300);
+      }, delay);
     }
   }
 
@@ -1408,13 +1425,13 @@ export class AiCliGatewayManager {
 
   syncClaudeSessionUsage(): Promise<number> {
     if (!this.sessionRefresh) {
-      this.sessionRefresh = this.refreshClaudeSessionUsage(this.usageClearGeneration)
+      this.sessionRefresh = this.refreshClaudeSessionUsage()
         .finally(() => { this.sessionRefresh = undefined; });
     }
     return this.sessionRefresh;
   }
 
-  private async refreshClaudeSessionUsage(generation: number): Promise<number> {
+  private async refreshClaudeSessionUsage(): Promise<number> {
     await this.initialize();
     await this.persistUsage();
     const cursor = this.pendingSessionCursor ??
@@ -1422,39 +1439,21 @@ export class AiCliGatewayManager {
     // Disk scans must not stall live writes. Read the latest state only at commit.
     const result = await scanClaudeSessionUsage(cursor, this.getActiveClaudeProvider()?.name);
     return this.queueUsageWrite(async () => {
-      const cleared = generation !== this.usageClearGeneration;
-      if (!cleared) {
-        const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
-        const merged = sanitizeUsageRecords(raw).filter(record => record.model !== 'models-list');
-        if (result.records.length) {
-          // Index the smaller incremental scan. Deleting a hit preserves the
-          // original first-match behavior for duplicate stored session IDs.
-          const pending = new Map(result.records.map(record => [record.requestId, record]));
-          for (let i = 0; i < merged.length && pending.size; i++) {
-            const existing = merged[i];
-            if (existing.source === 'session') {
-              const replacement = pending.get(existing.requestId);
-              if (replacement) {
-                merged[i] = replacement;
-                pending.delete(existing.requestId);
-              }
-            }
-          }
-          for (const record of pending.values()) {
-            merged.push(record);
-          }
-        }
-        if (result.records.length || merged.length !== raw.length) {
-          await this.context.globalState.update(USAGE_STATE_KEY, merged.slice(-MAX_USAGE_RECORDS));
-          await this.checkBudget();
-        }
+      const history = readHistory(this.storedUsage());
+      const { clearedAt } = history;
+      const records = clearedAt === undefined ? result.records
+        : result.records.filter(record => Date.parse(record.ts) > clearedAt);
+      if (records.length) {
+        const updated = appendUsage(history, records, true);
+        await this.context.globalState.update(USAGE_STATE_KEY, updated);
+        await this.checkBudget();
       }
       // Consume cleared sessions too. Keep the offset across a transient
       // cursor-write failure so a retry cannot resurrect cleared records.
       this.pendingSessionCursor = result.cursor;
       await this.context.globalState.update(CLAUDE_SESSION_CURSOR_STATE_KEY, result.cursor);
       this.pendingSessionCursor = undefined;
-      return cleared ? 0 : result.records.length;
+      return records.length;
     });
   }
 
@@ -1462,19 +1461,8 @@ export class AiCliGatewayManager {
     return this.sessionUsage;
   }
 
-  clearSessionUsage(): void {
-    this.sessionUsage = [];
-  }
-
   getPersistedUsage(): Promise<TokenUsageRecord[]> {
-    return this.queueUsageWrite(async () => {
-      const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
-      const cleaned = sanitizeUsageRecords(raw);
-      if (cleaned.length !== raw.length) {
-        await this.context.globalState.update(USAGE_STATE_KEY, cleaned);
-      }
-      return cleaned;
-    });
+    return this.queueUsageWrite(async () => readHistory(this.storedUsage()).records);
   }
 
   persistUsage(): Promise<void> {
@@ -1485,13 +1473,14 @@ export class AiCliGatewayManager {
       }
       const pending = buffer.splice(0);
       try {
-        const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
-        const merged = [...sanitizeUsageRecords(raw), ...pending].slice(-MAX_USAGE_RECORDS);
+        const merged = appendUsage(this.storedUsage(), pending);
         await this.context.globalState.update(USAGE_STATE_KEY, merged);
         await this.checkBudget();
       } catch {
         buffer.unshift(...pending);
-        this.trimUsage(buffer);
+        if (buffer === this.sessionUsage && !this.disposed && this.usageRetries < 3) {
+          this.scheduleUsageWrite(1000 * 2 ** this.usageRetries++);
+        }
       }
     });
   }
@@ -1503,17 +1492,17 @@ export class AiCliGatewayManager {
     }
     // Detach synchronously. Writes already queued can only restore into the old
     // buffer, while requests arriving during clear belong to the new one.
+    const clearedAt = Date.now();
     const previous = this.sessionUsage;
     const next: TokenUsageRecord[] = [];
     this.sessionUsage = next;
     return this.queueUsageWrite(async () => {
       try {
-        await this.context.globalState.update(USAGE_STATE_KEY, []);
-        this.usageClearGeneration++;
+        // 会话文件可能尚未扫描。跨重启保留清空时间，避免下次扫描恢复旧账单。
+        await this.context.globalState.update(USAGE_STATE_KEY, { ...readHistory([]), clearedAt });
         this.budgetCache = undefined;
       } catch (error) {
         next.unshift(...previous);
-        this.trimUsage(next);
         throw error;
       }
       const budget = this.context.globalState.get<SavedBudget>(BUDGET_STATE_KEY);
@@ -1573,10 +1562,10 @@ export class AiCliGatewayManager {
         ids.add(record.model.trim());
       }
     }
-    const persisted = sanitizeUsageRecords(
-      this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? []
-    );
-    for (const record of persisted) {
+    const history = readHistory(this.storedUsage());
+    for (const row of history.codex) { ids.add(row.model); }
+    for (const [, , , model] of history.claude) { ids.add(model); }
+    for (const record of history.records) {
       if (record.model?.trim()) {
         ids.add(record.model.trim());
       }
@@ -1661,10 +1650,6 @@ export class AiCliGatewayManager {
 
   async clearCustomPricing(): Promise<void> {
     await this.saveCustomPricing({});
-  }
-
-  getEffectivePricing(): ModelPricingMap {
-    return mergeModelPricing({ ...getBuiltinPricing(), ...this.getRemotePricing() }, this.getCustomPricing());
   }
 
   // ============ Failover config ============

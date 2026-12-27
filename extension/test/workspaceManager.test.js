@@ -28,7 +28,6 @@ function managerFor(root) {
   manager.ensureWorkspaceGitRepository = () => ({ initialized: false });
   manager.autoCommit = () => {};
   manager.syncClaudeCodeResources = () => ({ success: true, created: [] });
-  manager.copyOfficialOfficeSkills = async () => ({ success: true, downloaded: [] });
   manager.seedClaudePluginMarketplaces = () => ({ success: true, written: false });
   manager.initCustomModules = () => assert.fail('must not regenerate existing custom modules');
   fs.writeFileSync(path.join(root, '.env'), '');

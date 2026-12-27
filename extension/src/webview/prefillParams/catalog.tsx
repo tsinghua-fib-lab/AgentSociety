@@ -46,7 +46,7 @@ export function describe(item: ClassItem, t: TFunction) {
 /** Some module docs start with JSON schemas. Only offer an explicitly labeled config. */
 export function configExample(doc?: string): string | undefined {
   const block = doc?.match(/^(?:\*\*)?(?:Example initialization config|初始化配置示例|Minimal config example)[:：](?:\*\*)?\s*```json\s*([\s\S]*?)```/im);
-  if (!block) return;
+  if (!block) { return; }
   try {
     const params = JSON.parse(block[1]);
     if (params && typeof params === 'object' && !Array.isArray(params) && Object.keys(params).length) {

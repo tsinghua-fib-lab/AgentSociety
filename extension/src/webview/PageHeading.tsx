@@ -1,4 +1,3 @@
-import * as React from 'react';
 import mark from '../../resources/icon128.png';
 
 type PageHeadingProps = {

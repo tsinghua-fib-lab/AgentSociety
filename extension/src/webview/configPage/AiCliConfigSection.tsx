@@ -570,6 +570,6 @@ function dotStyle(active: boolean, running: boolean, palette: ProviderSectionCom
 }
 
 function routeStatusColor(active: boolean, running: boolean): 'success' | 'processing' | 'default' {
-  if (!active) return 'default';
+  if (!active) { return 'default'; }
   return running ? 'success' : 'processing';
 }

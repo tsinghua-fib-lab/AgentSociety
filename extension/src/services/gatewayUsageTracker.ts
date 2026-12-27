@@ -83,16 +83,25 @@ export type UsageAggregation = {
 
 export type UsageListener = (record: TokenUsageRecord) => void;
 
-const CROSS_SOURCE_MATCH_WINDOW_MS = 10 * 60 * 1000;
+export const CROSS_SOURCE_MATCH_WINDOW_MS = 10 * 60 * 1000;
 
-function usageFingerprint(record: TokenUsageRecord): string {
+// 月内结转已使用毫秒时间戳，不必再逐条转成 ISO 字符串重新解析。
+export type AccountingRecord = Omit<TokenUsageRecord, 'ts' | 'upstream' | 'serverToolUseTokens'> & {
+  ts: string | number;
+};
+
+export function usageTime(ts: string | number): number {
+  return typeof ts === 'number' ? ts : Date.parse(ts);
+}
+
+function usageFingerprint(record: AccountingRecord): string {
   return JSON.stringify([
     record.model, record.inputTokens, record.outputTokens,
     record.cacheReadTokens, record.cacheCreationTokens,
   ]);
 }
 
-function usageIsEmpty(record: TokenUsageRecord): boolean {
+function usageIsEmpty(record: AccountingRecord): boolean {
   return (
     record.inputTokens === 0 &&
     record.outputTokens === 0 &&
@@ -101,15 +110,13 @@ function usageIsEmpty(record: TokenUsageRecord): boolean {
   );
 }
 
-export function selectAccountingUsageRecords(
-  records: TokenUsageRecord[]
-): TokenUsageRecord[] {
+export function selectAccountingUsageRecords<T extends AccountingRecord>(records: T[]): T[] {
   const sessions = records.filter((r) => r.app === 'claude' && r.source === 'session');
   if (!sessions.length) {
     return records;
   }
 
-  type Candidate = { record: TokenUsageRecord; index: number; time: number };
+  type Candidate = { record: T; index: number; time: number };
   type Index = Map<string, Set<Candidate>>;
   const ids: Index = new Map();
   const fingerprints: Index = new Map();
@@ -126,7 +133,7 @@ export function selectAccountingUsageRecords(
     if (record.app !== 'claude' || record.source === 'session') {
       return;
     }
-    const item = { record, index, time: Date.parse(record.ts) };
+    const item = { record, index, time: usageTime(record.ts) };
     if (record.requestId) {
       add(ids, record.requestId, item);
     }
@@ -146,9 +153,10 @@ export function selectAccountingUsageRecords(
     }
     return undefined;
   };
-  const excluded = new Set<TokenUsageRecord>();
+  const excluded = new Set<T>();
+  const combined = new Map<T, T>();
   for (const session of sessions) {
-    const time = Date.parse(session.ts);
+    const time = usageTime(session.ts);
     const id = ids.get(session.requestId)?.values().next().value;
     const match = nearby(fingerprints.get(usageFingerprint(session)), time);
     // Preserve the original first-in-history rule even when different proxies
@@ -160,38 +168,19 @@ export function selectAccountingUsageRecords(
       ids.get(proxy.requestId)?.delete(item);
       fingerprints.get(usageFingerprint(proxy))?.delete(item);
       empty.get(proxy.model)?.delete(item);
-      excluded.add(exact ? session : proxy);
-    }
-  }
-  return records.filter((record) => !excluded.has(record));
-}
-
-export type SseMessage = {
-  event: string;
-  data: string;
-};
-
-export function parseSseMessages(input: string): SseMessage[] {
-  const messages: SseMessage[] = [];
-  for (const block of input.split(/\r?\n\r?\n/)) {
-    if (!block.trim()) {
-      continue;
-    }
-    let event = '';
-    const data: string[] = [];
-    for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith('event:')) {
-        event = line.slice(6).trim();
-      } else if (line.startsWith('data:')) {
-        const value = line.slice(5);
-        data.push(value.startsWith(' ') ? value.slice(1) : value);
+      if (usageIsEmpty(proxy) && !usageIsEmpty(session)) {
+        // A late session supplies tokens, but the proxy fixes the billing date and charge.
+        const filled = { ...session, ts: proxy.ts };
+        if (proxy.reportedCostUsd !== undefined) {filled.reportedCostUsd = proxy.reportedCostUsd;}
+        combined.set(session, filled);
+        excluded.add(proxy);
+      } else {
+        excluded.add(session);
       }
     }
-    if (data.length > 0) {
-      messages.push({ event, data: data.join('\n').trim() });
-    }
   }
-  return messages;
+  const kept = records.filter(record => !excluded.has(record));
+  return combined.size ? kept.map(record => combined.get(record) ?? record) : kept;
 }
 
 type ParsedTokenUsage = {
@@ -334,44 +323,7 @@ function tryParseOpenAIUsage(obj: unknown): ParsedTokenUsage | null {
   };
 }
 
-export function tokenUsageFromAnthropicUsageObject(
-  usage: unknown,
-  model: string
-): {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  cacheCreationLongTokens?: number;
-  serverToolUseTokens: number;
-  reportedCostUsd?: number;
-  model: string;
-} | null {
-  const parsed = tryParseAnthropicUsage({ usage });
-  if (!parsed) {
-    return null;
-  }
-  if (
-    parsed.inputTokens === 0 &&
-    parsed.outputTokens === 0 &&
-    parsed.cacheReadTokens === 0 &&
-    parsed.cacheCreationTokens === 0
-  ) {
-    return null;
-  }
-  return { ...parsed, model };
-}
-
-export function extractTokenUsage(body: unknown): {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  cacheCreationLongTokens?: number;
-  serverToolUseTokens: number;
-  reportedCostUsd?: number;
-  model: string;
-} | null {
+export function extractTokenUsage(body: unknown): (ParsedTokenUsage & { model: string }) | null {
   if (!body || typeof body !== 'object') {
     return null;
   }

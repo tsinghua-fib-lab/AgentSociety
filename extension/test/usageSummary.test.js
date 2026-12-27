@@ -68,3 +68,19 @@ test('model names are data keys even if they match Object properties', () => {
   assert.equal(stats.byModel.constructor.requests, 1);
   assert.equal(stats.byModel.__proto__.requests, 1);
 });
+
+test('a matching request ID fills a zero-token stream without changing its billing day', () => {
+  const start = '2026-02-28T23:59:58Z';
+  const later = { ...session, ts: '2026-03-01T00:00:01Z' };
+  for (const requestId of [session.requestId, '']) {
+    for (const reportedCostUsd of [0, 7, undefined]) {
+      const proxy = { ...row, requestId, ts: start, inputTokens: 0, reportedCostUsd };
+      const [filled, duplicate] = selectAccountingUsageRecords([proxy, later]);
+      assert.equal(duplicate, undefined);
+      assert.equal(filled.inputTokens, session.inputTokens);
+      assert.equal(filled.ts, start);
+      assert.equal(filled.reportedCostUsd, reportedCostUsd);
+      assert.equal(requestCost(filled, prices).amount, reportedCostUsd ?? 2);
+    }
+  }
+});

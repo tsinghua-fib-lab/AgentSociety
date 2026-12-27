@@ -8,9 +8,7 @@ const ts = require('typescript');
 
 const { commands, menus, views, viewsWelcome } = require('../package.json').contributes;
 const source = name => fs.readFileSync(path.resolve(__dirname, '../src', name + '.ts'), 'utf8');
-const treeScript = new vm.Script(ts.transpileModule(source('projectStructureProvider'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText);
+const { loadProjectTree } = require('./projectTreeFixture');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-menus-'));
@@ -29,6 +27,7 @@ function fixture(t) {
       readEnv() { return { llmApiKey: fs.existsSync(env) ? fs.readFileSync(env, 'utf8') : '' }; }
     } },
     './runtimeConfig': { hasConfiguredLlmApiKey: config => config.llmApiKey === 'configured' },
+    './services/literatureIndex': require('../out/services/literatureIndex'),
     './workspaceManager': { WorkspaceManager: class { dispose() {} } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
     './i18n': { localize: key => key, isExtensionZh: () => false },
@@ -36,9 +35,8 @@ function fixture(t) {
       findReplicationBatches: (_, dir) => fs.existsSync(path.join(dir, 'batches')) ? ['valid', 'invalid'].map(name => path.join(dir, 'batches', name)) : [],
       readReplicationBatch: (_, dir) => path.basename(dir) === 'valid' ? { seeds: [{ state: 'pending' }] } : undefined },
   };
-  const exports = {};
-  treeScript.runInNewContext({ exports, require: id => modules[id] || {}, process, clearTimeout });
-  const tree = new exports.ProjectStructureProvider({ subscriptions: [] }, {});
+  const { ProjectStructureProvider } = loadProjectTree(modules);
+  const tree = new ProjectStructureProvider({ subscriptions: [] }, {});
   t.after(() => tree.dispose());
   workspace.workspaceFolders = [{ uri: { fsPath: root } }];
   return { root, tree, env, workspace };
@@ -107,7 +105,7 @@ test('index repair retains source access and protects catalogue files from accid
   fs.mkdirSync(dir);
   const index = path.join(dir, 'literature_index.json');
   for (const name of ['library.bib', 'note.txt']) { fs.writeFileSync(path.join(dir, name), ''); }
-  for (const data of ['{', '{"entries":{}}', '{"entries":[]}']) {
+  for (const data of ['{', '{"entries":{}}', '{"entries":[null]}', '{"entries":[]}']) {
     fs.writeFileSync(index, data);
     const items = await tree.getChildren({ type: 'papers' });
     const entry = items.find(item => item.filePath === index);
@@ -212,6 +210,46 @@ test('bilingual reports preview existing files and leave missing artifacts inact
     assert.equal(report.command?.command, report.filePath ? preview : undefined);
     assert.equal(matches('openTreeFileInEditor', report), Boolean(report.filePath));
   }
+});
+
+test('hypothesis progress and chart groups retain their source, order and preview actions', async t => {
+  const { root, tree } = fixture(t);
+  const dir = path.join(root, 'presentation', 'hypothesis_2');
+  const charts = path.join(dir, 'charts');
+  fs.mkdirSync(path.join(charts, 'series'), { recursive: true });
+  for (const name of ['b.csv', 'z.svg', 'a.json', 'metadata.json', 'notes.md', 'x.png']) {
+    fs.writeFileSync(path.join(charts, name), '');
+  }
+  const state = path.join(root, '.agentsociety', 'analysis', 'hypothesis_2', 'state.yaml');
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(state, 'current_phase: explore');
+
+  const [hypothesis] = await tree.getChildren({ type: 'presentation' });
+  const children = await tree.getChildren(hypothesis);
+  const steps = await tree.getChildren(children.find(item => item.type === 'analysisPhaseGroup'));
+  assert.equal(steps.length, 5);
+  assert.equal(steps[1].command.arguments[0].statePath, state);
+  assert.equal(steps[1].command.arguments[0].focusPhase, 'explore');
+  const items = await tree.getChildren(children.find(item => item.filePath === charts));
+  assert.deepEqual(Array.from(items, item => item.label), ['series', 'x.png', 'z.svg', 'b.csv', 'a.json', 'notes.md']);
+  assert.equal(items[3].command.command, 'aiSocialScientist.viewCsvFile');
+  assert.equal(items[4].command.command, 'aiSocialScientist.viewJsonFile');
+  assert.equal(items[5].command.command, 'markdown.showPreview');
+});
+
+test('timestamped synthesis reports prefer translations and preserve standalone formats', async t => {
+  const { tree, root } = fixture(t);
+  const dir = path.join(root, 'synthesis');
+  fs.mkdirSync(dir);
+  for (const suffix of ['.md', '_en.md', '_zh.md', '.html']) {
+    fs.writeFileSync(path.join(dir, 'synthesis_report_202604_02' + suffix), 'report');
+  }
+  const items = await tree.getChildren({ type: 'synthesis', filePath: dir });
+  const published = Array.from(items.filter(item => item.filePath), item => path.basename(item.filePath));
+  assert.deepEqual(published.filter(name => name.endsWith('.md')), [
+    'synthesis_report_202604_02_zh.md', 'synthesis_report_202604_02_en.md',
+  ]);
+  assert.ok(published.includes('synthesis_report_202604_02.html'));
 });
 
 test('color preview cancels without writes and applies only the chosen user preference', async () => {

@@ -22,7 +22,13 @@ import {
   upstreamTargetsLocalGateway,
   type AiCliGatewayUpstream,
 } from './aiCliGatewayUpstream';
-import { applyUpstreamAuthHeaders } from '../aiCli/upstreamAuthHeaders';
+import {
+  applyUpstreamAuth, filterForwardHeaders, filterProxyResponseHeaders, normalizeGatewayErrorPayload,
+  normalizeGatewayRequestPath, readRequestBody, reportedCostFromHeaders, shouldRecordGatewayRequest,
+  summarizeUpstreamErrorBody,
+} from './gatewayHttp';
+import { trackStreamUsage } from './gatewayEvents';
+export { filterProxyResponseHeaders, normalizeGatewayRequestPath, shouldRecordGatewayRequest } from './gatewayHttp';
 import { isValidGatewayAuthToken } from './aiCliGatewayUpstream';
 import { applyAnthropicModelMapping } from './anthropicModelMapping';
 import { buildAnthropicGatewayModelsResponse } from './anthropicGatewayModels';
@@ -69,16 +75,12 @@ import {
   extractTokenUsage,
   extractModelFromRequest,
   extractRequestId,
-  parseSseMessages,
-  tokenUsageFromAnthropicUsageObject,
-  type TokenUsageRecord,
   type UsageListener,
   type UsageRecordContext,
 } from './gatewayUsageTracker';
 
 const DEFAULT_GATEWAY_PORT_START = 15721;
 const DEFAULT_GATEWAY_PORT_END = 15820;
-const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const DEFAULT_UPSTREAM_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type AiCliGatewayStatus = {
@@ -125,74 +127,6 @@ type ProxyAttemptResult = {
   detail?: string;
 };
 
-function summarizeUpstreamErrorBody(body: Buffer, status: number): string {
-  if (body.length === 0) {
-    return `upstream HTTP ${status}`;
-  }
-  const text = body.toString('utf-8').trim();
-  if (text.length > 500) {
-    return `${text.slice(0, 500)}…`;
-  }
-  return text;
-}
-
-function normalizeGatewayErrorPayload(status: number, payload: unknown): Record<string, unknown> {
-  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    const obj = payload as Record<string, unknown>;
-    if (obj.error && typeof obj.error === 'object' && !Array.isArray(obj.error)) {
-      const nested = obj.error as Record<string, unknown>;
-      if (typeof nested.message === 'string' && nested.message.trim()) {
-        const out: Record<string, unknown> = {
-          error: {
-            message: nested.message,
-            type:
-              typeof nested.type === 'string' && nested.type.trim()
-                ? nested.type
-                : 'agentsociety_gateway_error',
-            code:
-              typeof nested.code === 'string' && nested.code.trim()
-                ? nested.code
-                : typeof obj.error === 'string'
-                  ? obj.error
-                  : 'gateway_error',
-          },
-        };
-        if (typeof nested.hint === 'string' && nested.hint.trim()) {
-          (out.error as Record<string, unknown>).hint = nested.hint;
-        } else if (typeof obj.hint === 'string' && obj.hint.trim()) {
-          (out.error as Record<string, unknown>).hint = obj.hint;
-        }
-        return out;
-      }
-    }
-    const code = typeof obj.error === 'string' ? obj.error : 'gateway_error';
-    const message =
-      typeof obj.message === 'string' && obj.message.trim()
-        ? obj.message
-        : typeof obj.error === 'string'
-          ? obj.error
-          : `HTTP ${status}`;
-    const out: Record<string, unknown> = {
-      error: {
-        message,
-        type: 'agentsociety_gateway_error',
-        code,
-      },
-    };
-    if (typeof obj.hint === 'string' && obj.hint.trim()) {
-      (out.error as Record<string, unknown>).hint = obj.hint;
-    }
-    return out;
-  }
-  return {
-    error: {
-      message: typeof payload === 'string' && payload.trim() ? payload : `HTTP ${status}`,
-      type: 'agentsociety_gateway_error',
-      code: 'gateway_error',
-    },
-  };
-}
-
 function inferUsageApp(urlPath: string, model: string): 'claude' | 'codex' {
   if (urlPath.includes('/responses') || urlPath.includes('/chat/completions')) {
     return 'codex';
@@ -201,54 +135,6 @@ function inferUsageApp(urlPath: string, model: string): 'claude' | 'codex' {
     return 'claude';
   }
   return 'codex';
-}
-
-export function shouldRecordGatewayRequest(method: string, urlPath: string): boolean {
-  const path = urlPath.split('?')[0];
-  if (path.includes('/health') || path === '/v1/usage' || path === '/usage') {
-    return false;
-  }
-  if (method === 'GET' && path.includes('/models')) {
-    return false;
-  }
-  if (
-    method === 'POST' &&
-    (path.includes('/messages') ||
-      path.includes('/responses') ||
-      path.includes('/chat/completions'))
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function normalizeGatewayRequestPath(urlPath: string): string {
-  const anthropicPrefix = '/api/anthropic';
-  if (urlPath === anthropicPrefix) {
-    return '/';
-  }
-  if (urlPath.startsWith(`${anthropicPrefix}/`)) {
-    return urlPath.slice(anthropicPrefix.length);
-  }
-  return urlPath;
-}
-
-function readRequestBody(req: IncomingMessage): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error('request_body_too_large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
 }
 
 function isAnthropicMessagesPath(urlPath: string): boolean {
@@ -281,89 +167,6 @@ function applyAnthropicRequestMapping(
   } catch {
     return { body, model: '' };
   }
-}
-
-function filterForwardHeaders(
-  headers: IncomingMessage['headers'],
-  upstreamHost: string
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  const skip = new Set([
-    'host',
-    'connection',
-    'keep-alive',
-    'proxy-authenticate',
-    'proxy-authorization',
-    'te',
-    'trailer',
-    'transfer-encoding',
-    'upgrade',
-  ]);
-  for (const [key, value] of Object.entries(headers)) {
-    if (!value || skip.has(key.toLowerCase())) {
-      continue;
-    }
-    out[key] = Array.isArray(value) ? value.join(', ') : value;
-  }
-  out.host = upstreamHost;
-  return out;
-}
-
-const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-]);
-
-export function filterProxyResponseHeaders(
-  headers: IncomingMessage['headers']
-): Record<string, string | string[]> {
-  const connectionTokens = new Set(
-    String(headers.connection ?? '')
-      .split(',')
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  const out: Record<string, string | string[]> = {};
-  for (const [key, value] of Object.entries(headers)) {
-    const normalized = key.toLowerCase();
-    if (
-      value === undefined ||
-      HOP_BY_HOP_RESPONSE_HEADERS.has(normalized) ||
-      connectionTokens.has(normalized)
-    ) {
-      continue;
-    }
-    out[key] = value;
-  }
-  return out;
-}
-
-function reportedCostFromHeaders(headers: IncomingMessage['headers']): number | undefined {
-  const raw = headers['x-litellm-response-cost'];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== 'string' || value.trim() === '') {
-    return undefined;
-  }
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-function applyUpstreamAuth(
-  headers: Record<string, string>,
-  apiKey: string,
-  upstreamBaseUrl: string,
-  authHeaderMode?: AiCliGatewayUpstream['authHeaderMode']
-): void {
-  applyUpstreamAuthHeaders(headers, apiKey, {
-    upstreamBaseUrl,
-    mode: authHeaderMode,
-  });
 }
 
 /**
@@ -755,10 +558,6 @@ export class AiCliGateway {
     this.logListener?.(entry);
   }
 
-  private emitUsage(record: TokenUsageRecord): void {
-    this.usageListener?.({ ...record, source: 'proxy' });
-  }
-
   private usageProviderLabel(upstreamUrl: string, providerName?: string): string | undefined {
     const name = providerName?.trim();
     if (name) {
@@ -788,28 +587,34 @@ export class AiCliGateway {
   }
 
   private emitRequestUsage(
-    reqModel: string,
-    upstream: string,
-    urlPath: string,
-    ctx?: UsageRecordContext
-  ): void {
-    this.emitUsage({
-      app: inferUsageApp(urlPath, reqModel),
-      model: reqModel || 'unknown',
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheCreationTokens: 0,
-      serverToolUseTokens: 0,
-      requestId: '',
-      upstream,
+    reqModel: string, upstream: string, urlPath: string, ctx?: UsageRecordContext,
+    usage?: ReturnType<typeof extractTokenUsage>, requestId = ''
+  ) {
+    const model = usage?.model || reqModel || 'unknown';
+    this.usageListener?.({
+      source: 'proxy', app: inferUsageApp(urlPath, model), model, requestId, upstream,
+      inputTokens: usage?.inputTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? 0,
+      cacheReadTokens: usage?.cacheReadTokens ?? 0,
+      cacheCreationTokens: usage?.cacheCreationTokens ?? 0,
+      cacheCreationLongTokens: usage?.cacheCreationLongTokens,
+      serverToolUseTokens: usage?.serverToolUseTokens ?? 0,
       provider: this.usageProviderLabel(upstream, ctx?.providerName),
       status: ctx?.status,
       durationMs: ctx?.durationMs,
       streaming: ctx?.streaming,
-      reportedCostUsd: ctx?.reportedCostUsd,
+      reportedCostUsd: usage?.reportedCostUsd ?? ctx?.reportedCostUsd,
       ts: new Date().toISOString(),
     });
+  }
+
+  private emitUsageFromResponseBody(
+    body: Record<string, unknown>, reqModel: string, upstream: string, urlPath: string, ctx: UsageRecordContext
+  ) {
+    const usage = extractTokenUsage(body);
+    if (!usage) { return null; }
+    this.emitRequestUsage(reqModel, upstream, urlPath, ctx, usage, extractRequestId(body));
+    return usage;
   }
 
   private recordProxiedRequestIfNeeded(
@@ -1268,7 +1073,6 @@ export class AiCliGateway {
     }
 
     const transport = parsed.protocol === 'https:' ? https : http;
-    let fullResponse = '';
 
     return new Promise<ProxyAttemptResult>((resolve) => {
       const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
@@ -1327,13 +1131,7 @@ export class AiCliGateway {
 
         clientRes.writeHead(status, filterProxyResponseHeaders(proxyRes.headers));
 
-        if (captureUsage) {
-          proxyRes.on('data', (chunk: Buffer) => {
-            if (fullResponse.length < 1_000_000) {
-              fullResponse += chunk.toString('utf-8');
-            }
-          });
-        }
+        const captured = captureUsage ? trackStreamUsage(proxyRes) : undefined;
 
         proxyRes.pipe(clientRes);
         proxyRes.on('end', () => {
@@ -1354,8 +1152,8 @@ export class AiCliGateway {
             ms,
             model: reqModel || undefined,
           });
-          if (captureUsage && fullResponse) {
-            this.processUsageFromSSE(fullResponse, reqModel, targetUrl, urlPath, usageCtx);
+          if (captured) {
+            this.emitRequestUsage(reqModel, targetUrl, urlPath, usageCtx, captured.usage, captured.requestId);
           } else {
             this.recordProxiedRequestIfNeeded(
               method,
@@ -1482,14 +1280,7 @@ export class AiCliGateway {
         const isSse = respHeaders['content-type']?.toString().includes('text/event-stream');
 
         if (isChunked || isSse) {
-          let fullResponse = '';
-          if (captureUsage) {
-            proxyRes.on('data', (chunk: Buffer) => {
-              if (fullResponse.length < 1_000_000) {
-                fullResponse += chunk.toString('utf-8');
-              }
-            });
-          }
+          const captured = captureUsage ? trackStreamUsage(proxyRes) : undefined;
           clientRes.writeHead(status, respHeaders);
           proxyRes.pipe(clientRes);
           proxyRes.on('end', () => {
@@ -1510,8 +1301,8 @@ export class AiCliGateway {
               ms,
               model: reqModel || undefined,
             });
-            if (captureUsage && fullResponse) {
-              this.processUsageFromSSE(fullResponse, reqModel, targetUrl, urlPath, usageCtx);
+            if (captured) {
+              this.emitRequestUsage(reqModel, targetUrl, urlPath, usageCtx, captured.usage, captured.requestId);
             } else {
               this.recordProxiedRequestIfNeeded(
                 method,
@@ -1600,168 +1391,6 @@ export class AiCliGateway {
       }
       proxyReq.end();
     });
-  }
-
-  private parseOpenAiSseDataChunk(block: string): Record<string, unknown> | null {
-    const dataLine = block.split(/\r?\n/).find((line) => line.startsWith('data:'));
-    if (!dataLine) {
-      return null;
-    }
-    const payload = dataLine.slice(5).trim();
-    if (!payload || payload === '[DONE]') {
-      return null;
-    }
-    try {
-      return JSON.parse(payload) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-
-  private mergeStreamUsage(
-    current: {
-      model: string;
-      inputTokens: number;
-      outputTokens: number;
-      cacheReadTokens: number;
-      cacheCreationTokens: number;
-      cacheCreationLongTokens?: number;
-      serverToolUseTokens: number;
-      reportedCostUsd?: number;
-    } | null,
-    chunk: Record<string, unknown>
-  ): {
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    cacheReadTokens: number;
-    cacheCreationTokens: number;
-    cacheCreationLongTokens?: number;
-    serverToolUseTokens: number;
-    reportedCostUsd?: number;
-  } | null {
-    return extractTokenUsage(chunk) ?? current;
-  }
-
-  private processUsageFromSSE(
-    fullResponse: string,
-    reqModel: string,
-    upstream: string,
-    urlPath: string,
-    ctx?: UsageRecordContext
-  ): void {
-    let lastUsage: {
-      model: string;
-      inputTokens: number;
-      outputTokens: number;
-      cacheReadTokens: number;
-      cacheCreationTokens: number;
-      cacheCreationLongTokens?: number;
-      serverToolUseTokens: number;
-      reportedCostUsd?: number;
-    } | null = null;
-    let lastRequestId = '';
-    for (const message of parseSseMessages(fullResponse)) {
-      if (message.data === '[DONE]') {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(message.data);
-        const usage = extractTokenUsage(parsed);
-        if (usage) {
-          lastUsage = usage;
-        }
-        const rid = extractRequestId(parsed);
-        if (rid) {
-          lastRequestId = rid;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    if (!lastUsage) {
-      for (const line of fullResponse.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) {
-          continue;
-        }
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === '[DONE]') {
-          continue;
-        }
-        try {
-          const parsed = JSON.parse(payload);
-          const usage = extractTokenUsage(parsed);
-          if (usage) {
-            lastUsage = usage;
-          }
-          const rid = extractRequestId(parsed);
-          if (rid) {
-            lastRequestId = rid;
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-    if (lastUsage) {
-      this.emitUsage({
-        app: inferUsageApp(urlPath, lastUsage.model || reqModel),
-        model: lastUsage.model || reqModel || 'unknown',
-        inputTokens: lastUsage.inputTokens,
-        outputTokens: lastUsage.outputTokens,
-        cacheReadTokens: lastUsage.cacheReadTokens,
-        cacheCreationTokens: lastUsage.cacheCreationTokens,
-        cacheCreationLongTokens: lastUsage.cacheCreationLongTokens,
-        serverToolUseTokens: lastUsage.serverToolUseTokens,
-        requestId: lastRequestId,
-        upstream,
-        provider: this.usageProviderLabel(upstream, ctx?.providerName),
-        status: ctx?.status,
-        durationMs: ctx?.durationMs,
-        streaming: ctx?.streaming,
-        reportedCostUsd: lastUsage.reportedCostUsd ?? ctx?.reportedCostUsd,
-        ts: new Date().toISOString(),
-      });
-      return;
-    }
-    this.emitRequestUsage(reqModel, upstream, urlPath, ctx);
-  }
-
-  private emitUsageFromResponseBody(
-    body: Record<string, unknown>,
-    reqModel: string,
-    upstream: string,
-    urlPath: string,
-    ctx?: UsageRecordContext
-  ): { model: string; inputTokens: number; outputTokens: number } | null {
-    const extracted = extractTokenUsage(body);
-    if (!extracted) {
-      return null;
-    }
-    this.emitUsage({
-      app: inferUsageApp(urlPath, extracted.model || reqModel),
-      model: extracted.model || reqModel || 'unknown',
-      inputTokens: extracted.inputTokens,
-      outputTokens: extracted.outputTokens,
-      cacheReadTokens: extracted.cacheReadTokens,
-      cacheCreationTokens: extracted.cacheCreationTokens,
-      cacheCreationLongTokens: extracted.cacheCreationLongTokens,
-      serverToolUseTokens: extracted.serverToolUseTokens,
-      requestId: extractRequestId(body),
-      upstream,
-      provider: this.usageProviderLabel(upstream, ctx?.providerName),
-      status: ctx?.status,
-      durationMs: ctx?.durationMs,
-      streaming: ctx?.streaming,
-      reportedCostUsd: extracted.reportedCostUsd ?? ctx?.reportedCostUsd,
-      ts: new Date().toISOString(),
-    });
-    return {
-      model: extracted.model || reqModel || 'unknown',
-      inputTokens: extracted.inputTokens,
-      outputTokens: extracted.outputTokens,
-    };
   }
 
   /**
@@ -1881,37 +1510,18 @@ export class AiCliGateway {
           for (const event of translator.initialEvents()) {
             clientRes.write(formatResponsesSseEvent(event));
           }
-          let buffer = '';
-          proxyRes.on('data', (chunk: Buffer) => {
-            buffer += chunk.toString('utf-8');
-            const lines = buffer.split('\n');
-            buffer = lines.pop() ?? '';
-            for (const line of lines) {
-              for (const event of translator.consumeChatSseLine(line)) {
-                clientRes.write(formatResponsesSseEvent(event));
-              }
+          const tracked = trackStreamUsage(proxyRes, chunk => {
+            for (const event of translator.consumeChatChunk(chunk)) {
+              clientRes.write(formatResponsesSseEvent(event));
             }
           });
           proxyRes.on('end', () => {
-            if (buffer) {
-              for (const event of translator.consumeChatSseLine(buffer)) {
-                clientRes.write(formatResponsesSseEvent(event));
-              }
-            }
             const completion = translator.completionEvent();
             clientRes.write(formatResponsesSseEvent(completion));
             clientRes.end();
-            const responseBody =
-              completion.response && typeof completion.response === 'object'
-                ? completion.response as Record<string, unknown>
-                : null;
             const usageCtx = this.bridgeUsageCtx(upstream, 200, startTime, true, reportedCostUsd);
-            const usageInfo = responseBody
-              ? this.emitUsageFromResponseBody(responseBody, chatModel, targetUrl, urlPath, usageCtx)
-              : null;
-            if (!usageInfo) {
-              this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx);
-            }
+            const usageInfo = tracked.usage;
+            this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx, usageInfo, tracked.requestId);
             this.emitLog({
               ts: new Date().toISOString(),
               method,
@@ -1955,7 +1565,7 @@ export class AiCliGateway {
           });
           clientRes.end(out);
           const usageCtx = this.bridgeUsageCtx(upstream, 200, startTime, false, reportedCostUsd);
-          const usageInfo = this.emitUsageFromResponseBody(translated, chatModel, targetUrl, urlPath, usageCtx);
+          const usageInfo = this.emitUsageFromResponseBody(chatJson, chatModel, targetUrl, urlPath, usageCtx);
           if (!usageInfo) {
             this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx);
           }
@@ -2080,77 +1690,18 @@ export class AiCliGateway {
             connection: 'keep-alive',
           });
           const translator = new OpenAiChatToAnthropicStreamTranslator(chatModel);
-          let buffer = '';
-          let usageInfo: {
-            model: string;
-            inputTokens: number;
-            outputTokens: number;
-            cacheReadTokens: number;
-            cacheCreationTokens: number;
-            cacheCreationLongTokens?: number;
-            serverToolUseTokens: number;
-            reportedCostUsd?: number;
-          } | null = null;
-          proxyRes.on('data', (chunk: Buffer) => {
-            buffer += chunk.toString('utf-8');
-            const blocks = buffer.split(/\n\n/);
-            buffer = blocks.pop() ?? '';
-            for (const block of blocks) {
-              const parsedChunk = this.parseOpenAiSseDataChunk(block);
-              if (!parsedChunk) {
-                continue;
-              }
-              usageInfo = this.mergeStreamUsage(usageInfo, parsedChunk);
-              for (const event of translator.acceptChunk(parsedChunk)) {
-                clientRes.write(event);
-              }
+          const tracked = trackStreamUsage(proxyRes, chunk => {
+            for (const event of translator.acceptChunk(chunk)) {
+              clientRes.write(event);
             }
           });
           proxyRes.on('end', () => {
-            if (buffer) {
-              const parsedChunk = this.parseOpenAiSseDataChunk(buffer);
-              if (parsedChunk) {
-                usageInfo = this.mergeStreamUsage(usageInfo, parsedChunk);
-                for (const event of translator.acceptChunk(parsedChunk)) {
-                  clientRes.write(event);
-                }
-              }
-            }
-            if (!usageInfo) {
-              const fromTranslator = tokenUsageFromAnthropicUsageObject(
-                translator.getLatestUsage(),
-                chatModel
-              );
-              if (fromTranslator) {
-                usageInfo = fromTranslator;
-              }
-            }
+            const usageInfo = tracked.usage;
             if (!clientRes.writableEnded) {
               clientRes.end();
             }
             const usageCtx = this.bridgeUsageCtx(upstream, status, startTime, true, reportedCostUsd);
-            if (usageInfo) {
-              this.emitUsage({
-                app: 'claude',
-                model: usageInfo.model || chatModel,
-                inputTokens: usageInfo.inputTokens,
-                outputTokens: usageInfo.outputTokens,
-                cacheReadTokens: usageInfo.cacheReadTokens,
-                cacheCreationTokens: usageInfo.cacheCreationTokens,
-                cacheCreationLongTokens: usageInfo.cacheCreationLongTokens,
-                serverToolUseTokens: usageInfo.serverToolUseTokens,
-                requestId: '',
-                upstream: targetUrl,
-                provider: this.usageProviderLabel(targetUrl, upstream.providerName),
-                status: usageCtx.status,
-                durationMs: usageCtx.durationMs,
-                streaming: usageCtx.streaming,
-                reportedCostUsd: usageInfo.reportedCostUsd ?? usageCtx.reportedCostUsd,
-                ts: new Date().toISOString(),
-              });
-            } else {
-              this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx);
-            }
+            this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx, usageInfo, tracked.requestId);
             const ms = Date.now() - startTime;
             this.emitLog({
               ts: new Date().toISOString(),
@@ -2180,7 +1731,7 @@ export class AiCliGateway {
             const parsedBody = JSON.parse(rawBody.toString('utf-8')) as Record<string, unknown>;
             const translated = translateOpenAiChatToAnthropicMessage(parsedBody, chatModel);
             const usageCtx = this.bridgeUsageCtx(upstream, status, startTime, false, reportedCostUsd);
-            const usageInfo = this.emitUsageFromResponseBody(translated, chatModel, targetUrl, urlPath, usageCtx);
+            const usageInfo = this.emitUsageFromResponseBody(parsedBody, chatModel, targetUrl, urlPath, usageCtx);
             if (!usageInfo) {
               this.emitRequestUsage(chatModel, targetUrl, urlPath, usageCtx);
             }
@@ -2339,51 +1890,18 @@ export class AiCliGateway {
           for (const event of translator.initialEvents()) {
             clientRes.write(formatAnthropicResponsesSseEvent(event));
           }
-          let buffer = '';
-          proxyRes.on('data', (chunk: Buffer) => {
-            buffer += chunk.toString('utf-8');
-            const blocks = buffer.split(/\r?\n\r?\n/);
-            buffer = blocks.pop() ?? '';
-            for (const block of blocks) {
-              for (const message of parseSseMessages(block)) {
-                try {
-                  const parsedChunk = JSON.parse(message.data) as Record<string, unknown>;
-                  for (const event of translator.consumeAnthropicEvent(message.event, parsedChunk)) {
-                    clientRes.write(formatAnthropicResponsesSseEvent(event));
-                  }
-                } catch {
-                  /* ignore malformed chunks */
-                }
-              }
+          const tracked = trackStreamUsage(proxyRes, (chunk, name) => {
+            for (const event of translator.consumeAnthropicEvent(name, chunk)) {
+              clientRes.write(formatAnthropicResponsesSseEvent(event));
             }
           });
           proxyRes.on('end', () => {
-            if (buffer) {
-              for (const message of parseSseMessages(buffer)) {
-                try {
-                  const parsedChunk = JSON.parse(message.data) as Record<string, unknown>;
-                  for (const event of translator.consumeAnthropicEvent(message.event, parsedChunk)) {
-                    clientRes.write(formatAnthropicResponsesSseEvent(event));
-                  }
-                } catch {
-                  /* ignore malformed final chunk */
-                }
-              }
-            }
             const completion = translator.completionEvent();
             clientRes.write(formatAnthropicResponsesSseEvent(completion));
             clientRes.end();
-            const responseBody =
-              completion.response && typeof completion.response === 'object'
-                ? completion.response as Record<string, unknown>
-                : null;
             const usageCtx = this.bridgeUsageCtx(upstream, 200, startTime, true, reportedCostUsd);
-            const usageInfo = responseBody
-              ? this.emitUsageFromResponseBody(responseBody, anthropicModel, targetUrl, urlPath, usageCtx)
-              : null;
-            if (!usageInfo) {
-              this.emitRequestUsage(anthropicModel, targetUrl, urlPath, usageCtx);
-            }
+            const usageInfo = tracked.usage;
+            this.emitRequestUsage(anthropicModel, targetUrl, urlPath, usageCtx, usageInfo, tracked.requestId);
             this.emitLog({
               ts: new Date().toISOString(),
               method,
@@ -2418,7 +1936,7 @@ export class AiCliGateway {
             });
             clientRes.end(out);
             const usageCtx = this.bridgeUsageCtx(upstream, 200, startTime, false, reportedCostUsd);
-            const usageInfo = this.emitUsageFromResponseBody(translated, anthropicModel, targetUrl, urlPath, usageCtx);
+            const usageInfo = this.emitUsageFromResponseBody(parsedBody, anthropicModel, targetUrl, urlPath, usageCtx);
             if (!usageInfo) {
               this.emitRequestUsage(anthropicModel, targetUrl, urlPath, usageCtx);
             }

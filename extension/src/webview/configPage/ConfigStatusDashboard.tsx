@@ -103,11 +103,11 @@ export function ConfigStatusDashboard({
     }
     if (gatewayStatus.running) {
       const uptime =
-        gatewayStatus.stats?.uptimeMs != null
+        typeof gatewayStatus.stats?.uptimeMs === 'number'
           ? t('configPage.metrics.uptime', { duration: formatDuration(gatewayStatus.stats.uptimeMs) })
           : null;
       const requests =
-        gatewayStatus.stats?.totalRequests != null
+        typeof gatewayStatus.stats?.totalRequests === 'number'
           ? t('configPage.metrics.requests', { count: gatewayStatus.stats.totalRequests })
           : null;
       return {

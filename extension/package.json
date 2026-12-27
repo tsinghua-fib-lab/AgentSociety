@@ -811,17 +811,10 @@
         }
       ]
     },
-    "webview": [
-      {
-        "viewType": "aiSocialScientistChat",
-        "title": "AI Chat",
-        "icon": "$(comment-discussion)"
-      }
-    ],
     "customEditors": [
       {
         "viewType": "aiSocialScientist.simSettings",
-        "displayName": "SIM Settings Editor",
+        "displayName": "%editor.simSettings%",
         "selector": [
           {
             "filenamePattern": "**/SIM_SETTINGS.json"
@@ -831,7 +824,7 @@
       },
       {
         "viewType": "aiSocialScientist.initConfig",
-        "displayName": "Init Config Editor",
+        "displayName": "%editor.initConfig%",
         "selector": [
           {
             "filenamePattern": "**/init/init_config.json"
@@ -846,8 +839,8 @@
         "aiSocialScientist.backend.autoStart": {
           "type": "boolean",
           "default": false,
-          "description": "是否在插件启动时自动启动本地后端服务",
-          "markdownDescription": "如果启用，插件启动时会自动启动本地后端服务。建议经常使用插件时开启，以便 Agent 技能管理、模块探测、预填参数、回放 API 与 API 文档随时可用。即使后端暂未启动，配置文件编辑、本地文件查看和通过 CLI/Claude Code 运行实验也不会被阻断。"
+          "description": "%settings.backend.autoStart.description%",
+          "markdownDescription": "%settings.backend.autoStart.markdownDescription%"
         },
         "aiSocialScientist.preferredAiChat": {
           "type": "string",
@@ -884,95 +877,65 @@
             "en-US"
           ],
           "enumDescriptions": [
-            "跟随 VS Code / code-server 显示语言",
+            "%settings.language.auto%",
             "中文",
             "English"
           ],
-          "description": "AI Social Scientist 扩展界面语言。留空则跟随 VS Code 显示语言；可通过状态栏或侧栏地球图标一键切换。"
+          "description": "%settings.language.description%"
         },
         "aiSocialScientist.webConfigImport.webBaseUrl": {
           "type": "string",
           "default": "https://agentsociety2.fiblab.net",
-          "description": "AgentSociety Web 配置导入使用的业务 API 基础地址。"
+          "description": "%settings.webConfigImport.webBaseUrl.description%"
         },
         "aiSocialScientist.webConfigImport.clientId": {
           "type": "string",
           "default": "7ffcbfe4ae0fcb2c0d63",
-          "description": "Casdoor OAuth Device Flow 客户端 ID。"
+          "description": "%settings.webConfigImport.clientId.description%"
         },
         "aiSocialScientist.webConfigImport.scope": {
           "type": "string",
           "default": "openid profile email offline_access",
-          "description": "Casdoor OAuth Device Flow 请求的 scope。"
-        },
-        "aiSocialScientist.chat.viewColumn": {
-          "type": "string",
-          "default": "beside",
-          "enum": [
-            "beside",
-            "one",
-            "two",
-            "three",
-            "four",
-            "five",
-            "six",
-            "seven",
-            "eight",
-            "nine"
-          ],
-          "enumDescriptions": [
-            "在当前编辑器旁边打开（默认）",
-            "在第一列打开",
-            "在第二列打开",
-            "在第三列打开",
-            "在第四列打开",
-            "在第五列打开",
-            "在第六列打开",
-            "在第七列打开",
-            "在第八列打开",
-            "在第九列打开"
-          ],
-          "description": "Chat面板打开的视图列位置",
-          "markdownDescription": "指定 Chat 面板打开时使用的视图列位置。选择固定的列（如 `two`、`three`）可以避免在打开其他页面（如 Replay）时 Chat 页面被替换或消失。默认为 `beside`（在当前编辑器旁边）。"
+          "description": "%settings.webConfigImport.scope.description%"
         },
         "agentSkills.githubToken": {
           "type": "string",
           "default": "",
-          "description": "GitHub token（可选）。用于提高 api.github.com 速率限制，便于技能市场拉取目录与元数据。",
-          "markdownDescription": "可选。填写 [Personal Access Token](https://github.com/settings/tokens) 后，技能市场请求 GitHub API 时附带认证，避免匿名 60 次/小时限流导致加载失败。"
+          "description": "%settings.githubToken.description%",
+          "markdownDescription": "%settings.githubToken.markdownDescription%"
         },
         "agentSkills.skillSources": {
           "type": "array",
-          "markdownDescription": "**仅供 Agent 运行时技能市场使用**：从 GitHub 拉取列表并安装到工作区的 `custom/skills`。与本分组下方的「Claude 技能源」互不混用。默认无任何仓库；按需添加条目，形如 `{ owner, repo, branch?, skillsPath? }`。若留空，市场里仅显示提示、不会请求远程列表。触发 GitHub API 限流时，可在「GitHub Token」项填写令牌。",
+          "markdownDescription": "%settings.skillSources.markdownDescription%",
           "default": [],
-          "description": "Agent 技能市场 GitHub 源（安装到 custom/skills）。",
+          "description": "%settings.skillSources.description%",
           "items": {
             "type": "object",
-            "markdownDescription": "单仓库：`owner`/`repo` 为 GitHub 路径；`branch` 默认 main；`skillsPath` 为仓库内技能根目录（相对路径，对应 GitHub API contents 下列出的子目录）。也可用 `path` 代替 `skillsPath`。",
+            "markdownDescription": "%settings.skillSource.repository%",
             "properties": {
               "owner": {
                 "type": "string",
-                "description": "组织或用户名，如 anthropics"
+                "description": "%settings.skillSource.owner%"
               },
               "repo": {
                 "type": "string",
-                "description": "仓库名，如 skills"
+                "description": "%settings.skillSource.repo%"
               },
               "branch": {
                 "type": "string",
                 "default": "main",
-                "description": "分支名"
+                "description": "%settings.skillSource.branch%"
               },
               "skillsPath": {
                 "type": "string",
-                "description": "仓库内技能根目录，如 skills"
+                "description": "%settings.skillSource.skillsPath%"
               }
             }
           }
         },
         "agentSkills.claudeSkillSources": {
           "type": "array",
-          "markdownDescription": "**仅供 Claude 目录技能市场使用**：安装到 `.claude/skills`，与上方的「Agent 技能源」互不混用。默认包含 Anthropic 官方示例、[obra/superpowers](https://github.com/obra/superpowers) 开发向技能集、[everything-claude-code](https://github.com/affaan-m/everything-claude-code) 的 `.agents/skills`。可按需增删；留空则不请求远程列表。触发 API 限流时可使用本分组下的 GitHub Token。",
+          "markdownDescription": "%settings.claudeSkillSources.markdownDescription%",
           "default": [
             {
               "owner": "anthropics",
@@ -993,27 +956,27 @@
               "skillsPath": ".agents/skills"
             }
           ],
-          "description": "Claude 技能市场 GitHub 源（安装到 .claude/skills）。",
+          "description": "%settings.claudeSkillSources.description%",
           "items": {
             "type": "object",
-            "markdownDescription": "单仓库：`owner`/`repo` 为 GitHub 路径；`branch` 默认 main；`skillsPath` 为仓库内技能根目录。也可用 `path` 代替 `skillsPath`。",
+            "markdownDescription": "%settings.skillSource.repository%",
             "properties": {
               "owner": {
                 "type": "string",
-                "description": "组织或用户名"
+                "description": "%settings.skillSource.owner%"
               },
               "repo": {
                 "type": "string",
-                "description": "仓库名"
+                "description": "%settings.skillSource.repo%"
               },
               "branch": {
                 "type": "string",
                 "default": "main",
-                "description": "分支名"
+                "description": "%settings.skillSource.branch%"
               },
               "skillsPath": {
                 "type": "string",
-                "description": "仓库内技能根目录"
+                "description": "%settings.skillSource.skillsPath%"
               }
             }
           }
@@ -1048,6 +1011,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "json-schema-to-typescript": "17.0.2",
     "@types/node": "^26.1.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -1070,6 +1034,7 @@
     "ajv": "^8.17.1"
   },
   "dependencies": {
+    "eventsource-parser": "4.1.4",
     "@ant-design/icons": "^6.3.4",
     "@ant-design/x": "^2.9.0",
     "@ant-design/x-markdown": "^2.10.0",

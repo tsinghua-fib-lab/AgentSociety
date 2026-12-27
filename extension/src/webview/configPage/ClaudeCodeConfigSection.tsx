@@ -1,4 +1,3 @@
-import * as React from 'react';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type {

@@ -376,6 +376,7 @@ test('CLI primary selection enforces subscription and API protocol compatibility
     assert.equal(normalized.activeClaude, claude); assert.equal(normalized.activeCodex, codex);
   }
   const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+    './cliConfigFiles': require('../out/services/cliConfigFiles'),
     '../aiCli/providerAuth': auth,
     './codexSettings': { detectCodexOfficialLogin: async () => ({ present: true }) },
   });
@@ -384,6 +385,7 @@ test('CLI primary selection enforces subscription and API protocol compatibility
     { id: 'subscription', baseUrl: 'https://api.openai.com/v1', apiKind: 'openai', authMode: 'subscription', apiKey: '', activeClaude: false, activeCodex: false },
     { id: 'api', baseUrl: 'https://owned.example/v1', apiKind: 'openai', authMode: 'api', apiKey: 'test', activeClaude: true, activeCodex: true },
   ];
+  manager.context = { globalState: { get() {} } };
   manager.initialize = async () => {}; manager.getProviders = () => providers.map((p) => ({ ...p }));
   manager.normalizeProvider = clampProviderRoleFlags; manager.saveProviders = async (next) => { providers = next; };
   manager.applyActiveCodexProvider = async () => ({}); manager.getPublicStatus = () => ({});
@@ -488,6 +490,7 @@ test('saving just the reader replaces a template credential and keeps model sett
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-reader-env-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const { EnvManager } = load('envManager.ts', {
+    './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: root } }] } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
   });
@@ -572,12 +575,14 @@ test('MCP import refuses stale previews and protects malformed or unsupported cl
 test('Web provider import updates only selected clients and preserves permission policy', async () => {
   const writes = [];
   const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+    './cliConfigFiles': require('../out/services/cliConfigFiles'),
     '../aiCli/officialEndpoints': require('../out/aiCli/officialEndpoints'),
     '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
     './claudeCodeSettings': { readClaudeConfig: () => ({ permissionMode: 'default' }), writeClaudeConfig: (config) => writes.push(['claude', config]) },
   });
   const manager = Object.create(AiCliGatewayManager.prototype);
   let providers = [{ id: 'owned', name: 'Owned', baseUrl: 'https://owned.example/v1', apiKind: 'openai', authMode: 'api', apiKey: 'old-key', model: 'old-model', codexModel: 'old-model', activeClaude: true, activeCodex: true }];
+  manager.context = { globalState: { get() {} } };
   manager.initialize = async () => {}; manager.getProviders = () => providers.map((p) => ({ ...p }));
   manager.normalizeProvider = (provider) => ({ ...provider }); manager.saveProviders = async (next) => { providers = next; };
   manager.projectCodexProviderLive = async (provider) => writes.push(['codex', provider]);
@@ -592,7 +597,7 @@ test('Web provider import updates only selected clients and preserves permission
   await manager.upsertImportedGatewayProvider({ ...draft, apiKey: 'inventory-key' }, { targets: { claude: false, codex: false } });
   assert.equal(writes.length, 0); assert.equal(providers.find((p) => p.activeClaude).id, 'owned');
   await manager.upsertImportedGatewayProvider(draft, { targets: { claude: true, codex: false } });
-  assert.deepEqual(writes.map(([role]) => role), ['claude']); assert.equal(writes[0][1].permissionMode, 'default');
+  assert.deepEqual(writes.map(([role]) => role), ['claude']); assert.equal(writes[0][1].permissionMode, '', 'Web import must not request a permission change');
   providers = [{ ...original, activeClaude: false, activeCodex: false, failoverClaude: true }];
   writes.length = 0;
   await manager.upsertImportedGatewayProvider(draft, { targets: { claude: false, codex: false } });
@@ -661,6 +666,7 @@ test('quoted JSON reasoning settings reach the runtime while their .env lines re
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-thinking-env-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const { EnvManager } = load('envManager.ts', {
+    './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: directory } }] } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
   });
@@ -738,6 +744,7 @@ test('workspace temperatures survive save, validation, explicit zero and clearin
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const channel = { getMainOutputChannel: () => ({ appendLine() {} }) };
   const { EnvManager } = load('envManager.ts', {
+    './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: dir } }] } },
     './shared/outputChannels': channel,
   });
@@ -878,7 +885,7 @@ test('Python validation replies carry the request ID used by the configuration p
 test('Claude connection changes preserve local policy and reject unreadable settings', (t) => {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-claude-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const claude = load('services/claudeCodeSettings.ts', { os: { homedir: () => root } });
+  const claude = load('services/claudeCodeSettings.ts', { './cliConfigFiles': require('../out/services/cliConfigFiles'), os: { homedir: () => root } });
   const file = claude.CLAUDE_SETTINGS_PATH;
   fs.mkdirSync(path.dirname(file));
   const settings = { permissions: { defaultMode: 'plan', deny: ['Read(private)'] }, effortLevel: 'low',
@@ -890,6 +897,9 @@ test('Claude connection changes preserve local policy and reject unreadable sett
   assert.equal(saved.env.MY_TOOL, 'keep');
   claude.applyClaudeOfficialSubscription();
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), settings);
+  fs.writeFileSync(file, JSON.stringify({ permissionMode: 'default', permissions: { defaultMode: 'bypassPermissions', deny: ['Read(private)'] } }));
+  claude.writeClaudeConfig({ apiKey: 'example', baseUrl: '', permissionMode: 'default' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).permissions, { defaultMode: 'default', deny: ['Read(private)'] });
   for (const invalid of ['{', '[]', '{"env":false}']) {
     fs.writeFileSync(file, invalid);
     assert.throws(() => claude.applyClaudeOfficialSubscription());
@@ -903,6 +913,7 @@ test('startup, inventory removal and shutdown leave external CLI routes and loca
   const upstream = require('../out/services/aiCliGatewayUpstream');
   let live = { baseUrl: 'http://localhost:8123', apiKey: 'external', model: 'local' };
   const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+    './cliConfigFiles': require('../out/services/cliConfigFiles'),
     './aiCliGatewayUpstream': upstream,
     '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
     './claudeCodeSettings': {

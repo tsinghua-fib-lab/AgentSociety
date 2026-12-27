@@ -1,4 +1,3 @@
-import * as React from 'react';
 import * as ReactDOM from 'react-dom/client';
 import { ReplayApp } from './ReplayApp';
 import type { VSCodeAPI } from './types';

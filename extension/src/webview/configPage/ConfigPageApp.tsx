@@ -1,3 +1,4 @@
+import { DEFAULT_ENV_CONFIG } from '../../shared/configDefaults';
 import * as React from 'react';
 import { useSaveShortcut } from '../useSaveShortcut';
 import {
@@ -8,7 +9,6 @@ import {
   Input,
   Button,
   Alert,
-  Space,
   notification,
   Tabs,
   Tooltip,
@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next';
 import type {
   AiCliGatewayStatus,
   ClaudeCodeCliStatus,
-  ClaudeCodeConfigValues,
   ClaudeModelOption,
   ProviderAvailabilityResult,
 } from './claudeCodeTypes';
@@ -50,7 +49,6 @@ import { ConfigStatusDashboard } from './ConfigStatusDashboard';
 import { ENV_LLM_SLOT } from './envLlmSlots';
 import { supportsProviderUsageQuery } from '../../shared/providerUsage';
 import { normalizeProviderBaseUrl } from './providerBaseUrl';
-import { autoMapClaudeRoleModels } from './aiCliProviderTypes';
 import {
   ADVANCED_VALIDATION_KEYS,
   type AdvancedValidationKey,
@@ -71,17 +69,13 @@ function modelListConnection({ llmApiBase, llmApiKey, llmApiType }: ConfigValues
 }
 
 const DEFAULT_VALUES: ConfigValues = {
+  ...DEFAULT_ENV_CONFIG,
   llmApiKey: '',
-  backendHost: '127.0.0.1',
-  backendPort: 8001,
   pythonPath: '',
-  llmApiBase: 'https://api.openai.com/v1',
-  llmModel: 'gpt-5.5',
   llmThinking: '',
   llmApiType: 'openai',
   llmTemperature: '',
   llmThinkingFormat: '',
-  backendLogLevel: 'info',
   coderLlmApiKey: '',
   coderLlmApiBase: '',
   coderLlmModel: '',
@@ -91,21 +85,7 @@ const DEFAULT_VALUES: ConfigValues = {
   coderLlmThinkingFormat: '',
   embeddingApiKey: '',
   embeddingApiBase: '',
-  embeddingModel: 'text-embedding-3-large',
-  embeddingDims: 1024,
-  literatureSearchMcpUrl: 'https://llmapi.fiblab.net/mcp/',
   literatureSearchApiKey: '',
-};
-
-const DEFAULT_CLAUDE_VALUES: ClaudeCodeConfigValues = {
-  apiKey: '',
-  baseUrl: '',
-  model: '',
-  sonnetModel: '',
-  opusModel: '',
-  fableModel: '',
-  haikuModel: '',
-  permissionMode: '',
 };
 
 const DEFAULT_EASYPAPER_VALUES: EasyPaperConfigValues = {
@@ -129,16 +109,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const { t, i18n } = useTranslation();
   const { palette, themeConfig } = useVscodeTheme();
   const [form] = Form.useForm<ConfigValues>();
-  const [claudeForm] = Form.useForm<ClaudeCodeConfigValues>();
   const [easyPaperForm] = Form.useForm<EasyPaperConfigValues>();
   const watchedValues = Form.useWatch([], { form, preserve: true }) as Partial<ConfigValues> | undefined;
-  const watchedClaudeValues = Form.useWatch([], { form: claudeForm, preserve: true }) as Partial<ClaudeCodeConfigValues> | undefined;
   const currentValues = watchedValues || {};
-  const claudeValues = watchedClaudeValues || {};
   const [savedEnvConfig, setSavedEnvConfig] = React.useState<Partial<ConfigValues>>({});
-  const [savedClaudeConfig, setSavedClaudeConfig] = React.useState<Partial<ClaudeCodeConfigValues>>({});
   const [envDraftOverrides, setEnvDraftOverrides] = React.useState<Partial<ConfigValues>>({});
-  const [claudeDraftOverrides, setClaudeDraftOverrides] = React.useState<Partial<ClaudeCodeConfigValues>>({});
   const hasText = (value?: string) => Boolean(value && value.trim());
 
   const effectiveConfigValues = React.useMemo(
@@ -153,26 +128,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [currentValues, envDraftOverrides, form, savedEnvConfig]
   );
 
-  const effectiveClaudeValues = React.useMemo(
-    (): ClaudeCodeConfigValues =>
-      ({
-        ...DEFAULT_CLAUDE_VALUES,
-        ...savedClaudeConfig,
-        ...claudeDraftOverrides,
-        ...claudeForm.getFieldsValue(true),
-        ...claudeValues,
-      }) as ClaudeCodeConfigValues,
-    [claudeDraftOverrides, claudeForm, claudeValues, savedClaudeConfig]
-  );
   const effectiveConfigRef = React.useRef(effectiveConfigValues);
   effectiveConfigRef.current = effectiveConfigValues;
 
   const getConfigValuesForValidation = React.useCallback((): ConfigValues => effectiveConfigValues, [effectiveConfigValues]);
 
-  const getClaudeValuesForValidation = React.useCallback(
-    (): ClaudeCodeConfigValues => effectiveClaudeValues,
-    [effectiveClaudeValues]
-  );
   const defaultLlmModel = (effectiveConfigValues.llmModel || DEFAULT_VALUES.llmModel || '').trim();
   const defaultLlmApiBase = (effectiveConfigValues.llmApiBase || DEFAULT_VALUES.llmApiBase || '').trim();
   const hasDefaultLlmKey = hasText(effectiveConfigValues.llmApiKey);
@@ -211,7 +171,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     }
 
     if (llmType === 'literature') {
-      if (!hasText(values.literatureSearchMcpUrl)) return t('configPage.validation.literatureUrlRequired');
+      if (!hasText(values.literatureSearchMcpUrl)) { return t('configPage.validation.literatureUrlRequired'); }
       return hasText(values.literatureSearchApiKey) ? null : t('configPage.validation.literatureAuthRequired');
     }
 
@@ -252,7 +212,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [backendStatus, setBackendStatus] = React.useState<BackendStatus>({ isRunning: false });
   const [claudeCliStatus, setClaudeCliStatus] = React.useState<ClaudeCodeCliStatus>({ installed: false });
   const [claudeSettingsPath, setClaudeSettingsPath] = React.useState('~/.claude/settings.json');
-  const [claudeAvailableModels, setClaudeAvailableModels] = React.useState<ClaudeModelOption[]>([]);
   const [aiCliGatewayStatus, setAiCliGatewayStatus] = React.useState<AiCliGatewayStatus>({
     enabled: false,
     running: false,
@@ -413,6 +372,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const editingLiterature = pageTab === 'literature' && !wizardMode;
   const literatureDirty = (['literatureSearchMcpUrl', 'literatureSearchApiKey'] as const)
     .some(key => effectiveConfigValues[key] !== (savedEnvConfig[key] ?? DEFAULT_VALUES[key]));
+  const pendingConfig = React.useRef<ConfigValues | null>(null);
   const pendingLiterature = React.useRef<Pick<ConfigValues, 'literatureSearchMcpUrl' | 'literatureSearchApiKey'> | null>(null);
   const canSave = !saveDisabledReason;
   const canSaveAndStart = canSave && !startingBackend;
@@ -533,8 +493,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const applyImportedWebConfig = React.useCallback(
     (imported: PendingWebImport, targets: WebImportCliTargets) => {
       const importedConfig = imported.config ?? {};
-      const importedClaude = { ...imported.claudeConfig };
-      delete importedClaude.permissionMode;
       const importedEasyPaper = imported.easyPaperConfig ?? {};
       const mergedEnvConfig = {
         ...form.getFieldsValue(true),
@@ -551,18 +509,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           [ENV_LLM_SLOT.default]: models,
         }));
-        if (targets.claude) { setClaudeAvailableModels(toModelOptions(imported.modelOptions.claudeCode)); }
       }
       setEnvDraftOverrides((prev) => ({ ...prev, ...importedConfig }));
       form.setFieldsValue(mergedEnvConfig);
-      // Import connection fields only for the selected CLI; retain its permission policy.
-      if (targets.claude && Object.keys(importedClaude).length > 0) {
-        setClaudeDraftOverrides((prev) => ({ ...prev, ...importedClaude }));
-        claudeForm.setFieldsValue({
-          ...claudeForm.getFieldsValue(true),
-          ...importedClaude,
-        });
-      }
       easyPaperForm.setFieldsValue({
         ...easyPaperForm.getFieldsValue(true),
         ...importedEasyPaper,
@@ -600,7 +549,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       });
     },
     [
-      claudeForm,
       clearWebImportApplyTimer,
       easyPaperForm,
       form,
@@ -892,18 +840,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     vscode.postMessage({ command: 'refreshCodexOfficialLogin' });
   }, [vscode]);
 
-  const _handleAutoMapClaudeModels = React.useCallback(() => {
-    if (claudeAvailableModels.length === 0) {
-      return;
-    }
-    const current = claudeForm.getFieldsValue();
-    claudeForm.setFieldsValue(autoMapClaudeRoleModels(claudeAvailableModels, current));
-    notification.success({
-      message: t('claudeCodeConfig.autoMapDone'),
-      placement: 'top',
-    });
-  }, [claudeAvailableModels, claudeForm, t]);
-
   const submitValidation = React.useCallback(
     (llmType: string, values: ConfigValues, options?: { silent?: boolean }) => {
       const silent = options?.silent ?? false;
@@ -1126,19 +1062,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         }
       } else if (message.command === 'initialClaudeConfig') {
         const msg = message as {
-          config?: Partial<ClaudeCodeConfigValues>;
           settingsPath?: string;
           cliStatus?: ClaudeCodeCliStatus;
           gatewayStatus?: AiCliGatewayStatus;
           codexRouting?: { configPath: string; routed: boolean; directUrl?: string };
           failoverEnabled?: boolean;
         };
-        setSavedClaudeConfig(msg.config || {});
-        setClaudeDraftOverrides({});
-        claudeForm.setFieldsValue({
-          ...DEFAULT_CLAUDE_VALUES,
-          ...msg.config,
-        });
         if (msg.settingsPath) {
           setClaudeSettingsPath(msg.settingsPath);
         }
@@ -1156,12 +1085,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setFailoverEnabled(msg.failoverEnabled);
         }
         vscode.postMessage({ command: 'gatewayListProviders' });
-      } else if (message.command === 'activeProviderConfig') {
-        const apMsg = message as { config?: Partial<ClaudeCodeConfigValues> };
-        if (apMsg.config) {
-          setSavedClaudeConfig(apMsg.config);
-          claudeForm.setFieldsValue({ ...DEFAULT_CLAUDE_VALUES, ...apMsg.config });
-        }
       } else if (message.command === 'aiCliGatewayStatus') {
         setGatewayToggling(false);
         const statusMsg = message as { status?: AiCliGatewayStatus };
@@ -1246,7 +1169,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'webConfigImported') {
         const msg = message as {
           config?: Partial<ConfigValues>;
-          claudeConfig?: Partial<ClaudeCodeConfigValues>;
           easyPaperConfig?: Partial<EasyPaperConfigValues>;
           gatewayProvider?: PendingWebImport['gatewayProvider'];
           gatewayProviderHasApiKey?: boolean;
@@ -1255,7 +1177,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         };
         setPendingWebImport({
           config: msg.config,
-          claudeConfig: msg.claudeConfig,
           easyPaperConfig: msg.easyPaperConfig,
           gatewayProvider: msg.gatewayProvider,
           gatewayProviderHasApiKey: msg.gatewayProviderHasApiKey,
@@ -1398,15 +1319,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         }
       } else if (message.command === 'backendStatus') {
         setBackendStatus(message.backendStatus || { isRunning: false });
-      } else if (message.command === 'claudeSaveResult') {
-        const msg = message as { success?: boolean; error?: string };
-        if (!msg.success && msg.error) {
-          notification.error({
-            message: t('claudeCodeConfig.saveFailed'),
-            description: msg.error,
-            placement: 'top',
-          });
-        }
+      } else if (message.command === 'gatewayProviderSaveFailed') {
+        setClaudeProvidersLoading(false);
+        notification.error({ message: t('claudeCodeConfig.saveFailed') });
       } else if (message.command === 'claudeModelsResult') {
         const msg = message as {
           success?: boolean;
@@ -1470,11 +1385,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'saveResult') {
         const msg = message as { success?: boolean; error?: string; needsInit?: boolean };
         setLoading(false);
+        const submitted = pendingConfig.current;
+        pendingConfig.current = null;
         const startAfterSave = pendingStartBackendRef.current;
         pendingStartBackendRef.current = false;
         if (msg.success) {
-          setSavedEnvConfig({ ...effectiveConfigRef.current });
-          setEnvDraftOverrides({});
+          if (submitted) { setSavedEnvConfig(submitted); }
           if (wizardMode && wizardStep === 'save') {
             setWorkspaceInfo(prev => ({ ...prev, hasTopic: !msg.needsInit }));
             handleWizardStepChange(msg.needsInit ? 'topic' : 'backend');
@@ -1588,7 +1504,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [claudeForm, clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, openWizard, guideTarget, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
+  }, [clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, openWizard, guideTarget, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
 
   const handleSave = (startAfterSave = false) => {
     if (loading || startingBackend) { return; }
@@ -1631,6 +1547,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       return;
     }
 
+    pendingConfig.current = { ...values };
     pendingStartBackendRef.current = startAfterSave;
     setLoading(true);
     setWizardError(null);

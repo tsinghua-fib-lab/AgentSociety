@@ -128,10 +128,10 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
   const [aspect, setAspect] = React.useState(RANDOM_LAYOUT_ASPECT_RATIO);
   const hasAgents = visibleIds.length > 0;
   React.useLayoutEffect(() => {
-    if (layoutMode === 'map' || !scene.current) return;
+    if (layoutMode === 'map' || !scene.current) { return; }
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      if (!width || !height) return;
+      if (!width || !height) { return; }
       const ratio = Math.min(RANDOM_LAYOUT_ASPECT_RATIO, Math.max(0.7, width / height));
       const scale = Math.max(0.25, Math.min(width - 40, (height - 72) * ratio) / RANDOM_LAYOUT_WIDTH);
       setAspect(ratio);
@@ -152,9 +152,9 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
       // visibleIds follows the position bundle order whenever positions are present.
       const point = positionsAtStep[index];
       const randomPoint = randomLayout?.get(agentId) ?? [0, 0];
-      const hasGeo = point?.lng != null && point?.lat != null;
+      const hasGeo = typeof point?.lng === 'number' && typeof point?.lat === 'number';
       const coordinate = layoutMode === 'map' && hasGeo
-        ? [point!.lng!, point!.lat!]
+        ? [point.lng, point.lat]
         : [randomPoint[0], randomPoint[1]];
       return {
         id: agentId,
@@ -309,9 +309,9 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         onClick={handleClick}
         views={isCartesian ? new OrthographicView({ id: 'ortho', controller: true }) : undefined}
         getTooltip={({ object, layer }) => {
-          if (!object || !layer) return null;
+          if (!object || !layer) { return null; }
           const agent = agentList.find((item) => item.id === object.id);
-          if (!agent) return null;
+          if (!agent) { return null; }
           const positionText = layoutMode === 'map'
             ? `${t('replay.map.coordinate')}: ${Number(agent.coordinate[0]).toFixed(4)}, ${Number(agent.coordinate[1]).toFixed(4)}`
             : t('replay.map.random');

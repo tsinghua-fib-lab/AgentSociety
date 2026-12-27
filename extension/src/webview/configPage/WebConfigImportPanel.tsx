@@ -3,7 +3,6 @@ import { Alert, Button, Checkbox, Modal, Space, Spin, Tooltip, Typography } from
 import { ArrowRightOutlined, CloudDownloadOutlined, CopyOutlined, LinkOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import { formatGatewayClaudeModels } from '../../services/webConfigGatewayImport';
-import type { ClaudeCodeConfigValues } from './claudeCodeTypes';
 import type { ConfigValues, ImportedModelOptions, EasyPaperConfigValues, VSCodeAPI } from './types';
 
 const { Text } = Typography;
@@ -39,7 +38,6 @@ export type DeviceAuthState = {
 
 export type PendingWebImport = {
   config?: Partial<ConfigValues>;
-  claudeConfig?: Partial<ClaudeCodeConfigValues>;
   easyPaperConfig?: Partial<EasyPaperConfigValues>;
   gatewayProvider?: WebImportGatewayProviderDraft;
   gatewayProviderHasApiKey?: boolean;

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as cp from 'child_process';
 import type { ClaudeCodeCliStatus, ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
-import writeFileAtomic from 'write-file-atomic';
+import { writeCliConfig } from './cliConfigFiles';
 export const CLAUDE_SETTINGS_DIR = path.join(os.homedir(), '.claude');
 export const CLAUDE_SETTINGS_PATH = path.join(CLAUDE_SETTINGS_DIR, 'settings.json');
 
@@ -93,34 +93,11 @@ export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = fals
   if (gateway) { env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY ??= '1'; }
   const updated: Record<string, unknown> = { ...existing, env };
   const mode = config.permissionMode?.trim();
-  if (mode && mode !== readPermissionMode(existing)) {
+  if (mode) {
     updated.permissionMode = mode;
     updated.permissions = { ...(existing.permissions as Record<string, unknown>), defaultMode: mode };
   }
-  fs.mkdirSync(CLAUDE_SETTINGS_DIR, { recursive: true });
-  writeFileAtomic.sync(CLAUDE_SETTINGS_PATH, JSON.stringify(updated, null, 2), { encoding: 'utf8', mode: 0o600 });
-}
-
-export function isClaudeCodeEnvCustomized(): boolean {
-  try {
-    const env = (readClaudeSettingsFile().env as Record<string, string> | undefined) ?? {};
-    if ((env[ENV_KEY_MAP.apiKey] ?? '').trim()) {
-      return true;
-    }
-    const base = (env.ANTHROPIC_BASE_URL ?? '').trim();
-    if (base) {
-      return true;
-    }
-    return [
-      'ANTHROPIC_MODEL',
-      'ANTHROPIC_DEFAULT_SONNET_MODEL',
-      'ANTHROPIC_DEFAULT_OPUS_MODEL',
-      'ANTHROPIC_DEFAULT_FABLE_MODEL',
-      'ANTHROPIC_DEFAULT_HAIKU_MODEL',
-    ].some((key) => Boolean((env[key] ?? '').trim()));
-  } catch {
-    return false;
-  }
+  writeCliConfig(CLAUDE_SETTINGS_PATH, JSON.stringify(updated, null, 2));
 }
 
 export function applyClaudeOfficialSubscription(permissionMode?: string): void {

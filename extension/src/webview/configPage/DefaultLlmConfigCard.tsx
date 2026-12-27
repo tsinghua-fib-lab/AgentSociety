@@ -57,7 +57,7 @@ export function DefaultLlmConfigCard({
   const currentConnection = canFetch && modelsMatchConnection;
 
   React.useEffect(() => {
-    if (guided === 'credentials' || !canFetch || currentConnection) return;
+    if (guided === 'credentials' || !canFetch || currentConnection) { return; }
     if (guided === 'simulation') {
       onFetchModels();
       return;

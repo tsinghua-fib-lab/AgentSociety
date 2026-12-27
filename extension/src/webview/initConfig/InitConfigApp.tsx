@@ -62,7 +62,7 @@ function ParticipantEditor({ rows, onChange }: {
   const add = () => {
     const ids = new Set(rows.map(([id]) => id));
     let nextId = 1;
-    while (ids.has(nextId)) nextId++;
+    while (ids.has(nextId)) { nextId++; }
     onChange([...rows, [nextId, '']]);
     setPage(Math.floor(rows.length / PARTICIPANTS_PER_PAGE) + 1);
   };
@@ -79,7 +79,7 @@ function ParticipantEditor({ rows, onChange }: {
         return (
           <div className="as-participant-row" key={index}>
             <InputNumber aria-label={t('initConfig.participantIdAt', { row })} value={id} precision={0}
-              onChange={next => { if (next !== null) edit(index, [next, name]); }} />
+              onChange={next => { if (next !== null) { edit(index, [next, name]); } }} />
             <Input aria-label={t('initConfig.participantNameAt', { row })} value={name}
               onChange={event => edit(index, [id, event.target.value])} />
             <Button className="as-param-remove" type="text" aria-label={remove} title={remove}
@@ -127,7 +127,7 @@ const ParamEditor: React.FC<{
     return (
       <InputNumber
         value={value}
-        onChange={(v) => { if (v !== null) onChange(v); }}
+        onChange={(v) => { if (v !== null) { onChange(v); } }}
         size="small"
         className="as-param-number"
       />

@@ -15,116 +15,10 @@
  * - @packages/agentsociety2/agentsociety2/backend/routers/modules.py - /api/v1/modules
  */
 
-import type { BackendService } from './services/backendService';
+import type { BackendRequestOptions, BackendService } from './services/backendService';
 
-/**
- * API客户端 - 用于与FastAPI后端通信
- */
-
-/**
- * SSE事件类型
- */
-export type SSEEventType = 'message' | 'tool' | 'complete' | 'heartbeat';
-
-/**
- * SSE消息事件（MessageEvent）
- * 完全匹配后端 sse/models.py 中的 MessageEvent
- */
-export interface MessageSSEEvent {
-  type: 'message';
-  content: string;
-  is_thinking: boolean;
-  is_error: boolean;
-}
-
-/**
- * SSE工具事件（ToolEvent）
- * 完全匹配后端 sse/models.py 中的 ToolEvent
- */
-export interface ToolSSEEvent {
-  type: 'tool';
-  content: string;
-  tool_name: string;
-  tool_id: string;
-  status: 'start' | 'progress' | 'success' | 'error';
-}
-
-/**
- * SSE完成事件（CompleteEvent）
- * 完全匹配后端 sse/models.py 中的 CompleteEvent
- */
-export interface CompleteSSEEvent {
-  type: 'complete';
-  content: string;
-}
-
-/**
- * SSE心跳事件（HeartbeatEvent）
- * 完全匹配后端 sse/models.py 中的 HeartbeatEvent
- * 前端应该直接丢弃此事件，仅用于保持连接活跃
- */
-export interface HeartbeatSSEEvent {
-  type: 'heartbeat';
-  content: string;
-}
-
-/**
- * SSE事件联合类型
- */
-export type SSEEvent = MessageSSEEvent | ToolSSEEvent | CompleteSSEEvent | HeartbeatSSEEvent;
-
-export interface AgentInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-export interface EnvModuleInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  is_custom?: boolean;
-}
-
-export interface AgentsListResponse {
-  success: boolean;
-  agents: Record<string, AgentInfo>;
-  count: number;
-}
-
-export interface EnvModulesListResponse {
-  success: boolean;
-  modules: Record<string, EnvModuleInfo>;
-  count: number;
-}
-
-export interface PrefillParams {
-  version?: string;
-  env_modules: Record<string, Record<string, any>>;
-  agents: Record<string, Record<string, any>>;
-}
-
-export interface PrefillParamsResponse {
-  success: boolean;
-  data: PrefillParams;
-}
-
-export interface ClassInfo {
-  type: string;
-  class_name: string;
-  description: string;
-  has_prefill?: boolean;
-  is_custom?: boolean;
-}
-
-export interface AvailableClassesResponse {
-  success: boolean;
-  env_modules: Record<string, ClassInfo>;
-  agents: Record<string, ClassInfo>;
-  env_module_count: number;
-  agent_count: number;
-}
+import type { AvailableClassesResponse, PrefillParamsResponse } from './shared/moduleSettings';
+import type { BackendResponses } from './shared/backendResponses.gen';
 
 // ========== Custom Module API Interfaces ==========
 
@@ -201,36 +95,6 @@ export interface CustomModulesStatusResponse {
 
 // ── Agent Skills 接口 ──
 
-export interface AgentSkillItem {
-  skill_id: string;
-  name: string;
-  description: string;
-  /** Registry source: `built-in` | `custom` | `env`. */
-  source: string;
-  source_label?: string;
-  path: string;
-  has_skill_md: boolean;
-  script: string;
-}
-
-export interface AgentSkillsListResponse {
-  success: boolean;
-  skills: AgentSkillItem[];
-  total: number;
-}
-
-export interface AgentSkillsSimpleResponse {
-  success: boolean;
-  message: string;
-}
-
-export interface AgentSkillsScanResponse {
-  success: boolean;
-  new_skills: string[];
-  total: number;
-  message: string;
-}
-
 export interface AgentSkillInfoResponse {
   success: boolean;
   skill_id: string;
@@ -245,12 +109,16 @@ export interface AgentSkillInfoResponse {
 export class ApiClient {
   constructor(private readonly backend: BackendService) {}
 
-  getAgentClasses(): Promise<AgentsListResponse> {
-    return this.backend.requestJson('/api/v1/modules/agent_classes');
+  private request<Path extends keyof BackendResponses>(path: Path, options?: BackendRequestOptions) {
+    return this.backend.requestJson<BackendResponses[Path]>(path, options);
   }
 
-  getEnvModules(): Promise<EnvModulesListResponse> {
-    return this.backend.requestJson('/api/v1/modules/env_module_classes');
+  getAgentClasses() {
+    return this.request('/api/v1/modules/agent_classes');
+  }
+
+  getEnvModules() {
+    return this.request('/api/v1/modules/env_module_classes');
   }
 
   getPrefillParams(workspace_path: string): Promise<PrefillParamsResponse> {
@@ -279,16 +147,16 @@ export class ApiClient {
     return this.backend.requestJson('/api/v1/custom/status');
   }
 
-  listAgentSkills(): Promise<AgentSkillsListResponse> {
-    return this.backend.requestJson('/api/v1/agent-skills/list');
+  listAgentSkills() {
+    return this.request('/api/v1/agent-skills/list');
   }
 
-  scanAgentSkills(workspace_path?: string): Promise<AgentSkillsScanResponse> {
-    return this.backend.requestJson('/api/v1/agent-skills/scan', { body: { workspace_path } });
+  scanAgentSkills(workspace_path?: string) {
+    return this.request('/api/v1/agent-skills/scan', { body: { workspace_path } });
   }
 
-  importAgentSkill(source_path: string, workspace_path?: string): Promise<AgentSkillsSimpleResponse> {
-    return this.backend.requestJson('/api/v1/agent-skills/import', { body: { source_path, workspace_path } });
+  importAgentSkill(source_path: string, workspace_path?: string) {
+    return this.request('/api/v1/agent-skills/import', { body: { source_path, workspace_path } });
   }
 
   getAgentSkillInfo(skillId: string): Promise<AgentSkillInfoResponse> {

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Button, Progress, Space, Tag, Tooltip, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';

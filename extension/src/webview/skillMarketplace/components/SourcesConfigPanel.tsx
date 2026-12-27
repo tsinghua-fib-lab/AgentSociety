@@ -51,10 +51,10 @@ export function SourcesConfigPanel({
   const remove = (key: string) => onSaveSources(sources.filter(source => skillSourceKey(source) !== key));
 
   function add() {
-    if (loading) return;
+    if (loading) { return; }
     const parsed = parseSkillSourceInput(repo, path);
-    if (!parsed.ok) return message.error(t('skillManagement.sourceParseInvalid'));
-    if (active.has(skillSourceKey(parsed.source))) return message.warning(t('skillManagement.sourceDuplicate'));
+    if (!parsed.ok) { return message.error(t('skillManagement.sourceParseInvalid')); }
+    if (active.has(skillSourceKey(parsed.source))) { return message.warning(t('skillManagement.sourceDuplicate')); }
     onSaveSources([...sources, parsed.source]);
     setRepo('');
     setPath('');

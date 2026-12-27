@@ -32,7 +32,7 @@ test('a stale document or refused edit cannot be reported as a successful save',
   let saves = 0;
   const document = { version: 7, getText: () => text, save: () => ++saves === 2 };
   const { saveJsonDocument } = load('jsonDocumentEditor', {
-    Range: class {}, WorkspaceEdit: class { replace(_uri, _range, content) { this.content = content; } },
+    EndOfLine: { CRLF: 2 }, Range: class {}, WorkspaceEdit: class { replace(_uri, _range, content) { this.content = content; } },
     workspace: { applyEdit(edit) {
       if (++edits === 1) return false;
       text = edit.content;
@@ -47,6 +47,10 @@ test('a stale document or refused edit cannot be reported as a successful save',
   assert.equal(await saveJsonDocument(document, 7, next), false);
   assert.equal(await saveJsonDocument(document, 7, next), true);
   assert.equal(edits, 2);
+  document.eol = 2;
+  document.save = () => true;
+  assert.equal(await saveJsonDocument(document, 7, '{\n  "value": 2\n}'), true);
+  assert.equal(text, '{\r\n  "value": 2\r\n}');
 });
 
 test('run status reads fresh data, stops polling on completion and releases the timer when hidden', () => {
@@ -75,6 +79,10 @@ test('run status reads fresh data, stops polling on completion and releases the 
   assert.match(panel.webview.html, />42</);
   assert.match(panel.webview.html, />completed</);
   assert.equal(next, undefined);
+  state = { status: 'completed_with_errors' };
+  viewer.update('pid.json');
+  assert.equal(next, undefined);
+  assert.match(panel.webview.html, /completed with errors/);
   disposed();
 });
 

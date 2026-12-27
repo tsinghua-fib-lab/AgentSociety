@@ -273,7 +273,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   }, [classes, activeTab, listFilter, searchText, t]);
 
   React.useEffect(() => {
-    if (editorDirty || saving) return;
+    if (editorDirty || saving) { return; }
     if (filteredClasses.length === 0) {
       setSelectedKey(null);
       return;
@@ -302,8 +302,8 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   const [modal, dialog] = Modal.useModal();
   const discardThen = (action: () => void) => {
-    if (saving) return;
-    if (!editorDirty) return action();
+    if (saving) { return; }
+    if (!editorDirty) { return action(); }
     modal.confirm({
       title: t('prefillParams.unsavedConfirm'),
       okText: t('initConfig.confirm'), cancelText: t('initConfig.cancel'),
@@ -330,7 +330,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   };
 
   const handleSelect = (item: ClassItem) => {
-    if (moduleKey(item) !== selectedKey) discardThen(() => setSelectedKey(moduleKey(item)));
+    if (moduleKey(item) !== selectedKey) { discardThen(() => setSelectedKey(moduleKey(item))); }
   };
 
   const handleSave = () => {
@@ -511,7 +511,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
               <Input prefix={<SearchOutlined />} value={searchText} allowClear
                 placeholder={t('prefillParams.searchPlaceholder')} aria-label={t('prefillParams.searchPlaceholder')}
                 onChange={e => setSearchText(e.target.value)} onPressEnter={() => filteredClasses[0] && handleSelect(filteredClasses[0])}
-                onKeyDown={event => { if (event.key === 'Escape') resetSearch(); }} />
+                onKeyDown={event => { if (event.key === 'Escape') { resetSearch(); } }} />
               <div className="module-filters">
                 {(['all', 'prefill', 'custom'] as const).map(filter => (
                   <button type="button" key={filter} aria-pressed={listFilter === filter} onClick={() => setListFilter(filter)}>

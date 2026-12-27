@@ -126,7 +126,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   React.useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const msg = event.data;
-      if (!msg || !msg.type) return;
+      if (!msg || !msg.type) { return; }
       switch (msg.type) {
         case 'agentSkillsFailed':
           setAgentLoadError(msg.payload || t('skillManagement.runtimeUnavailable'));
@@ -449,19 +449,19 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   // Marketplace
   const isInstalling = (id: string) => installingSkills.has(id);
   const handleInstallAgentFromMarket = (skill: MarketplaceSkill) => {
-    if (isInstalling(skill.id)) return;
+    if (isInstalling(skill.id)) { return; }
     setInstallingSkills(prev => new Set(prev).add(skill.id));
     vscode.postMessage({ type: 'installAgentSkill', payload: { skill } });
   };
   const handleInstallClaudeFromMarket = (skill: MarketplaceSkill) => {
-    if (isInstalling(skill.id)) return;
+    if (isInstalling(skill.id)) { return; }
     setInstallingSkills(prev => new Set(prev).add(skill.id));
     vscode.postMessage({ type: 'installClaudeCodeSkill', payload: { skill } });
   };
   const handleOpenFolder = (path: string) => vscode.postMessage({ type: 'openSkillFolder', payload: { path } });
   // Only fetch the visible installation target, once the source picker is closed.
   React.useEffect(() => {
-    if (activeTab !== 'marketplace' || sourcesModalTarget || marketState[marketplaceTarget] !== 'idle') return;
+    if (activeTab !== 'marketplace' || sourcesModalTarget || marketState[marketplaceTarget] !== 'idle') { return; }
     setMarketState(prev => ({ ...prev, [marketplaceTarget]: 'loading' }));
     vscode.postMessage({ type: 'refreshMarketplace', payload: marketplaceTarget });
   }, [activeTab, marketplaceTarget, sourcesModalTarget, marketState, vscode]);
@@ -527,8 +527,8 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
 
   const filteredAgentSkills = React.useMemo(() => agentSkills.filter(skill => {
     const source = resolveAgentSkillSourceKind(skill);
-    if (scope !== 'all' && source !== scope) return false;
-    if (!searchQuery) return true;
+    if (scope !== 'all' && source !== scope) { return false; }
+    if (!searchQuery) { return true; }
     const display = source === 'custom' ? undefined : skillPresentation(skill.name, 'simulation', t);
     return [skill.name, skill.description, skill.script, display?.title, display?.summary]
       .join(' ').toLowerCase().includes(searchQuery);
@@ -560,10 +560,10 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     skills.filter(skill => {
       if (searchQuery) {
         const text = [skill.id, skill.name, skill.description, skill.descriptionZh, skill.repo, skill.author, ...skill.tags];
-        if (!text.join(' ').toLowerCase().includes(searchQuery)) return false;
+        if (!text.join(' ').toLowerCase().includes(searchQuery)) { return false; }
       }
-      if (marketStatus === 'all') return true;
-      if (marketStatus === 'updates') return Boolean(skill.updateAvailable && skill.installedVersion);
+      if (marketStatus === 'all') { return true; }
+      if (marketStatus === 'updates') { return Boolean(skill.updateAvailable && skill.installedVersion); }
       return marketplaceInstalled(skill, target) === (marketStatus === 'installed');
     }), [marketplaceInstalled, marketStatus, searchQuery]);
   const filteredAgentMarketplaceSkills = React.useMemo(() =>
@@ -1132,7 +1132,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
           <Input prefix={<SearchOutlined />} placeholder={searchPlaceholder} aria-label={searchPlaceholder}
             allowClear value={searchInput} onChange={event => setSearchInput(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearFilters();
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) { clearFilters(); }
             }} />
           {market ? (
             <Select aria-label={t('skillManagement.marketStatus')} value={marketStatus} onChange={setMarketStatus}

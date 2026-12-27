@@ -396,6 +396,8 @@
     "refreshTimeline": "Refresh timeline"
   },
   "configPage": {
+    "loadErrorTitle": "Config page failed to load",
+    "loadErrorHint": "Reload the window and try again. If it still fails, reopen the configuration page.",
     "title": "AI Social Scientist Configuration",
     "subtitle": "Settings are saved to the workspace .env",
     "advancedConfig": "Advanced configuration",
@@ -1694,7 +1696,6 @@
     "fetchModels": "Fetch models",
     "providerQuotaAfterSave": "Save the provider first to query quota",
     "autoMapModels": "Auto-fill mapping",
-    "autoMapDone": "Filled empty mapping fields from model IDs",
     "modelsCount": "{{count}} models loaded",
     "modelsFetchErrors": {
       "missing_credentials": "Enter Base URL and API Key first",
@@ -1872,7 +1873,7 @@
     "budgetOver": "{{amount}} over budget",
     "budgetPlanOver": "This plan would exceed the current budget by {{amount}}.",
     "budgetMissing": "{{count}} requests lack usage or pricing and are excluded.",
-    "budgetFull": "History is full. Some costs may be missing.",
+    "budgetFull": "Some records were removed by an earlier version. This period may be incomplete.",
     "budgetConfirmClear": "Clear all local usage and reset budget progress? Your budget settings will be kept.",
     "usagePlan": "Plan for",
     "usagePlanHint": "Based on average cost per selected request",

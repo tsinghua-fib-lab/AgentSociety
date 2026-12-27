@@ -265,18 +265,6 @@ export class WorkspaceManager {
         filesCreated.push(...syncResult.created);
       }
 
-      reportProgress('正在安装官方 Office 文档处理技能...');
-
-      const officeSkillsResult = await this.copyOfficialOfficeSkills();
-      if (!officeSkillsResult.success) {
-        this.log(`Failed to copy official office skills: ${officeSkillsResult.message}`);
-        // Don't fail initialization if office skills copy fails, just log it
-      } else {
-        filesCreated.push(...officeSkillsResult.downloaded.map(s => `.claude/skills/${s}/`));
-        this.log(`Copied official office skills: ${officeSkillsResult.downloaded.join(', ')}`);
-        this.autoCommit(workspacePath, `init: office skills (${officeSkillsResult.downloaded.join(', ')})`);
-      }
-
       reportProgress('正在配置 paper-toolkit 插件市场...');
 
       const marketplaceResult = this.seedClaudePluginMarketplaces(workspacePath);
@@ -445,7 +433,11 @@ export class WorkspaceManager {
       this.log(`Created: ${targetDir}`);
     }
 
-    for (const item of fs.readdirSync(this.skillsSourcePath)) {
+    const bundled = fs.readdirSync(this.skillsSourcePath);
+    if (!bundled.length) {
+      return { success: false, message: '扩展技能目录为空', created, synced };
+    }
+    for (const item of bundled) {
       // agentsociety-* skills are synced as real copies below.
       if (BundledSkillManager.isManaged(item)) {
         continue;
@@ -491,15 +483,6 @@ export class WorkspaceManager {
     synced.push(...pluginResult.synced);
 
     this.autoCommit(workspacePath, `sync: Claude Code resources (${synced.length} items)`);
-
-    if (synced.length === 0) {
-      return {
-        success: false,
-        message: '扩展技能目录为空，未同步任何 Claude Code 资源',
-        created,
-        synced,
-      };
-    }
 
     return {
       success: true,
@@ -732,103 +715,6 @@ export class WorkspaceManager {
     }
 
     return { success: true, message: `已同步到工作区 .claude/skills/${trimmed}` };
-  }
-
-  /**
-   * Copy bundled Claude Office skills (pdf, docx, xlsx, pptx) to .claude/skills/
-   */
-  public async copyOfficialOfficeSkills(
-    workspacePath?: string
-  ): Promise<{ success: boolean; message: string; downloaded: string[] }> {
-    workspacePath = workspacePath || this.getWorkspacePath() || '';
-    if (!workspacePath) {
-      return {
-        success: false,
-        message: 'No workspace folder open',
-        downloaded: [],
-      };
-    }
-
-    const officialSkills = ['pdf', 'docx', 'xlsx', 'pptx'];
-    const downloaded: string[] = [];
-    const targetDir = path.join(workspacePath, '.claude', 'skills');
-
-    // Ensure target directory exists (recursive mkdir is idempotent)
-    fs.mkdirSync(targetDir, { recursive: true });
-
-    const sourceSkillsDir = this.skillsSourcePath;
-
-    // Verify extension skills directory exists
-    if (!fs.existsSync(sourceSkillsDir)) {
-      this.log(`Extension skills directory not found: ${sourceSkillsDir}`);
-      return {
-        success: false,
-        message: `Extension skills directory not found. Please check extension installation.`,
-        downloaded: [],
-      };
-    }
-
-    // Show output channel for progress tracking
-    this.outputChannel.show();
-    this.log('='.repeat(60));
-    this.log('Copying official office skills from extension...');
-    this.log(`Resolved source path: ${sourceSkillsDir}`);
-    this.log(`Target: ${targetDir}`);
-    this.log('='.repeat(60));
-
-    for (const skill of officialSkills) {
-      const sourceSkillDir = path.join(sourceSkillsDir, skill);
-      const targetSkillDir = path.join(targetDir, skill);
-
-      this.log(`[${skill}] Processing...`);
-
-      // Check if source skill exists
-      if (!fs.existsSync(sourceSkillDir)) {
-        this.log(`[${skill}] ✗ Not found in extension skills directory`);
-        continue;
-      }
-
-      try {
-        if (fs.lstatSync(targetSkillDir, { throwIfNoEntry: false })) { continue; }
-        this.copyDirectoryRecursive(sourceSkillDir, targetSkillDir);
-        downloaded.push(skill);
-        this.log(`[${skill}] ✓ Successfully copied`);
-      } catch (error: any) {
-        this.log(`[${skill}] ✗ Failed: ${error.message}`);
-      }
-    }
-
-    this.log('='.repeat(60));
-    this.log(`Copy complete: ${downloaded.length}/${officialSkills.length} skills`);
-    this.log(`Copied: ${downloaded.join(', ') || 'none'}`);
-    if (downloaded.length < officialSkills.length) {
-      const missing = officialSkills.filter(s => !downloaded.includes(s));
-      this.log(`Missing: ${missing.join(', ') || 'none'}`);
-    }
-    this.log('='.repeat(60));
-
-    if (downloaded.length === 0) {
-      return {
-        success: false,
-        message: `Failed to copy any official office skills. Please check the extension installation.`,
-        downloaded,
-      };
-    }
-
-    if (downloaded.length < officialSkills.length) {
-      const missing = officialSkills.filter(s => !downloaded.includes(s));
-      return {
-        success: true,
-        message: `Copied ${downloaded.length}/${officialSkills.length} office skills. Missing: ${missing.join(', ')}`,
-        downloaded,
-      };
-    }
-
-    return {
-      success: true,
-      message: `Successfully copied all ${downloaded.length} official office skills: ${downloaded.join(', ')}`,
-      downloaded,
-    };
   }
 
   /**

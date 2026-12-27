@@ -19,7 +19,7 @@ export const TimelinePlayer: React.FC<{ onRefresh: () => void }> = ({ onRefresh 
     if (playing) {
       actions.pause();
     } else {
-      if (currentStep === last) actions.setCurrentStep(0);
+      if (currentStep === last) { actions.setCurrentStep(0); }
       actions.play();
     }
   };

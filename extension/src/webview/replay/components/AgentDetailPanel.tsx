@@ -177,7 +177,7 @@ export const AgentDetailPanel: React.FC = () => {
         <>
           <Flex wrap justify="left" style={{ width: '100%', marginTop: '8px' }}>
             <Flex className="left-info-block" justify="space-between">
-              <span style={{ fontWeight: 400, color: 'var(--as-muted-text)' }}>{t('replay.left.name')}  </span>
+              <span style={{ fontWeight: 400, color: 'var(--as-muted-text)' }}>{t('replay.left.name')}</span>
               <Tooltip title={<span>ID = {profile.id}</span>}>
                 <span style={{ fontWeight: 600, color: 'var(--as-strong-text)' }}>{profile.name}</span>
               </Tooltip>

@@ -255,22 +255,6 @@ export class SkillMarketplacePanel {
             break;
           }
 
-          // Skill snapshots
-          case 'createSkillSnapshot': {
-            const pl = data.payload as { skill?: string; tag?: string } | undefined;
-            const skill = typeof pl?.skill === 'string' ? pl.skill : '';
-            const tag = typeof pl?.tag === 'string' ? pl.tag : '';
-            await this._createSkillSnapshot(skill, tag);
-            break;
-          }
-          case 'restoreSkillSnapshot': {
-            const pl = data.payload as { skill?: string; tag?: string } | undefined;
-            const skill = typeof pl?.skill === 'string' ? pl.skill : '';
-            const tag = typeof pl?.tag === 'string' ? pl.tag : '';
-            await this._restoreSkillSnapshot(skill, tag);
-            break;
-          }
-
           // Direct command-bridge from webview
           case 'invokeSnapshotSkillCommand': {
             const payload = data.payload as { skillName?: string } | undefined;
@@ -467,17 +451,7 @@ export class SkillMarketplacePanel {
     try {
       const response = await this._apiClient.listAgentSkills();
       if (response.success) {
-        const skills: AgentSkill[] = response.skills.map(s => ({
-          skill_id: s.skill_id,
-          name: s.name,
-          description: s.description,
-          source: s.source,
-          source_label: s.source_label,
-          path: s.path,
-          has_skill_md: s.has_skill_md,
-          script: s.script,
-        }));
-        await this._postMessage({ type: 'agentSkillsLoaded', payload: skills });
+        await this._postMessage({ type: 'agentSkillsLoaded', payload: response.skills });
       } else {
         await this._postMessage({ type: 'agentSkillsFailed' });
       }
@@ -911,7 +885,7 @@ export class SkillMarketplacePanel {
         description: skill.description,
         source: skill.source,
         path: skill.path,
-        script: skill.script,
+        script: skill.script ?? '',
         skill_md: localMd ?? '',
       },
     });
@@ -1694,44 +1668,6 @@ export class SkillMarketplacePanel {
     if (fs.existsSync(skillPath)) {
       const uri = vscode.Uri.file(skillPath);
       vscode.commands.executeCommand('revealInExplorer', uri);
-    }
-  }
-
-
-  private async _createSkillSnapshot(skill: string, tag: string): Promise<void> {
-    const wf = vscode.workspace.workspaceFolders?.[0];
-    if (!wf) {
-      vscode.window.showErrorMessage('请先打开工作区文件夹');
-      return;
-    }
-    const skillManager = this._projectStructureProvider.getBundledSkillManager();
-    const result = skillManager.createSnapshot(wf.uri.fsPath, skill, tag);
-    if (result.success) {
-      vscode.window.showInformationMessage(result.message);
-      await this._postMessage({
-        type: 'skillSnapshotCreated',
-        payload: { skill, tag, path: result.path },
-      });
-      await this._loadBuiltinSkills();
-    } else {
-      vscode.window.showErrorMessage(result.message);
-    }
-  }
-
-  private async _restoreSkillSnapshot(skill: string, tag: string): Promise<void> {
-    const wf = vscode.workspace.workspaceFolders?.[0];
-    if (!wf) {
-      vscode.window.showErrorMessage('请先打开工作区文件夹');
-      return;
-    }
-    const skillManager = this._projectStructureProvider.getBundledSkillManager();
-    const result = skillManager.restoreSnapshot(wf.uri.fsPath, skill, tag);
-    if (result.success) {
-      vscode.window.showInformationMessage(result.message);
-      await this._loadBuiltinSkills();
-      await this._loadClaudeCodeSkills();
-    } else {
-      vscode.window.showErrorMessage(result.message);
     }
   }
 

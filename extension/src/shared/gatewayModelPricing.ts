@@ -194,7 +194,3 @@ export function formatCost(cost: number): string {
   }
   return `$${cost.toFixed(2)}`;
 }
-
-export function getBuiltinPricing(): ModelPricingMap {
-  return { ...BUILTIN_PRICING };
-}

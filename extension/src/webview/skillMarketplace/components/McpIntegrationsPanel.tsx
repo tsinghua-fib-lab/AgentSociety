@@ -294,7 +294,7 @@ export function McpIntegrationsPanel({
           <Input allowClear prefix={<SearchOutlined />} aria-label={t('skillManagement.mcpSearch')}
             placeholder={t('skillManagement.mcpSearch')} value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearFilters();
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) { clearFilters(); }
             }} />
           <Select aria-label={t('skillManagement.mcpTarget')} value={target} onChange={setTarget}
             options={['all', 'claude', 'codex', 'disabled'].map(value => ({ value, label: t(`skillManagement.mcpFilter_${value}`) }))} />

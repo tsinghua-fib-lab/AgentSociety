@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Collapse, Form, Input, InputNumber, Select, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import type { ProviderUsageConfig } from '../../shared/providerUsage';

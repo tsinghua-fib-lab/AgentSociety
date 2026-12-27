@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { compileFunction } = require('node:vm');
+const history = require('../out/services/gatewayUsageHistory');
 const tracker = require('../out/services/gatewayUsageTracker');
 const pricing = require('../out/services/gatewayRemotePricing');
 const { getModelPrice, mergeModelPricing } = require('../out/shared/gatewayModelPricing');
@@ -33,11 +34,13 @@ function setup({ records = [], scan, fetch, beforeWrite, state = new Map([[USAGE
     '../i18n': { localize: (...args) => args.join(' ') },
     '../shared/gatewayBudget': require('../out/shared/gatewayBudget'),
     '../shared/gatewayUsageSummary': require('../out/shared/gatewayUsageSummary'),
+    './gatewayUsageHistory': history,
+    './cliConfigFiles': require('../out/services/cliConfigFiles'),
     './gatewayUsageTracker': tracker,
     './gatewayModelPricing': require('../out/services/gatewayModelPricing'),
     './claudeSessionUsage': { scanClaudeSessionUsage: scan },
     './gatewayRemotePricing': { ...pricing, fetchRemoteGatewayPricing: fetch },
-    './aiCliGateway': { AiCliGateway: class { onLog() {} onUsage(listener) { emitUsage = listener; } onFailover() {} } },
+    './aiCliGateway': { AiCliGateway: class { getStatus() { return { running: false }; } onLog() {} onUsage(listener) { emitUsage = listener; } onFailover() {} } },
     './gatewayProviderUsage': { ProviderUsageCache: class {} },
     './codexSettings': { getCodexOfficialLoginSnapshot: () => ({}) },
     '../shared/outputChannels': { getSharedOutputChannel: () => ({}), appendSharedOutputLine() {} },
@@ -70,8 +73,26 @@ test('concurrent refreshes share one scan and preserve intervening proxy writes'
   await manager.persistUsage();
   release.resolve();
   assert.deepEqual(await Promise.all(refreshes), [1, 1]);
-  assert.deepEqual(state.get(USAGE), [record('proxy', 'proxy'), record('session')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('proxy', 'proxy'), record('session')]);
   assert.equal(scans, 1);
+});
+
+test('clearing before the first scan excludes old sessions across writes and restarts', async () => {
+  const { manager, state } = setup();
+  await manager.clearPersistedUsage();
+  const clearedAt = state.get(USAGE)?.clearedAt ?? Date.now();
+  manager.getSessionUsage().push(record('proxy', 'proxy'));
+  await manager.persistUsage();
+  const scan = async () => ({
+    records: [-1, 0, 1].map(delta => ({
+      ...record(String(delta)), ts: new Date(clearedAt + delta).toISOString(),
+    })),
+    cursor: { file: 42 },
+  });
+  const next = setup({ state, scan }).manager;
+  assert.equal(await next.syncClaudeSessionUsage(), 1);
+  assert.deepEqual((await next.getPersistedUsage()).map(r => r.requestId), ['proxy', '1']);
+  assert.deepEqual(state.get(CURSOR), { file: 42 });
 });
 
 test('clearing while scanning skips old sessions, advances the cursor and keeps new writes', async () => {
@@ -90,7 +111,7 @@ test('clearing while scanning skips old sessions, advances the cursor and keeps 
   release.resolve();
   assert.equal(await refresh, 0);
   assert.equal(await manager.syncClaudeSessionUsage(), 0);
-  assert.deepEqual(state.get(USAGE), [record('new', 'proxy')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('new', 'proxy')]);
   assert.deepEqual(state.get(CURSOR), { file: 12 });
 });
 
@@ -103,14 +124,14 @@ test('merge replaces only the first matching session and preserves proxy identit
     scan: async () => ({ records: [updated, record('next')], cursor: {} }),
   });
   await manager.syncClaudeSessionUsage();
-  assert.deepEqual(state.get(USAGE), [proxy, updated, duplicate, record('next')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [proxy, updated, duplicate, record('next')]);
 });
 
 test('a failed write cannot restore pre-clear usage into the next batch', async () => {
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
   const { manager, state } = setup({ beforeWrite: async (key, value) => {
-    if (key === USAGE && value[0]?.requestId === 'old') {
+    if (key === USAGE && value?.records[0]?.requestId === 'old') {
       started.resolve();
       await release.promise;
       throw Error('write failed');
@@ -125,13 +146,13 @@ test('a failed write cannot restore pre-clear usage into the next batch', async 
   release.resolve();
   await Promise.all([write, clear, next]);
   await manager.persistUsage();
-  assert.deepEqual(state.get(USAGE), [record('new')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('new')]);
   assert.deepEqual(manager.getSessionUsage(), []);
 });
 
 test('failed clear keeps pending records in order and later writes remain usable', async () => {
   const { manager, state } = setup({ beforeWrite: async (key, value) => {
-    if (key === USAGE && !value.length) throw Error('clear failed');
+    if (key === USAGE && value?.clearedAt !== undefined) throw Error('clear failed');
   } });
   manager.getSessionUsage().push(record('old'));
   const clear = manager.clearPersistedUsage();
@@ -139,7 +160,7 @@ test('failed clear keeps pending records in order and later writes remain usable
   const write = manager.persistUsage();
   await assert.rejects(clear, /clear failed/);
   await write;
-  assert.deepEqual(state.get(USAGE), [record('old'), record('new')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('old'), record('new')]);
 });
 
 test('failed session write keeps the cursor retryable and releases the refresh', async () => {
@@ -154,7 +175,7 @@ test('failed session write keeps the cursor retryable and releases the refresh',
   assert.equal(state.has(CURSOR), false);
   fail = false;
   await manager.syncClaudeSessionUsage();
-  assert.deepEqual(state.get(USAGE), [record('retry')]);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('retry')]);
   assert.deepEqual(state.get(CURSOR), { file: 99 });
 });
 
@@ -215,7 +236,7 @@ test('cursor write failure after a clear does not reimport skipped records on re
   await assert.rejects(refresh, /cursor unavailable/);
   fail = false;
   await manager.syncClaudeSessionUsage();
-  assert.deepEqual(state.get(USAGE), []);
+  assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, []);
   assert.deepEqual(state.get(CURSOR), { file: 8 });
 });
 
@@ -227,7 +248,7 @@ test('merge retains the newest 10,000 entries and replaces repeated incoming ses
     scan: async () => ({ records: [record('new'), updated], cursor: {} }),
   });
   await manager.syncClaudeSessionUsage();
-  const stored = state.get(USAGE);
+  const stored = history.readHistory(state.get(USAGE) ?? []).records;
   assert.equal(stored.length, 10_000);
   assert.deepEqual(stored[0], records[1]);
   assert.deepEqual(stored.at(-1), updated);
@@ -379,7 +400,7 @@ test('budget notification write failure never duplicates charges and invalid set
     await manager.persistUsage();
   }
   assert.equal(alerts.length, 1);
-  assert.equal(state.get(USAGE).length, 2);
+  assert.equal(history.readHistory(state.get(USAGE) ?? []).records.length, 2);
   assert.equal(manager.getSessionUsage().length, 0);
 });
 
@@ -417,4 +438,168 @@ test('live gateway batches notify with the webview closed and skip intermediate 
   t.mock.timers.tick(300);
   assert.equal((await manager.getPersistedUsage()).length, 100);
   assert.deepEqual(alerts, ['aiCliGateway.budgetReached aiCliGateway.budgetDay $10.00 $10.00']);
+});
+
+test('a transient storage failure retries the final charge without another gateway request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0;
+  const { manager, emitUsage, alerts } = setup({ beforeWrite(key) {
+    if (key === USAGE && !attempts++) throw Error('temporary');
+  } });
+  await manager.saveBudget({ period: 'day', limitUsd: 10 });
+  emitUsage(charge('last', 11));
+  t.mock.timers.tick(300);
+  assert.equal((await manager.getPersistedUsage()).length, 0);
+  t.mock.timers.tick(1000);
+  assert.equal((await manager.getPersistedUsage()).length, 1);
+  assert.equal(alerts.length, 1);
+  assert.equal(attempts, 2);
+});
+
+test('a session fills missing token counts without erasing an authoritative gateway charge', async () => {
+  for (const amount of [0, 9]) {
+    const proxy = { ...charge('', amount), inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
+    const session = { ...record('session'), ts: proxy.ts, inputTokens: 12, outputTokens: 20, cacheReadTokens: 0, cacheCreationTokens: 0 };
+    const { manager } = setup({ records: [proxy, session] });
+    await manager.saveBudget({ period: 'day', limitUsd: 10 });
+    assert.equal(manager.getBudgetStatus().spent, amount);
+    assert.equal(manager.getBudgetStatus().missing, 0);
+    assert.equal(session.reportedCostUsd, undefined);
+  }
+});
+
+test('failed CLI writes roll back the provider inventory', async () => {
+  const { manager } = setup();
+  let inventory = [{ id: 'active', apiKey: 'before', activeClaude: true }];
+  manager.getProviders = () => structuredClone(inventory);
+  manager.saveProviders = async next => { inventory = next; };
+  manager.normalizeProvider = p => p;
+  manager.applyActiveClaudeProvider = async () => { throw Error('invalid settings'); };
+  await assert.rejects(manager.updateProvider('active', { apiKey: 'after' }), /invalid settings/);
+  assert.equal(inventory[0].apiKey, 'before');
+});
+
+test('active budget survives detail eviction, restart, re-pricing and clearing', async () => {
+  const { manager, state, alerts } = setup();
+  await manager.saveBudget({ period: 'month', limitUsd: 101 });
+  const ts = new Date().toISOString();
+  const rows = Array.from({ length: 10100 }, (_, i) => ({ ...charge(String(i), 0.01, ts), app: 'codex' }));
+  manager.getSessionUsage().push(...rows);
+  await manager.persistUsage();
+  assert.equal((await manager.getPersistedUsage()).length, 10000);
+  assert.equal(manager.getBudgetStatus().spent, 101);
+  assert.equal(manager.getBudgetStatus().historyFull, false);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /budgetReached/);
+  const next = setup({ state: new Map(JSON.parse(JSON.stringify([...state]))) }).manager;
+  await next.saveBudget({ period: 'day', limitUsd: 102 });
+  assert.equal(next.getBudgetStatus().spent, 101);
+  await next.clearPersistedUsage();
+  assert.equal(next.getBudgetStatus().spent, 0);
+});
+
+test('delayed session sync and price edits still match archived usage', async () => {
+  const ts = new Date().toISOString();
+  const proxy = { ...charge('proxy', 4, ts), inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
+  const tokens = { ...proxy, inputTokens: 1000000, reportedCostUsd: undefined };
+  const session = { ...tokens, source: 'session', requestId: 'session' };
+  const { manager } = setup({ scan: async () => ({ records: [session], cursor: {} }) });
+  manager.getSessionUsage().push(proxy, { ...tokens, app: 'codex', requestId: 'priced' },
+    ...Array.from({length: 10000}, (_, i) => ({ ...charge(String(i), 0, ts), app: 'codex' })));
+  await manager.persistUsage();
+  await manager.saveBudget({ period: 'day', limitUsd: 12 });
+  assert.equal(manager.getBudgetStatus().missing, 1);
+  await manager.syncClaudeSessionUsage();
+  await manager.saveCustomPricing({ example: { inputPerMillion: 3, outputPerMillion: 0 } });
+  assert.equal(manager.getBudgetStatus().spent, 7);
+  assert.equal(manager.getBudgetStatus().missing, 0);
+  await manager.saveCustomPricing({ example: { inputPerMillion: 4, outputPerMillion: 0 } });
+  assert.equal(manager.getBudgetStatus().spent, 8);
+});
+
+test('archived session corrections replace the original and expire at month rollover', async t => {
+  const date = new Date(2026, 0, 31, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: date.getTime() });
+  const session = { ...charge('s', 2), source: 'session' };
+  const { manager } = setup({ scan: async () => ({ records: [{ ...session, reportedCostUsd: 3 }], cursor: {} }) });
+  manager.getSessionUsage().push(session, ...Array.from({length: 10000}, (_, i) => ({ ...charge(String(i), 0), app: 'codex' })));
+  await manager.persistUsage();
+  await manager.saveBudget({ period: 'month', limitUsd: 5 });
+  assert.equal(manager.getBudgetStatus().spent, 2);
+  await manager.syncClaudeSessionUsage();
+  assert.equal(manager.getBudgetStatus().spent, 3);
+  t.mock.timers.tick(86400000);
+  manager.getSessionUsage().push(charge('today', 1));
+  await manager.persistUsage();
+  assert.equal(manager.getBudgetStatus().spent, 1);
+});
+
+test('a failed second client restores initial files, removes new ones and keeps external edits', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { writeCliConfig } = require('../out/services/cliConfigFiles');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'cli-save-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const settings = path.join(root, 'settings.json');
+  const catalog = path.join(root, 'catalog.json');
+  const config = path.join(root, 'config.toml');
+  fs.writeFileSync(settings, '{"existing":true}\r\n');
+  const { manager } = setup();
+  let inventory = [{ id: 'active', apiKey: 'before', activeClaude: true, activeCodex: true }];
+  manager.getProviders = () => structuredClone(inventory);
+  manager.saveProviders = async next => { inventory = next; };
+  manager.normalizeProvider = p => p;
+  manager.applyActiveClaudeProvider = async () => {
+    writeCliConfig(settings, 'first');
+    writeCliConfig(settings, 'second');
+  };
+  manager.applyActiveCodexProvider = async () => {
+    writeCliConfig(catalog, '{}');
+    writeCliConfig(config, 'pending');
+    fs.writeFileSync(config, 'external');
+    throw new Error('second write failed');
+  };
+  await assert.rejects(manager.updateProvider('active', { apiKey: 'after' }), /second write failed/);
+  assert.equal(fs.readFileSync(settings, 'utf8'), '{"existing":true}\r\n');
+  assert.equal(fs.existsSync(catalog), false);
+  assert.equal(fs.readFileSync(config, 'utf8'), 'external');
+  assert.equal(inventory[0].apiKey, 'before');
+});
+
+test('a failed provider change restores the direct Codex backup and gateway routing', async () => {
+  const { manager, state } = setup();
+  const secret = 'aiCliGateway.codexLiveBackup.secret';
+  const route = 'aiCliGateway.routeCodex';
+  const storage = new Map();
+  manager.context.secrets = {
+    async store(key, value) { storage.set(key, value); },
+    async delete(key) { storage.delete(key); },
+  };
+  let inventory = [{ id: 'active', apiKey: 'before', activeCodex: true }];
+  manager.getProviders = () => structuredClone(inventory);
+  manager.saveProviders = async next => { inventory = next; };
+  manager.normalizeProvider = p => p;
+  let runtime;
+  manager.gateway.getStatus = () => ({ running: true });
+  manager.gateway.setOpenaiUpstream = provider => { runtime = provider; };
+  manager.gateway.configureFailover = () => {};
+  manager.getOpenAiProviderForGateway = () => inventory[0];
+  manager.providerToGatewayUpstream = provider => provider;
+  manager.buildCodexFailoverUpstreams = () => [];
+  manager.applyActiveCodexProvider = async () => {
+    runtime = null;
+    await manager.storeCodexLiveBackup('new');
+    state.set(route, false);
+    throw Error('write failed');
+  };
+  for (const original of [undefined, 'old']) {
+    if (original) await manager.storeCodexLiveBackup(original);
+    state.set(route, true);
+    await assert.rejects(manager.updateProvider('active', { apiKey: 'after' }), /write failed/);
+    assert.equal(inventory[0].apiKey, 'before');
+    assert.equal(storage.get(secret), original);
+    assert.equal(manager.codexLiveBackupCache, original);
+    assert.equal(state.get(route), true);
+    assert.deepEqual(runtime, inventory[0]);
+  }
 });

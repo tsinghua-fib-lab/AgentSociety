@@ -88,11 +88,6 @@ export interface ImportedModelDefaults {
   easyPaperVlm: string;
 }
 
-export interface OverviewStatusMessage {
-  backendStatus: BackendStatus;
-  claudeCodeCustomized?: boolean;
-}
-
 export interface EasyPaperConfigValues {
   llmModelName: string;
   llmApiKey: string;

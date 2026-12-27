@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { InitConfigApp } from './InitConfigApp';
 import type { VSCodeAPI } from './types';

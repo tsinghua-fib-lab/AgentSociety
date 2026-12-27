@@ -86,7 +86,7 @@ export function SkillMarkdownPreview({ content, palette, isDark, extraFacts }: P
 
     const hooks = meta.hooks;
     if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
-      const entries = Object.entries(hooks as Record<string, unknown>).filter(([, target]) => target != null && target !== '');
+      const entries = Object.entries(hooks as Record<string, unknown>).filter(([, target]) => target !== null && target !== undefined && target !== '');
       if (entries.length > 0) {
         rows.push({
           label: t('skillManagement.skillLifecycle'),

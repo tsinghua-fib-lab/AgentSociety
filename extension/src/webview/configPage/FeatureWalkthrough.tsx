@@ -35,7 +35,7 @@ export function FeatureWalkthrough({ t, target, verified, onExit, onReturn }: Pr
 
   React.useEffect(() => {
     const root = panel.current?.closest('.as-config');
-    if (!root) return;
+    if (!root) { return; }
     let field: HTMLElement | undefined;
     // Editing a provider or retrying validation can replace the highlighted control.
     const highlight = () => {
@@ -48,7 +48,7 @@ export function FeatureWalkthrough({ t, target, verified, onExit, onReturn }: Pr
       }
       const next = visible?.hasAttribute('data-guide')
         ? visible : visible?.closest<HTMLElement>('.ant-form-item') ?? visible;
-      if (field === next && field?.classList.contains('as-guide-highlight')) return;
+      if (field === next && field?.classList.contains('as-guide-highlight')) { return; }
       field?.classList.remove('as-guide-highlight');
       field = next ?? undefined;
       field?.classList.add('as-guide-highlight');
