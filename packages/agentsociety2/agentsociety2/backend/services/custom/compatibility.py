@@ -37,33 +37,39 @@ AGENT_COMPATIBILITY_RULES = [
 
 
 def ensure_relative_to_workspace(workspace_path: Path, target_path: Path | str) -> str:
-    """Return a normalized path relative to its workspace."""
+    """将目标路径转换为工作区相对路径。
 
-    resolved_workspace = os.path.realpath(os.fspath(workspace_path))
-    resolved_target = os.path.realpath(os.fspath(target_path))
-    normalized_workspace = os.path.normcase(resolved_workspace)
-    normalized_target = os.path.normcase(resolved_target)
-    workspace_prefix = (
-        normalized_workspace
-        if normalized_workspace.endswith(os.sep)
-        else normalized_workspace + os.sep
-    )
-    if normalized_target != normalized_workspace and not normalized_target.startswith(
-        workspace_prefix
-    ):
-        raise ValueError("Target path escapes workspace")
-    return os.path.relpath(resolved_target, resolved_workspace)
+    :param workspace_path: 工作区根目录。
+    :param target_path: 待转换的目标路径。
+    :returns: 解析符号链接后的相对路径。
+    :raises ValueError: 目标位于工作区之外。
+    """
+
+    root = Path(os.path.realpath(workspace_path))
+    target = Path(os.path.realpath(target_path))
+    try:
+        return str(target.relative_to(root))
+    except ValueError as exc:
+        raise ValueError("Target path escapes workspace") from exc
 
 
 def get_registered_tool_names(obj: Any) -> list[str]:
-    """Return registered tool names for a class or instance."""
+    """读取已注册的工具。
+
+    :param obj: 提供工具注册表的类或实例。
+    :returns: 按注册顺序排列的工具名。
+    """
 
     tools = getattr(obj, "_registered_tools", {}) or {}
     return list(tools.keys())
 
 
 def is_no_arg_constructible(cls: type[Any]) -> tuple[bool, list[str]]:
-    """Check whether a class can be instantiated with cls()."""
+    """通过签名判断能否无参构造实例，不调用构造器。
+
+    :param cls: 待检查的类。
+    :returns: 能否无参构造及所有必填参数名。
+    """
 
     signature = inspect.signature(cls)
     required_params: list[str] = []
@@ -81,11 +87,41 @@ def is_no_arg_constructible(cls: type[Any]) -> tuple[bool, list[str]]:
 def overrides_base_method(
     cls: type[Any], base_cls: type[Any], method_name: str
 ) -> bool:
-    """Return True when cls resolves method_name to an override beyond base_cls."""
+    """静态比较类与基类的同名属性，避免触发描述符。
+
+    :param cls: 待检查的类。
+    :param base_cls: 用于比较的基类。
+    :param method_name: 方法名。
+    :returns: 是否能找到不同于基类实现的方法。
+    """
 
     cls_method = inspect.getattr_static(cls, method_name, None)
     base_method = inspect.getattr_static(base_cls, method_name, None)
     return cls_method is not None and cls_method is not base_method
+
+
+def _description_issues(cls: type[Any]) -> list[CompatibilityIssue]:
+    """检查智能体和环境共用的文本描述契约。"""
+    issues = []
+    for method in ("description", "init_description"):
+        try:
+            value = getattr(cls, method)()
+        except Exception as exc:
+            code = f"{method}_error"
+            reason = f"调用失败: {exc}"
+        else:
+            if isinstance(value, str) and value.strip():
+                continue
+            code = f"empty_{method}"
+            reason = "必须返回非空字符串"
+        issues.append(
+            CompatibilityIssue(
+                code=code,
+                check=method,
+                message=f"{cls.__name__} 的 {method}() {reason}",
+            )
+        )
+    return issues
 
 
 def build_env_scan_diagnostic(
@@ -95,7 +131,14 @@ def build_env_scan_diagnostic(
     file_path: Path,
     cls: type[Any],
 ) -> ScanDiagnostic:
-    """Build structured compatibility diagnostics for an env class."""
+    """检查环境类的步进方法、工具注册与构造要求。
+
+    :param workspace_path: 工作区根目录。
+    :param module_path: 模块的 Python 导入路径。
+    :param file_path: 被扫描的源文件路径。
+    :param cls: 待检查的类。
+    :returns: 环境类的兼容性诊断。
+    """
 
     issues: list[CompatibilityIssue] = []
     tool_names = get_registered_tool_names(cls)
@@ -133,45 +176,7 @@ def build_env_scan_diagnostic(
             )
         )
 
-    try:
-        description = cls.description() if hasattr(cls, "description") else ""
-        if not description:
-            issues.append(
-                CompatibilityIssue(
-                    code="empty_description",
-                    check="description",
-                    message=f"{cls.__name__} 的 description() 为空",
-                )
-            )
-    except Exception as exc:
-        issues.append(
-            CompatibilityIssue(
-                code="description_error",
-                check="description",
-                message=f"{cls.__name__} 的 description() 调用失败: {exc}",
-            )
-        )
-
-    try:
-        init_description = (
-            cls.init_description() if hasattr(cls, "init_description") else ""
-        )
-        if not init_description:
-            issues.append(
-                CompatibilityIssue(
-                    code="empty_init_description",
-                    check="init_description",
-                    message=f"{cls.__name__} 的 init_description() 为空",
-                )
-            )
-    except Exception as exc:
-        issues.append(
-            CompatibilityIssue(
-                code="init_description_error",
-                check="init_description",
-                message=f"{cls.__name__} 的 init_description() 调用失败: {exc}",
-            )
-        )
+    issues.extend(_description_issues(cls))
 
     accepted = not any(issue.severity == "error" for issue in issues)
     return ScanDiagnostic(
@@ -202,7 +207,14 @@ def build_agent_scan_diagnostic(
     file_path: Path,
     cls: type[Any],
 ) -> ScanDiagnostic:
-    """Build structured compatibility diagnostics for an agent class."""
+    """检查智能体的工作区写入、问答、步进与构造要求。
+
+    :param workspace_path: 工作区根目录。
+    :param module_path: 模块的 Python 导入路径。
+    :param file_path: 被扫描的源文件路径。
+    :param cls: 待检查的类。
+    :returns: 智能体类的兼容性诊断。
+    """
 
     issues: list[CompatibilityIssue] = []
     has_to_workspace = overrides_base_method(cls, AgentBase, "to_workspace")
@@ -241,45 +253,7 @@ def build_agent_scan_diagnostic(
             )
         )
 
-    try:
-        description = cls.description() if hasattr(cls, "description") else ""
-        if not description:
-            issues.append(
-                CompatibilityIssue(
-                    code="empty_description",
-                    check="description",
-                    message=f"{cls.__name__} 的 description() 为空",
-                )
-            )
-    except Exception as exc:
-        issues.append(
-            CompatibilityIssue(
-                code="description_error",
-                check="description",
-                message=f"{cls.__name__} 的 description() 调用失败: {exc}",
-            )
-        )
-
-    try:
-        init_description = (
-            cls.init_description() if hasattr(cls, "init_description") else ""
-        )
-        if not init_description:
-            issues.append(
-                CompatibilityIssue(
-                    code="empty_init_description",
-                    check="init_description",
-                    message=f"{cls.__name__} 的 init_description() 为空",
-                )
-            )
-    except Exception as exc:
-        issues.append(
-            CompatibilityIssue(
-                code="init_description_error",
-                check="init_description",
-                message=f"{cls.__name__} 的 init_description() 调用失败: {exc}",
-            )
-        )
+    issues.extend(_description_issues(cls))
 
     accepted = not any(issue.severity == "error" for issue in issues)
     return ScanDiagnostic(
@@ -310,7 +284,14 @@ def build_import_error_diagnostic(
     module_path: str,
     error: Exception,
 ) -> ScanDiagnostic:
-    """Build a diagnostic entry for import-time failures."""
+    """将导入异常转换为扫描结果，便于定位出错模块。
+
+    :param module_kind: 待检查的模块种类。
+    :param file_path: 被扫描的源文件路径。
+    :param module_path: 模块的 Python 导入路径。
+    :param error: 导入模块时捕获的异常。
+    :returns: 包含导入错误的诊断记录。
+    """
 
     return ScanDiagnostic(
         module_kind=module_kind,  # type: ignore[arg-type]

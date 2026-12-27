@@ -182,17 +182,23 @@ def collect_runtime_provenance(start: Path) -> dict[str, Any]:
     import agentsociety2
 
     source = Path(start).resolve()
-    # A wheel inside a workspace venv can have an unrelated .git above site-packages.
-    installed = any(
-        p.name in {"site-packages", "dist-packages"} for p in source.parents
+    # 用 SDK 源码布局定位锁文件。源码归档可以不含 .git，安装包也不应
+    # 继承虚拟环境所在项目的锁文件或版本信息。
+    root = next(
+        (
+            parent
+            for parent in source.parents
+            if source.is_relative_to(parent / "packages/agentsociety2/agentsociety2")
+            and (parent / "pyproject.toml").is_file()
+        ),
+        None,
     )
-    repo = None if installed else _find_repo_root(source)
     git = (
-        collect_git_provenance(repo)
-        if repo
+        collect_git_provenance(root)
+        if root and (root / ".git").exists()
         else {"commit": None, "dirty": None, "root": None}
     )
-    lock = repo / "uv.lock" if repo else None
+    lock = root / "uv.lock" if root else None
     package = Path(agentsociety2.__file__).resolve().parent
     digest = hashlib.sha256()
     for path in sorted(package.rglob("*")):

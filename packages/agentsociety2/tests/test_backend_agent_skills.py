@@ -139,3 +139,25 @@ def test_custom_module_scanner_runs_without_backend_workspace_root(
     assert result["errors"] == []
     with pytest.raises(HTTPException):
         CustomModuleScanner(tmp_path)
+
+
+def test_custom_module_scan_reports_non_string_descriptions(tmp_path):
+    from agentsociety2.backend.services.custom.scanner import CustomModuleScanner
+
+    folder = tmp_path / "custom" / "envs"
+    folder.mkdir(parents=True)
+    (folder / "bad.py").write_text(
+        """from agentsociety2.custom.envs.examples.simple_env import SimpleEnv
+
+class InvalidText(SimpleEnv):
+    @classmethod
+    def init_description(cls):
+        return {"bad": True}
+""",
+        encoding="utf-8",
+    )
+    result = CustomModuleScanner(tmp_path, validate_workspace_root=False).scan_all()
+    assert result["envs"] == []
+    (diagnostic,) = result["env_diagnostics"]
+    assert not diagnostic["accepted"]
+    assert any(issue["check"] == "init_description" for issue in diagnostic["issues"])

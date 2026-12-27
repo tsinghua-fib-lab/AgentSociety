@@ -20,6 +20,7 @@ from pathlib import Path
 
 
 def main() -> int:
+    """从钩子参数读取本步信息，更新工作区中的调用次数和最近步长并输出 JSON。"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--args-json", default="{}")
     ns = parser.parse_args()

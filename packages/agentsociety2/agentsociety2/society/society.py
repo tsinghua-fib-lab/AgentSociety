@@ -650,7 +650,7 @@ class AgentSociety:
             self._workspace_root.mkdir(parents=True, exist_ok=True)
             await self._create_agent_workspaces()
 
-        await self._env_router.init(self._t)
+        await self._env_router.init(self._t, resume=self._resumed)
 
         # Step-0 timeline marker: replay UI can open immediately after init,
         # even if the first agent tick has not finished writing env snapshots.

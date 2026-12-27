@@ -1,7 +1,7 @@
 """
 安全测试执行器
 
-使用动态导入和反射机制测试自定义模块，避免代码注入风险。
+通过导入和反射测试受信任工作区中的模块。导入会执行模块代码。
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import io
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, ClassVar
 
 from agentsociety2.backend.path_security import (
@@ -65,24 +66,27 @@ class SafeModuleTester:
     ]
 
     def __init__(self, workspace_path: str):
+        """校验并保存加载待测模块所用的工作区。
+
+        :param workspace_path: 工作区根目录。
+        """
         self.workspace_path = resolve_workspace_root(workspace_path)
 
-    def _validate_module_path(self, module_path: str) -> bool:
-        clean_path = module_path.replace(".py", "").replace("/", ".")
-        return any(
-            clean_path.startswith(prefix) for prefix in self.ALLOWED_PATH_PREFIXES
+    def _safe_import_class(self, module_path: str, class_name: str) -> type:
+        module_import_path = (
+            Path(module_path).as_posix().removesuffix(".py").replace("/", ".")
         )
-
-    def _safe_import_class(self, module_path: str, class_name: str) -> type | None:
-        if not self._validate_module_path(module_path):
+        if not any(
+            module_import_path == prefix or module_import_path.startswith(prefix + ".")
+            for prefix in self.ALLOWED_PATH_PREFIXES
+        ):
             raise ValueError(
                 f"模块路径不在白名单内: {module_path}. "
                 f"允许的前缀: {self.ALLOWED_PATH_PREFIXES}"
             )
-        if not class_name.replace("_", "").isalnum():
+        if not class_name.isidentifier():
             raise ValueError(f"类名包含非法字符: {class_name}")
 
-        module_import_path = module_path.replace(".py", "").replace("/", ".")
         try:
             if module_import_path.startswith("custom."):
                 file_path = resolve_workspace_relative(self.workspace_path, module_path)
@@ -452,7 +456,13 @@ class SafeModuleTester:
         module_path: str,
         class_name: str | None,
     ) -> dict[str, Any]:
-        """Test a single target module regardless of scan outcome."""
+        """直接测试指定类，不依赖全量扫描结果。
+
+        :param module_kind: 待检查的模块种类。
+        :param module_path: 模块的 Python 导入路径。
+        :param class_name: 目标类名，缺失时返回失败结果。
+        :returns: 执行状态、输出、错误信息及各项测试统计。
+        """
 
         if not class_name:
             return {
@@ -469,8 +479,6 @@ class SafeModuleTester:
 
         try:
             cls = self._safe_import_class(module_path, class_name)
-            if cls is None:
-                raise ValueError(f"无法导入类 {class_name}")
             result = (
                 self._test_env_class(cls, class_name)
                 if module_kind == "env_module"
@@ -528,7 +536,11 @@ class SafeModuleTester:
         }
 
     async def run_test(self, scan_result: dict[str, Any]) -> dict[str, Any]:
-        """执行测试。"""
+        """逐项测试扫描到的类，并复用首个智能体和环境类进行集成测试。
+
+        :param scan_result: 包含智能体与环境类名、模块路径的扫描结果。
+        :returns: 各项检查、输出和成功或失败的统计。
+        """
 
         agents = scan_result.get("agents", [])
         envs = scan_result.get("envs", [])
@@ -554,22 +566,26 @@ class SafeModuleTester:
             with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
                 all_output.extend(["=" * 50, "开始测试自定义模块", "=" * 50])
 
-                if agents:
-                    all_output.extend(["", "测试 Agent", "-" * 30])
-                    for agent_info in agents:
-                        module_path = agent_info.get("module_path", "")
-                        class_name = agent_info.get("class_name", "")
-                        if not module_path or not class_name:
-                            continue
+                first: dict[str, tuple[type, str]] = {}
+                for kind, title, items, check in (
+                    ("agent", "测试 Agent", agents, self._test_agent_class),
+                    ("env_module", "测试环境模块", envs, self._test_env_class),
+                ):
+                    if not items:
+                        continue
+                    all_output.extend(["", title, "-" * 30])
+                    for index, item in enumerate(items):
+                        module_path = item.get("module_path", "")
+                        class_name = item.get("class_name", "")
                         try:
                             cls = self._safe_import_class(module_path, class_name)
-                            if cls is None:
-                                raise ValueError(f"无法导入类 {class_name}")
-                            result = self._test_agent_class(cls, class_name)
+                            if index == 0:
+                                first[kind] = (cls, class_name)
+                            result = check(cls, class_name)
                         except Exception as exc:
                             result = TestResult(
                                 name=class_name,
-                                module_kind="agent",
+                                module_kind=kind,
                                 success=False,
                                 output=f"✗ {class_name}",
                                 error=str(exc),
@@ -577,55 +593,13 @@ class SafeModuleTester:
                         results.append(result)
                         all_output.append(result.output)
 
-                if envs:
-                    all_output.extend(["", "测试环境模块", "-" * 30])
-                    for env_info in envs:
-                        module_path = env_info.get("module_path", "")
-                        class_name = env_info.get("class_name", "")
-                        if not module_path or not class_name:
-                            continue
-                        try:
-                            cls = self._safe_import_class(module_path, class_name)
-                            if cls is None:
-                                raise ValueError(f"无法导入类 {class_name}")
-                            result = self._test_env_class(cls, class_name)
-                        except Exception as exc:
-                            result = TestResult(
-                                name=class_name,
-                                module_kind="env_module",
-                                success=False,
-                                output=f"✗ {class_name}",
-                                error=str(exc),
-                            )
-                        results.append(result)
-                        all_output.append(result.output)
-
-                if agents and envs:
+                if "agent" in first and "env_module" in first:
                     all_output.extend(["", "集成测试", "-" * 30])
-                    try:
-                        agent_info = agents[0]
-                        env_info = envs[0]
-                        agent_cls = self._safe_import_class(
-                            agent_info.get("path", "")
-                            or agent_info.get("module_path", ""),
-                            agent_info.get("class_name", ""),
-                        )
-                        env_cls = self._safe_import_class(
-                            env_info.get("path", "") or env_info.get("module_path", ""),
-                            env_info.get("class_name", ""),
-                        )
-                        if agent_cls is None or env_cls is None:
-                            raise ValueError("无法导入 Agent 或环境类")
-                        result = self._test_integration(
-                            agent_cls,
-                            agent_info.get("class_name", ""),
-                            env_cls,
-                            env_info.get("class_name", ""),
-                        )
-                        results.append(result)
-                        all_output.append(result.output)
-                    except Exception as exc:
-                        all_output.append(f"✗ 集成测试: {exc}")
+                    result = self._test_integration(
+                        *first["agent"], *first["env_module"]
+                    )
+                    results.append(result)
+                    all_output.append(result.output)
 
                 all_output.extend(["", "=" * 50, "测试完成", "=" * 50])
             return self._serialize_results(

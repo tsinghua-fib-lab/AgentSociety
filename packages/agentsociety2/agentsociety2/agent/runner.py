@@ -77,16 +77,14 @@ def _resolve_agent_class(
     :returns: agent 类。
     :raises ValueError: 类未注册时抛出。
     """
-    if workspace_root:
-        run_dir = Path(workspace_root).resolve().parent
-        if (run_dir / "custom").is_dir():
-            from agentsociety2.registry import get_registry
+    from agentsociety2.registry import get_registry
 
-            get_registry().set_workspace(run_dir)
-
-    from agentsociety2.registry import get_agent_module_class
-
-    cls = get_agent_module_class(agent_class_name)
+    registry = get_registry()
+    cls = (
+        registry.get_run_agent_module(agent_class_name, Path(workspace_root).parent)
+        if workspace_root
+        else registry.get_agent_module(agent_class_name)
+    )
     if cls is None:
         # Fall back to a direct attribute lookup on the agent package in case
         # the class is registered under a different type id than its __name__.
@@ -241,9 +239,23 @@ async def _create_agents_batch_async(
 ) -> int:
     _seed_process("create", agent_class_name, [item["id"] for item in items])
     cls = _resolve_agent_class(agent_class_name, workspace_root)
-    for it in items:
-        ws = _workspace_for(workspace_root, int(it["id"]))
-        cls.create(ws, it["profile"], it["config"])
+    prepared = []
+    for item in items:
+        agent_id = int(item["id"])
+        profile = item["profile"]
+        if int(profile.get("id", agent_id)) != agent_id:
+            raise ValueError(
+                f"Agent {agent_id}: profile.id must match the workspace id"
+            )
+        prepared.append(
+            (
+                _workspace_for(workspace_root, agent_id),
+                {**profile, "id": agent_id},
+                item["config"],
+            )
+        )
+    for ws, profile, config in prepared:
+        cls.create(ws, profile, config)
     return len(items)
 
 
@@ -426,7 +438,10 @@ def _check_agent_workspaces(
         if not path.is_dir():
             raise FileNotFoundError(f"Cannot resume: missing agent workspace {path}")
         if standard_state:
-            read_agent_state(path)
+            _, state = read_agent_state(path)
+            ids = [state[key] for key in ("agent_id", "id") if key in state]
+            if not ids or any(str(value) != str(agent_id) for value in ids):
+                raise ValueError(f"Agent checkpoint id does not match {path}")
 
 
 check_agent_workspaces = _ray_remote(_check_agent_workspaces)

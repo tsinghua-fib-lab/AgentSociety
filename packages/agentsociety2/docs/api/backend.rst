@@ -65,6 +65,13 @@ Agent Skills 路由
 请求/响应模型
 -------------
 
+ModuleInfo
+~~~~~~~~~~
+
+.. autoclass:: agentsociety2.backend.services.module_catalog.ModuleInfo
+   :no-members:
+   :no-special-members:
+
 SkillItem
 ~~~~~~~~~
 

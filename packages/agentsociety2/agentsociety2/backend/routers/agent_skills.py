@@ -219,7 +219,15 @@ def create_skill(req: CreateRequest) -> ImportResponse:
     )
 
 
-@router.post("/upload", response_model=ImportResponse)
+@router.post(
+    "/upload",
+    response_model=ImportResponse,
+    responses={
+        413: {
+            "description": f"技能 ZIP 文件超过 {MAX_SKILL_ZIP_BYTES // (1024 * 1024)} MiB。"
+        }
+    },
+)
 def upload_skill(
     file: UploadFile = File(..., description="skill 目录的 zip 包"),
     workspace_path: str | None = None,

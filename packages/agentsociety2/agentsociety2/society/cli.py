@@ -380,7 +380,9 @@ class ExperimentRunner:
 
         from agentsociety2.storage.workspace_state import atomic_write_text
 
-        atomic_write_text(self.pid_file, json.dumps(pid_data, indent=2, ensure_ascii=False))
+        atomic_write_text(
+            self.pid_file, json.dumps(pid_data, indent=2, ensure_ascii=False)
+        )
 
     def _update_progress(self):
         """更新模拟进度到 pid.json"""
@@ -572,19 +574,7 @@ class ExperimentRunner:
                 )
                 logger.info("Run provenance written to %s", manifest_path)
 
-            # 扫描并注册自定义模块（在创建环境模块之前）
-            workspace_path = self.run_dir.resolve()
-            # 向上查找包含 custom/ 目录的工作区根目录
-            custom_root = workspace_path
-            while custom_root.parent != custom_root:
-                if (custom_root / "custom").is_dir():
-                    break
-                custom_root = custom_root.parent
-            if (custom_root / "custom").is_dir():
-                logger.info(f"Scanning custom modules from {custom_root}")
-                get_registry().set_workspace(custom_root)
-            else:
-                logger.info("No custom/ directory found, skipping custom module scan")
+            get_registry().bind_run(self.run_dir)
 
             # 模块标识允许 snake_case 等写法；统一解析为注册表规范键，
             # 避免同一模块在 SOCIETY.json / env 状态目录里出现两种名字。

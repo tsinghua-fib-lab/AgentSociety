@@ -184,10 +184,8 @@ msgstr ""
 "restores visible/activated skills and counters."
 
 #: agentsociety2.agent.base.agent.AgentBase.restore:7 of
-msgid "子类可覆写本方法,在 ``await super().restore(...)`` 之后**同时**恢复 person 专属状态。"
-msgstr ""
-"Subclasses may override this to ALSO restore person-specific state after "
-"``await super().restore(...)``."
+msgid "子类可在 ``_restore_extra_state`` 中使用已读取的元数据恢复专属状态。"
+msgstr "Subclasses can restore their own state in ``_restore_extra_state`` using the metadata already read."
 
 #: agentsociety2.agent.base.agent.AgentBase.restore:11
 #: agentsociety2.agent.person.PersonAgent.restore:4 of
@@ -203,8 +201,13 @@ msgid "经由 agent 的推理流程回答一个外部问题。"
 msgstr "Answer an external question through the agent's reasoning flow."
 
 #: agentsociety2.agent.base.agent.AgentBase.step:1 of
-msgid "运行一个仿真 step。"
-msgstr "Run one simulation step."
+msgid "执行一个智能体仿真步。"
+msgstr "Run one agent simulation step."
+
+#: agentsociety2.agent.base.agent.AgentBase.step:5 of
+#: agentsociety2.agent.person.PersonAgent.step:5 of
+msgid "本步的执行摘要。"
+msgstr "A summary of the agent’s actions during the step."
 
 #: agentsociety2.agent.base.AgentBase.id:1 of
 msgid "Agent 唯一标识符。"
@@ -681,10 +684,6 @@ msgstr "Return a short registry description."
 msgid "返回供生成配置使用的初始化指引。"
 msgstr "Return initialization guidance for generated configs."
 
-#: agentsociety2.agent.person.PersonAgent.restore:1 of
-msgid "先恢复基类状态,再构建 person 专属运行时(记忆)。"
-msgstr "Restore base state, then build the person-specific runtime (memory)."
-
 #: agentsociety2.agent.person.PersonAgent.to_workspace:1 of
 msgid "把当前动态状态写回 workspace。"
 msgstr "Write the current dynamic state back to the workspace."
@@ -805,8 +804,8 @@ msgstr ""
 " changed."
 
 #: agentsociety2.agent.person.PersonAgent.step:1 of
-msgid "运行一个模拟 step。"
-msgstr "Run one simulation step."
+msgid "按本步起始时刻更新智能体状态并执行行动。"
+msgstr "Update the agent’s state at the start of the step and perform its actions."
 
 #: agentsociety2.agent.person.PersonAgent.ask:1 of
 msgid "通过 ReAct 循环回答外部问题。"
@@ -893,6 +892,14 @@ msgstr "Restricted filesystem facade for a single agent workspace."
 #: ../../api/backend.rst:2
 msgid "Backend API 模块"
 msgstr "Backend API Module"
+
+#: ../../api/backend.rst:69
+msgid "ModuleInfo"
+msgstr "ModuleInfo"
+
+#: agentsociety2.backend.services.module_catalog.ModuleInfo:1 of
+msgid "已注册模块的目录条目。"
+msgstr "Catalog entry for a registered module."
 
 #: ../../api/backend.rst:4
 msgid ""
@@ -1453,10 +1460,7 @@ msgstr ""
 msgid "工作区路径（必填）"
 msgstr "Workspace path, required."
 
-#: agentsociety2.backend.routers.custom.list_available_classes:6
-#: agentsociety2.backend.routers.modules.get_agent_classes:5
-#: agentsociety2.backend.routers.modules.get_all_modules:5
-#: agentsociety2.backend.routers.modules.get_env_module_classes:5 of
+#: agentsociety2.backend.routers.custom.list_available_classes:6 of
 msgid "是否包含自定义模块，默认True"
 msgstr "Whether to include custom modules. Defaults to True."
 
@@ -1519,85 +1523,6 @@ msgstr ""
 "editors. Discovery and registration use "
 ":class:`agentsociety2.registry.ModuleRegistry`; consult the running backend "
 "Swagger documentation for HTTP paths and parameters."
-
-#: agentsociety2.backend.routers.modules.get_agent_classes:1 of
-msgid "获取所有可用的Agent类列表"
-msgstr "Get the list of all available Agent classes"
-
-#: agentsociety2.backend.routers.modules.get_agent_classes:3 of
-msgid "返回系统中所有已注册的Agent类，包括内置和自定义模块。"
-msgstr ""
-"Returns all registered Agent classes in the system, including built-in and "
-"custom modules."
-
-#: agentsociety2.backend.routers.modules.get_agent_classes:7 of
-msgid ""
-"Dict[str, Any]: 包含Agent类信息的响应： - success: 是否成功 - agents: Agent类字典，键为类型名，值为： "
-"- type: 类型名 - ``class_name``: 类名 - description: 描述 - ``is_custom``: 是否为自定义模块"
-" - count: Agent类总数"
-msgstr ""
-"Dict[str, Any]: Response containing Agent class information: - success: "
-"whether the operation succeeded - agents: dictionary of Agent classes, keyed"
-" by type name, with values containing: - type: type name - ``class_name``: "
-"class name - description: description - ``is_custom``: whether it is a "
-"custom module - count: total number of Agent classes"
-
-#: agentsociety2.backend.routers.modules.get_agent_classes:8 of
-msgid "500 - 获取Agent类失败"
-msgstr "500 - Failed to get Agent classes"
-
-#: agentsociety2.backend.routers.modules.get_env_module_classes:1 of
-msgid "获取所有可用的环境模块类列表"
-msgstr "Get the list of all available environment module classes"
-
-#: agentsociety2.backend.routers.modules.get_env_module_classes:3 of
-msgid "返回系统中所有已注册的环境模块类，包括内置和自定义模块。"
-msgstr ""
-"Returns all registered environment module classes in the system, including "
-"built-in and custom modules."
-
-#: agentsociety2.backend.routers.modules.get_env_module_classes:7 of
-msgid ""
-"Dict[str, Any]: 包含环境模块类信息的响应： - success: 是否成功 - modules: 环境模块类字典，键为类型名，值为： -"
-" type: 类型名 - ``class_name``: 类名 - description: 描述 - ``is_custom``: 是否为自定义模块 "
-"- count: 模块类总数"
-msgstr ""
-"Dict[str, Any]: Response containing environment module class information: - "
-"success: whether the operation succeeded - modules: dictionary of "
-"environment module classes, keyed by type name, with values containing: - "
-"type: type name - ``class_name``: class name - description: description - "
-"``is_custom``: whether it is a custom module - count: total number of module"
-" classes"
-
-#: agentsociety2.backend.routers.modules.get_env_module_classes:8 of
-msgid "500 - 获取环境模块类失败"
-msgstr "500 - Failed to get environment module classes"
-
-#: agentsociety2.backend.routers.modules.get_all_modules:1 of
-msgid "获取所有可用的模块类"
-msgstr "Get all available module classes"
-
-#: agentsociety2.backend.routers.modules.get_all_modules:3 of
-msgid "一次性返回所有Agent类和环境模块类，减少请求次数。"
-msgstr ""
-"Returns all Agent classes and environment module classes in one call to "
-"reduce the number of requests."
-
-#: agentsociety2.backend.routers.modules.get_all_modules:7 of
-msgid ""
-"Dict[str, Any]: 包含所有模块信息的响应： - success: 是否成功 - agents: Agent类字典 - "
-"``agent_count``: Agent类数量 - ``env_modules``: 环境模块类字典 - ``env_module_count``:"
-" 环境模块类数量"
-msgstr ""
-"Dict[str, Any]: Response containing all module information: - success: "
-"whether the operation succeeded - agents: dictionary of Agent classes - "
-"``agent_count``: number of Agent classes - ``env_modules``: dictionary of "
-"environment module classes - ``env_module_count``: number of environment "
-"module classes"
-
-#: agentsociety2.backend.routers.modules.get_all_modules:8 of
-msgid "500 - 获取模块失败"
-msgstr "500 - Failed to get modules"
 
 #: ../../api/backend.rst:58
 msgid "Agent Skills 路由"
@@ -2542,9 +2467,8 @@ msgstr ""
 #: agentsociety2.env.router_search_tool.SearchToolRouter.__init__:5
 #: agentsociety2.env.router_two_tier_plan_execute.TwoTierPlanExecuteRouter.__init__:5
 #: agentsociety2.env.router_two_tier_react.TwoTierReActRouter.__init__:5 of
-msgid "LLM 调用最大重试次数下限（至少为 1）。"
-msgstr ""
-"Lower limit on the maximum number of retries for LLM calls (at least 1)."
+msgid "首次 LLM 调用之外的最大重试次数，设为 0 时不重试。"
+msgstr "Maximum retries after the first LLM call. Set to 0 to disable retries."
 
 #: agentsociety2.env.router_base.RouterBase.__init__:6
 #: agentsociety2.env.router_codegen.CodeGenRouter.__init__:6
@@ -2679,10 +2603,14 @@ msgstr "Each module has its own timeout (``AGENTSOCIETY_ENV_MODULE_TIMEOUT``, 90
 msgid "本步时间跨度（秒）。"
 msgstr "Time span of this step (seconds)."
 
-#: agentsociety2.env.base.EnvBase.step:4
+#: agentsociety2.agent.base.agent.AgentBase.step:4 of
+#: agentsociety2.agent.person.PersonAgent.step:4 of
+#: agentsociety2.env.base.EnvBase.step:4 of
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.step:4 of
 #: agentsociety2.env.router_base.RouterBase.step:7 of
-msgid "本步结束后的仿真时间。"
-msgstr "The simulation time after the end of this step."
+#: agentsociety2.env.router_codegen.CodeGenRouter.step:4 of
+msgid "本步开始时的仿真时间。"
+msgstr "Simulation time at the start of the step."
 
 #: agentsociety2.env.router_base.RouterBase.close:1
 #: agentsociety2.env.router_codegen.CodeGenRouter.close:1 of
@@ -2822,10 +2750,8 @@ msgid "是否流式返回。"
 msgstr "Whether to stream returns."
 
 #: agentsociety2.env.router_base.RouterBase.acompletion:6 of
-msgid "可选。最大重试次数；为空则使用 ``self.max_llm_call_retry`` 。"
-msgstr ""
-"Optional. Maximum number of retries; if empty, use "
-"``self.max_llm_call_retry``."
+msgid "本次调用的最大重试次数，设为 0 时不重试，省略时使用 ``self.max_llm_call_retry``。"
+msgstr "Maximum retries for this call. Set to 0 to disable retries or omit to use ``self.max_llm_call_retry``."
 
 #: agentsociety2.env.router_base.RouterBase.acompletion:7 of
 msgid "429 类错误的指数退避基准延迟。"
@@ -2842,8 +2768,9 @@ msgstr ""
 "stream=False)."
 
 #: agentsociety2.env.router_base.RouterBase.acompletion:10 of
-msgid "超过重试次数仍失败时抛出。"
-msgstr "Thrown when the number of retries is exceeded and still fails."
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:13 of
+msgid "请求无法重试，或耗尽重试次数。"
+msgstr "The request cannot be retried or the retry limit was reached."
 
 #: agentsociety2.env.router_base.RouterBase.acompletion_with_system_prompt:1
 #: of
@@ -4842,38 +4769,64 @@ msgstr ""
 ":meth:`take_token_stats` for return from Ray tasks."
 
 #: agentsociety2.config.llm_dispatcher.LLMClient.take_token_stats:1 of
-msgid "返回并清空本 client 的 token 统计(一份增量)。"
-msgstr "Return and reset this client’s token usage counters as a delta."
+msgid "取出自上次读取并清零以来的用量，随后清空计数器。"
+msgstr "Read usage since the last reset, then clear the counters."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.take_token_stats:3 of
+msgid "按模型名汇总的调用次数、输入、输出和缓存命中 token 数。"
+msgstr "Calls, input tokens, output tokens and cached input tokens by model."
 
 #: agentsociety2.config.llm_dispatcher.LLMClient.call:1 of
-msgid "发送补全请求,带按循环的 AIMD 门控与重试。"
-msgstr ""
-"Send a completion request with event-loop-local AIMD gating and retries."
+msgid "按当前事件循环的并发限制发送补全请求。"
+msgstr "Send a completion request under the current event loop’s concurrency limit."
 
 #: agentsociety2.config.llm_dispatcher.LLMClient.call:3 of
-msgid ""
-"``thinking`` 在此消费、绝不转发: ``\"inherit\"`` (默认)应用本 client 的 角色级 "
-":class:`ThinkingSettings` ，``\"on\"`` 与 ``\"off\"`` 则为本次调用 "
-"发送显式指令。内置工具调用继承所配置的策略,使必须思考的模型在未选择 关闭策略时仍可用。"
-msgstr ""
-"``thinking`` is consumed here and never forwarded directly. ``\"inherit\"`` "
-"(the default) applies this client’s role-specific :class:`ThinkingSettings`;"
-" ``\"on\"`` and ``\"off\"`` provide explicit overrides for this call. Built-"
-"in tools inherit the configured policy, allowing models that require "
-"thinking when it has not been explicitly disabled."
+msgid "模型名称，留空时使用客户端的默认模型。"
+msgstr "Model name. Omit to use the client’s default model."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:4 of
+msgid "当前对话的消息列表。"
+msgstr "Messages in the current conversation."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:5 of
+msgid "仅支持非流式调用，须为 ``False``。"
+msgstr "Must be ``False``. Only non-streaming calls are supported."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:6 of
+msgid "首次请求之外的最大重试次数，设为 0 时不重试。"
+msgstr "Maximum retries after the first request. Set to 0 to disable retries."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:7 of
+msgid "指数退避的初始等待秒数。"
+msgstr "Initial backoff delay in seconds."
 
 #: agentsociety2.config.llm_dispatcher.LLMClient.call:8 of
-msgid ""
-"调用方在 ``kwargs`` 里传入的 ``reasoning_effort`` / ``extra_body`` 会 **整体替换** "
-"角色级取值——不做深合并,因此实际发送内容始终可预测。"
-msgstr ""
-"``reasoning_effort`` / ``extra_body`` provided through ``kwargs`` "
-"**replace** role-level values rather than deeply merging them, making "
-"outgoing parameters predictable."
+msgid "指数退避的最大等待秒数。"
+msgstr "Maximum backoff delay in seconds."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:9 of
+msgid "使用 ``inherit`` 继承角色推理设置，或用 ``on``、``off`` 覆盖本次调用。"
+msgstr "Use ``inherit`` for the role’s reasoning settings or override this call with ``on`` or ``off``."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:10 of
+msgid "额外请求参数。``reasoning_effort`` 和 ``extra_body`` 分别整体替换同名的角色设置。"
+msgstr "Additional request parameters. Each of ``reasoning_effort`` and ``extra_body`` replaces the corresponding role setting in full."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:11 of
+msgid "模型补全响应。"
+msgstr "The model’s completion response."
+
+#: agentsociety2.config.llm_dispatcher.LLMClient.call:12 of
+msgid "请求流式响应。"
+msgstr "A streaming response was requested."
+
+#: agentsociety2.config.llm_dispatcher.LLMDispatchError:1 of
+msgid "调度器无法继续请求或已耗尽重试次数。"
+msgstr "The dispatcher cannot continue the request or has exhausted its retries."
 
 #: agentsociety2.config.llm_dispatcher.AdaptiveSemaphore:1 of
-msgid "TCP 风格的 AIMD 自适应并发信号量(每进程一个)。"
-msgstr "TCP-style AIMD adaptive concurrency semaphore, one per process."
+msgid "每个 LLM 客户端在当前事件循环内使用的 AIMD 自适应并发信号量。"
+msgstr "Each LLM client uses an AIMD semaphore for adaptive concurrency within its current event loop."
 
 #: agentsociety2.config.llm_dispatcher.AdaptiveSemaphore:3 of
 msgid ""
@@ -4975,6 +4928,283 @@ msgstr ""
 #: ../../api/skills.rst:2
 msgid "Skills 模块"
 msgstr "Skills Module"
+
+#: agentsociety2.skills.analysis.output.AssetManager.__init__:1 of
+msgid "指定用于发现和整理分析资源的工作区。"
+msgstr "Select a workspace to find and organize analysis resources."
+
+#: agentsociety2.skills.analysis.output.AssetManager.__init__:3 of
+msgid "实验和发布目录所在的工作区根路径。"
+msgstr "Workspace root containing the experiment and publication directories."
+
+#: agentsociety2.skills.analysis.data.ContextLoader.__init__:1 of
+msgid "绑定实验上下文的查找根目录。"
+msgstr "Set the search root for the experiment context."
+
+#: agentsociety2.skills.analysis.data.ContextLoader.__init__:3 of
+msgid "包含假设和实验目录的工作区路径。"
+msgstr "Workspace containing the hypothesis and experiment directories."
+
+#: agentsociety2.skills.analysis.data.DataReader.__init__:1 of
+msgid "记录数据源路径并定位可用的回放目录。"
+msgstr "Store the data source path and locate available replay directories."
+
+#: agentsociety2.skills.analysis.data.DataReader.__init__:3 of
+msgid "实验数据库或回放数据的路径。"
+msgstr "Path to the experiment database or replay data."
+
+#: agentsociety2.skills.analysis.DataSummary.tables:1 of
+msgid "列出已读取的数据库表名。"
+msgstr "List the database tables that have been read."
+
+#: agentsociety2.skills.analysis.DataSummary.tables:3 of
+msgid "表名列表，尚无结构信息时为空列表。"
+msgstr "Table names, or an empty list if no schema has been read."
+
+#: agentsociety2.skills.analysis.DataSummary.row_counts:1 of
+msgid "查看各表的记录数量。"
+msgstr "Inspect the row count of each table."
+
+#: agentsociety2.skills.analysis.DataSummary.row_counts:3 of
+msgid "表名到行数的映射，未读取结构时为空字典。"
+msgstr "A mapping of table names to row counts, or an empty dictionary if no schema has been read."
+
+#: agentsociety2.skills.analysis.DataSummary.schema_markdown:1 of
+msgid "获取供报告引用的数据库结构说明。"
+msgstr "Get the database schema description for use in reports."
+
+#: agentsociety2.skills.analysis.DataSummary.schema_markdown:3 of
+msgid "Markdown 文本，未读取结构时为空字符串。"
+msgstr "Markdown text, or an empty string if no schema has been read."
+
+#: agentsociety2.skills.analysis.DataSummary.quick_stats:1 of
+msgid "获取数据概览中的快速统计摘要。"
+msgstr "Get the statistical summary from the data overview."
+
+#: agentsociety2.skills.analysis.DataSummary.quick_stats:3 of
+msgid "Markdown 文本，未生成统计时为空字符串。"
+msgstr "Markdown text, or an empty string if no summary has been generated."
+
+#: agentsociety2.skills.analysis.DataSummary.numeric_stats:1 of
+msgid "查看数值字段的统计结果。"
+msgstr "Inspect statistics for numeric fields."
+
+#: agentsociety2.skills.analysis.DataSummary.numeric_stats:3 of
+msgid "数值统计映射，未计算时为空字典。"
+msgstr "Numeric statistics, or an empty dictionary if not yet computed."
+
+#: agentsociety2.skills.analysis.DataSummary.categorical_stats:1 of
+msgid "查看分类字段的分布统计。"
+msgstr "Inspect distributions of categorical fields."
+
+#: agentsociety2.skills.analysis.DataSummary.categorical_stats:3 of
+msgid "分类统计映射，未计算时为空字典。"
+msgstr "Category statistics, or an empty dictionary if not yet computed."
+
+#: agentsociety2.skills.analysis.DataSummary.sample_data:1 of
+msgid "获取用于预览的样本记录。"
+msgstr "Get sample records for a preview."
+
+#: agentsociety2.skills.analysis.DataSummary.sample_data:3 of
+msgid "按表组织的样本行，未采样时为空字典。"
+msgstr "Sample rows by table, or an empty dictionary if no rows have been sampled."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.__init__:1 of
+msgid "初始化探索分析生成器的日志记录器。"
+msgstr "Set up logging for the exploratory analysis generator."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_quick_stats:1 of
+msgid "按所选数据表生成快速统计摘要。"
+msgstr "Generate a quick statistical summary of the selected tables."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:3 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:3 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:3 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:3 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_quick_stats:3 of
+msgid "实验数据路径。"
+msgstr "Path to the experiment data."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_quick_stats:4 of
+msgid "每表参与统计的前几行，省略时统计全表。"
+msgstr "Use the first N rows of each table. Omit this limit to analyze all rows."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_quick_stats:5 of
+msgid "参与统计的表名，省略时按默认规则选择。"
+msgstr "Tables to include. If omitted, use the default selection rules."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_quick_stats:6 of
+msgid "Markdown 格式的统计摘要，数据路径不存在时为 None。"
+msgstr "Statistical summary in Markdown, or None if the data path does not exist."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:1 of
+msgid "为非空数据表生成 Pygwalker 交互探索页面。"
+msgstr "Generate interactive PyGWalker pages for nonempty tables."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:4 of
+msgid "探索页面输出目录。"
+msgstr "Output directory for exploration pages."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:5 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:5 of
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:5 of
+msgid "每张表最多读取的行数。"
+msgstr "Maximum rows to read per table."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:6 of
+msgid "需要展示的表名列表。"
+msgstr "Tables to display."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_pygwalker_profile:7 of
+msgid "生成的页面路径，未生成时为 None。"
+msgstr "Path to the generated page, or None if no page was generated."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:1 of
+msgid "生成可在浏览器中查阅的交互式数据表。"
+msgstr "Generate interactive tables for viewing in a browser."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:4 of
+msgid "数据表输出目录。"
+msgstr "Output directory for table pages."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:6 of
+msgid "要导出的表名列表。"
+msgstr "Tables to export."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_datatable_profile:7 of
+msgid "数据表页面路径，无可用数据时为 None。"
+msgstr "Path to the tables page, or None if no data is available."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:1 of
+msgid "使用 Plotly 为所选数据表生成交互图表概览。"
+msgstr "Generate an interactive overview of selected tables with Plotly."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:4 of
+msgid "图表输出目录。"
+msgstr "Output directory for charts."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:6 of
+msgid "参与绘图的表名列表。"
+msgstr "Tables to plot."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_plotly_profile:7 of
+msgid "概览页面路径，未生成时为 None。"
+msgstr "Path to the overview page, or None if no page was generated."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_hub:1 of
+msgid "扫描已生成的探索产物并写出统一入口页。"
+msgstr "Find existing exploratory analysis outputs and create a single landing page."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_hub:3 of
+msgid "存放探索产物和入口页的目录。"
+msgstr "Directory containing the analysis outputs and landing page."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_hub:4 of
+msgid "入口页标题。"
+msgstr "Landing page title."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_hub:5 of
+msgid "生成的 ``eda_hub.html`` 路径。"
+msgstr "Path to the generated ``eda_hub.html`` file."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:1 of
+msgid "按配置批量生成探索产物并汇总到入口页。"
+msgstr "Run the configured analyses in a batch and link the outputs from a landing page."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:4 of
+msgid "存放探索产物的目录。"
+msgstr "Directory for analysis outputs."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:5 of
+msgid "要运行的分析配置名，空列表也会使用默认配置。"
+msgstr "Analysis profiles to run. An empty list also selects the defaults."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:6 of
+msgid "各分析配置使用的数据表。"
+msgstr "Tables to use for each analysis profile."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:7 of
+msgid "支持行数限制的配置每表最多读取的行数。"
+msgstr "Maximum rows per table for profiles that support row limits."
+
+#: agentsociety2.skills.analysis.output.EDAGenerator.generate_eda_bundle:8 of
+msgid "生成文件的路径字符串列表及入口页路径。"
+msgstr "A list of generated file paths as strings, and the landing page path."
+
+#: agentsociety2.skills.analysis.chart_export.export_altair_html:1 of
+msgid "将 Altair 图表保存为 HTML，必要时创建父目录。"
+msgstr "Save an Altair chart as HTML, creating parent directories as needed."
+
+#: agentsociety2.skills.analysis.chart_export.export_altair_html:3 of
+msgid "支持 save 方法的 Altair 图表。"
+msgstr "Altair chart with a save method."
+
+#: agentsociety2.skills.analysis.chart_export.export_altair_html:4 of
+#: agentsociety2.skills.analysis.chart_export.export_plotly_html:4 of
+#: agentsociety2.skills.analysis.chart_export.export_pygwalker_html:4 of
+msgid "输出文件路径。"
+msgstr "Output file path."
+
+#: agentsociety2.skills.analysis.chart_export.export_altair_html:5 of
+msgid "是否将图表依赖的脚本内联到页面。"
+msgstr "Whether to embed the scripts required by the chart."
+
+#: agentsociety2.skills.analysis.chart_export.export_altair_html:6 of
+#: agentsociety2.skills.analysis.chart_export.export_plotly_html:6 of
+msgid "生成的 HTML 文件路径。"
+msgstr "Path to the generated HTML file."
+
+#: agentsociety2.skills.analysis.chart_export.export_plotly_html:1 of
+msgid "原地更新 Plotly 图形布局并导出 HTML。"
+msgstr "Update the Plotly figure layout in place and export it as HTML."
+
+#: agentsociety2.skills.analysis.chart_export.export_plotly_html:3 of
+msgid "待导出的 Plotly 图形。"
+msgstr "Plotly figure to export."
+
+#: agentsociety2.skills.analysis.chart_export.export_plotly_html:5 of
+msgid "是否在页面中包含 Plotly 脚本。"
+msgstr "Whether to include the Plotly script in the page."
+
+#: agentsociety2.skills.analysis.chart_export.export_pygwalker_html:1 of
+msgid "将数据框导出为可交互探索的 Pygwalker 页面。"
+msgstr "Export a data frame as an interactive PyGWalker page."
+
+#: agentsociety2.skills.analysis.chart_export.export_pygwalker_html:3 of
+msgid "供探索的数据框。"
+msgstr "Data frame to explore."
+
+#: agentsociety2.skills.analysis.chart_export.export_pygwalker_html:5 of
+msgid "是否在页面中嵌入前端库。"
+msgstr "Whether to embed the front-end library in the page."
+
+#: agentsociety2.skills.analysis.chart_export.export_pygwalker_html:6 of
+msgid "以 UTF-8 写出的 HTML 文件路径。"
+msgstr "Path to the HTML file written in UTF-8."
+
+#: agentsociety2.skills.experiment.ExperimentConfigTool.name:1 of
+msgid "获取实验配置工具的注册名称。"
+msgstr "Get the registered name of the experiment configuration tool."
+
+#: agentsociety2.skills.experiment.ExperimentConfigTool.name:3 of
+msgid "供工具调用方使用的 experiment_config 标识。"
+msgstr "The experiment_config identifier used by callers."
+
+#: agentsociety2.skills.experiment.ExperimentConfigTool.description:1 of
+msgid "获取实验配置工具的功能简介。"
+msgstr "Get a summary of the experiment configuration tool."
+
+#: agentsociety2.skills.experiment.ExperimentConfigTool.description:3 of
+msgid "说明初始化和校验用途的英文描述。"
+msgstr "An English description of initialization and validation."
+
+#: agentsociety2.skills.experiment.init_tool.ExperimentConfigTool.get_parameters_schema:1 of
+msgid "声明初始化实验所需的输入及可选校验设置。"
+msgstr "Describe the inputs required to initialize an experiment and the optional validation settings."
+
+#: agentsociety2.skills.experiment.init_tool.ExperimentConfigTool.get_parameters_schema:3 of
+msgid "包含必填标识、迭代次数和仅校验选项的 JSON Schema。"
+msgstr "JSON Schema covering required identifiers, the iteration count and the validation-only option."
 
 #: ../../api/skills.rst:4
 msgid "本页分为两部分："
@@ -5159,12 +5389,27 @@ msgid "读取数据库 Schema"
 msgstr "Read the database schema"
 
 #: agentsociety2.skills.analysis.data.DataReader.read_sample_data:1 of
-msgid "读取样本数据"
-msgstr "Read sample data"
+msgid "按统计摘要使用的顺序读取每张表的前几行。"
+msgstr "Read the first rows of each table in the order used for summary statistics."
+
+msgid "可选的表名列表。"
+msgstr "Optional list of table names."
+
+msgid "每表最多返回的行数。"
+msgstr "Maximum number of rows to return per table."
 
 #: agentsociety2.skills.analysis.data.DataReader.compute_stats:1 of
-msgid "计算统计摘要"
-msgstr "Compute statistical summary"
+msgid "计算统计摘要。"
+msgstr "Compute a statistical summary."
+
+msgid "待分析的表、列和原始行数。"
+msgstr "Tables, columns and original row counts to analyze."
+
+msgid "行数上限不是正整数。"
+msgstr "The row limit is not a positive integer."
+
+msgid "按各表默认顺序截取的快照行数上限，省略时实时查询全部记录。"
+msgstr "Maximum snapshot size per table in its default order. Omit to query all live records."
 
 #: agentsociety2.skills.analysis.data.DataReader.read_full_summary:1 of
 msgid "读取完整数据摘要"
@@ -6905,10 +7150,8 @@ msgid "schema 不兼容或 checkpoint 损坏。"
 msgstr "Incompatible schema or corrupted checkpoint."
 
 #: agentsociety2.society.society.AgentSociety.step:1 of
-msgid "推进一次仿真步：sync clock → 切批 ``step_agent_batch`` → env.step → 前进时钟。"
-msgstr ""
-"Advance one simulation step: sync clock -> batch into ``step_agent_batch`` "
-"-> ``env.step`` -> advance clock."
+msgid "推进一个仿真步。智能体批次和环境模块使用相同的起始时刻，本步提交成功后才推进时钟。"
+msgstr "Advance the simulation by one step. Agent batches and environment modules share the same start time. The clock advances only after the step commits successfully."
 
 #: agentsociety2.society.society.AgentSociety.run:1 of
 msgid "运行多步仿真。"
@@ -7027,8 +7270,32 @@ msgid "失败时的最大重规划次数。"
 msgstr "Max replan attempts on failure."
 
 #: agentsociety2.society.helper.AgentSocietyHelper.__init__:14 of
-msgid "每次规划/总结调用的最大 LLM 重试次数。"
-msgstr "Max LLM retries per plan/summary call."
+msgid "每次规划或总结时调用模型的次数上限，含首次调用，至少为 1。"
+msgstr "Maximum model calls per planning or summary operation, including the first attempt. The minimum is one."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.ask:1 of
+msgid "使用只读工具查询仿真状态。"
+msgstr "Query simulation state with read-only tools."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.ask:3 of
+msgid "关于环境或智能体的自然语言问题。"
+msgstr "A natural language question about the environment or agents."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.ask:4 of
+msgid "直接答案、根据查询结果生成的总结或失败说明。"
+msgstr "A direct answer, a summary of query results or a failure message."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.intervene:1 of
+msgid "按自然语言指令执行干预，允许调用写入工具。"
+msgstr "Carry out an intervention described in natural language, allowing tools that write data."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.intervene:3 of
+msgid "干预对象和期望的变化。"
+msgstr "The target of the intervention and the desired change."
+
+#: agentsociety2.society.helper.AgentSocietyHelper.intervene:4 of
+msgid "执行结果或失败说明。已完成的写入不会因后续步骤失败而自动回滚。"
+msgstr "The result or a failure message. A later failure does not automatically roll back completed writes."
 
 #: ../../api/society.rst:23
 msgid "PlanStep"
@@ -7164,8 +7431,8 @@ msgid "目录或元数据文件不存在。"
 msgstr "The directory or metadata file is missing."
 
 #: agentsociety2.storage.replay_reader.ReplayReader.__init__:5 of
-msgid "路径包含空字节或父目录跳转。"
-msgstr "The path contains null bytes or parent traversal."
+msgid "路径包含空字节或父目录跳转，或行数上限不是正整数。"
+msgstr "The path contains a null byte or parent traversal, or the row limit is not a positive integer."
 
 #: agentsociety2.storage.replay_reader.ReplayReader.close:1 of
 msgid "释放当前 DuckDB 连接；重复调用是安全的。"
@@ -7764,10 +8031,130 @@ msgstr ""
 "The run owner allows a bounded time for module cleanup, then terminates the "
 "actor without restarting it."
 
-#: of
-#: agentsociety2.env.env_router_proxy.EnvRouterProxy.get_token_usages:1
-msgid "Fetch diagnostic statistics without blocking experiment teardown."
-msgstr "Fetch diagnostic statistics without blocking experiment teardown."
+#: agentsociety2.env.base.EnvBase.__init__:1 of
+msgid "初始化环境时钟、工具管理器和调用记录，工作区及回放写入器稍后绑定。"
+msgstr "Initialize the environment clock, tool manager and call history. The workspace and replay writer are bound later."
+
+#: agentsociety2.env.router_react.ReActRouter.__init__:1 of
+msgid "创建交替推理和调用工具的路由器，并登记状态更新工具。"
+msgstr "Create a router that alternates reasoning and tool calls, and register the status update tool."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:5 of
+#: agentsociety2.env.router_plan_execute.PlanExecuteRouter.__init__:4 of
+#: agentsociety2.env.router_react.ReActRouter.__init__:4 of
+#: agentsociety2.env.router_search_tool.SearchToolRouter.__init__:4 of
+#: agentsociety2.env.router_two_tier_plan_execute.TwoTierPlanExecuteRouter.__init__:4 of
+#: agentsociety2.env.router_two_tier_react.TwoTierReActRouter.__init__:4 of
+msgid "路由器的最大执行步数。"
+msgstr "Maximum number of execution steps for the router."
+
+#: agentsociety2.env.router_plan_execute.PlanExecuteRouter.__init__:1 of
+msgid "创建先规划再执行的路由器，分别收集全部工具和只读工具。"
+msgstr "Create a router that plans before executing. Collect all tools and the read-only subset separately."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:1 of
+msgid "创建通过生成代码调用环境工具的路由器。"
+msgstr "Create a router that generates code to call environment tools."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:4 of
+msgid "展示工具实现时保留的函数体行数上限，仅适用于按行裁剪的格式。"
+msgstr "Maximum number of function body lines shown to the model, for formats that trim by line count."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:7 of
+msgid "传递给各环境模块的回放写入器。"
+msgstr "Replay writer to pass to each environment module."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:8 of
+msgid "是否额外调用模型总结执行结果。"
+msgstr "Whether to make an extra model call to summarize the execution results."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:9 of
+msgid "提供给模型的工具源码格式，例如 ``raw_code``、``trimmed`` 或 ``ratio:0.5``。"
+msgstr "Format of the tool source shown to the model, such as ``raw_code``, ``trimmed`` or ``ratio:0.5``."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:10 of
+msgid "是否启用代码模板缓存。"
+msgstr "Whether to cache code templates."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:11 of
+msgid "匹配相似指令所需的最低相似度。"
+msgstr "Minimum similarity required to match an instruction."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:12 of
+msgid "每种环境组合保留的模板数上限。"
+msgstr "Maximum number of templates to retain per combination of environments."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:13 of
+msgid "模板缓存目录，省略时使用配置主目录下的 ``codegen_router_cache``。"
+msgstr "Template cache directory. Defaults to ``codegen_router_cache`` under the configured home directory."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:14 of
+msgid "按角色注入的模型客户端，省略时按配置创建。"
+msgstr "Model clients to inject by role. If omitted, create them from the configuration."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:15 of
+msgid "单次代码生成的输出 token 上限。"
+msgstr "Maximum output tokens per code generation request."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.__init__:16 of
+msgid "代码生成的 token 上限小于 1。"
+msgstr "The code generation token limit is less than one."
+
+#: agentsociety2.env.router_codegen.CodeGenRouter.close:1 of
+msgid "释放当前路由器的资源。最后一个使用者退出时关闭共享代码进程池。"
+msgstr "Release the router’s resources. The last user to leave closes the shared worker pool."
+
+#: agentsociety2.env.router_two_tier_react.TwoTierReActRouter.__init__:1 of
+msgid "创建先选择模块再逐轮调用工具的两级路由器。"
+msgstr "Create a two-tier router that selects modules before calling tools one round at a time."
+
+#: agentsociety2.env.router_two_tier_plan_execute.TwoTierPlanExecuteRouter.__init__:1 of
+msgid "创建先选择模块再规划工具调用的两级路由器。"
+msgstr "Create a two-tier router that selects modules before planning tool calls."
+
+#: agentsociety2.env.router_search_tool.SearchToolRouter.__init__:1 of
+msgid "创建按描述检索工具的路由器。"
+msgstr "Create a router that finds tools by description."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.__init__:1 of
+msgid "绑定环境路由 Actor，在本地解析可供智能体使用的技能目录。"
+msgstr "Bind the environment router actor and resolve the skill directories available to agents locally."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.__init__:3 of
+msgid "已启动的环境路由 Actor 句柄。"
+msgstr "Handle to a running environment router actor."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.__init__:4 of
+msgid "本次仿真的运行目录。"
+msgstr "Run directory for this simulation."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.__init__:5 of
+msgid "用于发现环境技能的模块类型名列表。"
+msgstr "Module type names used to discover environment skills."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.get_world_description:1 of
+msgid "向环境路由 Actor 请求当前世界描述。"
+msgstr "Request the current world description from the environment router actor."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.init:1 of
+msgid "初始化远端环境模块并尝试恢复检查点。"
+msgstr "Initialize remote environment modules and try to restore their checkpoints."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.init:4 of
+msgid "是否有环境模块从检查点恢复。"
+msgstr "Whether any environment module restored a checkpoint."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.step:1 of
+msgid "等待远端环境完成一个仿真步。"
+msgstr "Wait for the remote environment to complete one simulation step."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.get_token_usages:1 of
+msgid "获取路由器的模型用量。等待超过两秒时取消请求并抛出超时异常。"
+msgstr "Fetch model usage from the router. Cancel the request and raise a timeout if it takes more than two seconds."
+
+#: agentsociety2.env.env_router_proxy.EnvRouterProxy.get_token_usages:3 of
+msgid "环境路由器报告的用量统计。"
+msgstr "Usage statistics reported by the environment router."
 
 #: ../../api/http.rst:50
 msgid "实验状态、运行日志、Markdown 产物及问卷 JSON 原文。"
@@ -7983,30 +8370,152 @@ msgstr "Verify that all required experiment configuration is in place."
 msgid "``(is_ready, missing_items, context)`` 三元组"
 msgstr "The ``(is_ready, missing_items, context)`` tuple."
 
-#: of
-#: agentsociety2.agent.base.skill_registry.SkillRegistry.register_installed_custom:1
-msgid "Publish a validated custom skill at its final path, replacing stale entries."
-msgstr "Publish a validated custom skill at its final path, replacing stale entries."
+#: agentsociety2.agent.base.skill_registry.SkillRegistry.register_installed_custom:1 of
+msgid "按安装后的路径登记技能，移除同一路径的旧自定义条目。"
+msgstr "Register a skill at its installed path and remove stale custom entries at that path."
 
-#: of
-#: agentsociety2.society.society.AgentSociety.to_workspace:1
-msgid "Save the current environment and progress outside a tick or intervention."
-msgstr "Save the current environment and progress outside a tick or intervention."
+#: agentsociety2.agent.base.skill_registry.SkillRegistry.register_installed_custom:3 of
+msgid "在暂存目录中验证过的技能描述。"
+msgstr "Skill descriptor validated in the staging directory."
 
-#: of
-#: agentsociety2.society.society.AgentSociety.begin_intervention:1
-msgid "Begin a CLI intervention before its first side effect."
-msgstr "Begin a CLI intervention before its first side effect."
+#: agentsociety2.agent.base.skill_registry.SkillRegistry.register_installed_custom:4 of
+msgid "最终安装目录。"
+msgstr "Final installation directory."
 
-#: of
-#: agentsociety2.society.society.AgentSociety.commit_intervention:1
-msgid "Save an active CLI intervention before advancing its cursor."
-msgstr "Save an active CLI intervention before advancing its cursor."
+#: agentsociety2.storage.replay_sink.ReplayWriter.__init__:1 of
+msgid "从原回放路径确定 JSONL 分片目录。"
+msgstr "Determine the JSONL shard directory from the original replay path."
 
-#: of
-#: agentsociety2.society.society.AgentSociety.mark_step_completed:1
-msgid "Advance the CLI cursor only for the next step in its completed prefix."
-msgstr "Advance the CLI cursor only for the next step in its completed prefix."
+#: agentsociety2.storage.replay_sink.ReplayWriter.__init__:3 of
+msgid "回放路径。末尾的 ``.db`` 会被移除。"
+msgstr "Replay path. A trailing ``.db`` is removed."
+
+#: agentsociety2.storage.replay_sink.ReplaySink.__init__:4 of
+#: agentsociety2.storage.replay_sink.ReplayWriter.__init__:4 of
+msgid "是否启用写入。禁用时不创建目录。"
+msgstr "Whether to enable writes. No directory is created when disabled."
+
+#: agentsociety2.storage.replay_sink.ReplaySink.__init__:1 of
+msgid "创建按表分片写入 JSONL 的回放存储。"
+msgstr "Create a replay store that writes JSONL shards per table."
+
+#: agentsociety2.storage.replay_sink.ReplaySink.__init__:3 of
+msgid "保存分片文件和结构目录的路径。"
+msgstr "Directory for shard files and the schema catalog."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write:1 of
+msgid "通过当前进程的回放写入器追加单行，未启用回放时跳过。"
+msgstr "Append a row through the current process’s replay writer. Skip the write when replay is disabled."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write:3 of
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write_batch:3 of
+msgid "回放表名。"
+msgstr "Replay table name."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write:4 of
+msgid "要追加的字段及其值。"
+msgstr "Fields and values to append."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write_batch:1 of
+msgid "批量追加到同一张回放表，未启用回放时跳过。"
+msgstr "Append a batch to a single replay table. Skip the write when replay is disabled."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.write_batch:4 of
+msgid "要写入的行列表。"
+msgstr "Rows to write."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.register_table:1 of
+msgid "将回放表结构登记到本地目录的 ``_schema.json``。"
+msgstr "Register a replay table schema in the local ``_schema.json`` file."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.register_table:3 of
+msgid "包含表名及字段定义的表结构。"
+msgstr "Table schema with the table name and field definitions."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.register_dataset:1 of
+msgid "登记回放数据集及其列定义。"
+msgstr "Register a replay dataset and its column definitions."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.register_dataset:3 of
+msgid "数据集标识及元数据。"
+msgstr "Dataset identifier and metadata."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.register_dataset:4 of
+msgid "数据集的列定义列表。"
+msgstr "Column definitions for the dataset."
+
+#: agentsociety2.storage.replay_proxy.ReplayProxy.close:1 of
+msgid "关闭并释放当前进程的回放写入器，下次写入时按需重建。"
+msgstr "Release the replay writer in this process. The next write creates a new one on demand."
+
+#: agentsociety2.society.society.AgentSociety.__init__:16 of
+msgid "写入检查点的环境模块类型列表，供恢复仿真时重建环境。"
+msgstr "Environment module types to store in the checkpoint for rebuilding the environment on resume."
+
+#: agentsociety2.society.society.AgentSociety.__init__:17 of
+msgid "按模块保存的环境构造参数。"
+msgstr "Environment constructor arguments by module."
+
+#: agentsociety2.society.society.AgentSociety.__init__:18 of
+msgid "多个智能体使用同一 ID，导致工作区路径冲突。"
+msgstr "Multiple agents share an ID and would write to the same workspace."
+
+#: agentsociety2.society.society.AgentSociety.to_workspace:1 of
+msgid "保存环境和仿真进度。未设置运行目录时跳过写入。"
+msgstr "Save the environment and simulation progress. Skip writing if no run directory is set."
+
+#: agentsociety2.society.society.AgentSociety.begin_intervention:5 of
+#: agentsociety2.society.society.AgentSociety.to_workspace:3 of
+msgid "当前仿真步或干预尚未提交。"
+msgstr "The current simulation step or intervention has not been committed."
+
+#: agentsociety2.society.society.AgentSociety.begin_intervention:1 of
+msgid "在首次修改状态前标记 CLI 干预开始。"
+msgstr "Mark the start of a CLI intervention before making any state changes."
+
+#: agentsociety2.society.society.AgentSociety.begin_intervention:3 of
+msgid "从零开始的 CLI 步骤序号，须等于已完成的步骤数。"
+msgstr "Zero-based CLI step index. It must equal the number of completed steps."
+
+#: agentsociety2.society.society.AgentSociety.begin_intervention:4 of
+msgid "干预序号与当前进度不符。"
+msgstr "The intervention index does not match the current progress."
+
+#: agentsociety2.society.society.AgentSociety.commit_intervention:1 of
+msgid "保存本次干预的环境状态，写入成功后推进 CLI 进度。"
+msgstr "Save the environment after the intervention and advance the CLI cursor once the write succeeds."
+
+#: agentsociety2.society.society.AgentSociety.commit_intervention:3 of
+msgid "当前没有待提交的干预。"
+msgstr "No intervention is pending."
+
+#: agentsociety2.society.society.AgentSociety.mark_step_completed:1 of
+msgid "记录下一个连续完成的 CLI 步骤。"
+msgstr "Record the next consecutive CLI step as complete."
+
+#: agentsociety2.society.society.AgentSociety.mark_step_completed:3 of
+msgid "从零开始的步骤序号。重复、跳号或未设置运行目录时忽略。"
+msgstr "Zero-based step index. Ignore duplicates, gaps and calls without a run directory."
+
+#: agentsociety2.society.society.AgentSociety.mark_step_completed:4 of
+msgid "保存进度时仍有未提交的仿真步或干预。"
+msgstr "A simulation step or intervention is still pending when progress is saved."
+
+#: agentsociety2.society.society.AgentSociety.from_workspace:10 of
+msgid "包含检查点和智能体工作区的运行目录。"
+msgstr "Run directory containing the checkpoint and agent workspaces."
+
+#: agentsociety2.society.society.AgentSociety.from_workspace:11 of
+msgid "调用方为本次恢复创建的环境路由器。"
+msgstr "Environment router the caller created for this run to resume."
+
+#: agentsociety2.society.society.AgentSociety.from_workspace:12 of
+msgid "恢复后使用的共享服务句柄。"
+msgstr "Shared services to use after resuming."
+
+#: agentsociety2.society.society.AgentSociety.from_workspace:13 of
+msgid "已恢复进度的编排器。继续仿真前需调用 :meth:`init`。"
+msgstr "The orchestrator with its progress restored. Call :meth:`init` before continuing the simulation."
 
 #: of
 #: agentsociety2.storage.replay_reader.ReplayReader.__init__:4
@@ -8205,3 +8714,112 @@ msgstr "Run directory."
 
 msgid "首次运行或恢复设置一致时返回 ``run_manifest.json`` 的路径。 设置有变化时保留原始清单，差异写入 ``run_manifest.resume.json`` 并返回其路径。"
 msgstr "Path to ``run_manifest.json`` for a new run or a resume with matching settings. When settings change, the original manifest is preserved and the function returns the path to ``run_manifest.resume.json``, which records the differences."
+
+msgid "后端版本、运行状态及服务入口。"
+msgstr "Backend version, runtime status and endpoint directory."
+
+msgid "仅表示 HTTP 服务可用，不检查外部模型。"
+msgstr "Reports HTTP service availability without contacting external models."
+
+msgid "按注册名索引的智能体类及其数量。"
+msgstr "Agent classes indexed by registry name and the number of classes."
+
+msgid "按注册名索引的环境模块及其数量。"
+msgstr "Environment modules indexed by registry name and the number of modules."
+
+msgid "同一请求返回的智能体与环境模块目录。"
+msgstr "Agent and environment catalogs returned by a single request."
+
+msgid "查询智能体类及初始化说明。"
+msgstr "List agent classes and their initialization instructions."
+
+msgid "为假时只读取内置类，不扫描工作区。"
+msgstr "Set to false to list built-in classes without scanning the workspace."
+
+msgid "智能体目录和类数量。"
+msgstr "The agent catalog and class count."
+
+msgid "查询环境模块及初始化说明。"
+msgstr "List environment modules and their initialization instructions."
+
+msgid "环境模块目录和类数量。"
+msgstr "The environment catalog and module count."
+
+msgid "一次读取智能体和环境模块目录。"
+msgstr "Fetch the agent and environment catalogs together."
+
+msgid "两类目录及各自的数量。"
+msgstr "Both catalogs and their respective counts."
+
+msgid "默认查询会加载工作区的自定义类，可能执行其中的 Python 代码。只查看内置类时请传入 ``include_custom=false``。此时不会扫描工作区，先前已注册的自定义类也不会出现在结果中。"
+msgstr "By default, queries load custom classes and may execute Python code in the workspace. Pass ``include_custom=false`` to list only built-in classes. This skips workspace discovery and excludes previously registered custom classes."
+
+msgid "常见响应"
+msgstr "Common responses"
+
+msgid "``401`` 表示缺少有效的后端令牌。请检查 ``Authorization`` 请求头。"
+msgstr "``401`` indicates a missing or invalid backend token. Check the ``Authorization`` header."
+
+msgid "``403`` 表示访问受限。请检查请求来源、远程访问配置和工作区路径。"
+msgstr "``403`` indicates restricted access. Check the request origin, remote access settings and workspace path."
+
+msgid "``413`` 表示请求上传的技能压缩包或待读取的产物过大。各接口的限制见 Swagger。"
+msgstr "``413`` indicates that the uploaded skill archive or the requested artifact is too large. See Swagger for the limit on each endpoint."
+
+msgid "``422`` 表示参数校验失败。查看 ``detail`` 中的 ``loc`` 和 ``msg`` 确定字段及原因。"
+msgstr "``422`` indicates a validation failure. The ``loc`` and ``msg`` fields in ``detail`` identify the invalid field and the reason."
+
+msgid "是否发现并列出工作区自定义模块。"
+msgstr "Whether to discover and list custom workspace modules."
+
+#: agentsociety2.backend.app.BrowserOriginMiddleware.__init__:1 of
+msgid "保存后续处理请求的应用。"
+msgstr "Store the downstream application that handles each request."
+
+#: agentsociety2.backend.app.BrowserOriginMiddleware.__init__:3 of agentsociety2.backend.app.BackendAuthMiddleware.__init__:3 of
+msgid "下游 ASGI 应用。"
+msgstr "Downstream ASGI application."
+
+#: agentsociety2.backend.app.BackendAuthMiddleware.__init__:1 of
+msgid "初始化请求认证，并读取服务启动时的后端令牌。"
+msgstr "Initialize authentication with the backend token configured at startup."
+
+#: agentsociety2.registry.base.ModuleRegistry.__init__:1 of
+msgid "首次构造时初始化注册表、线程锁和惰性加载状态。"
+msgstr "Initialize the registry, lock and lazy loading state on first construction."
+
+msgid "一次扫描汇总多列，行数包括空值所在的行。"
+msgstr "Summarize multiple columns in a single scan. The row count includes rows containing null values."
+
+msgid "待统计的数值列名。"
+msgstr "Names of the numeric columns to summarize."
+
+msgid "按列名索引的最小值、最大值、均值和行数。"
+msgstr "Minimum, maximum, average and row count keyed by column name."
+
+msgid "续跑时要求已实现持久化的环境成功恢复快照。"
+msgstr "Require environments that persist state to restore their snapshots when resuming a run."
+
+msgid "续跑时将有状态环境缺失快照视为恢复失败。"
+msgstr "Treat a missing snapshot for a stateful environment as a restore failure when resuming."
+
+msgid "是否按续跑模式校验快照。"
+msgstr "Whether to validate snapshots for a resumed run."
+
+msgid "绑定最近的自定义模块工作区，驱动进程和 Ray 任务使用同一规则。"
+msgstr "Bind the nearest workspace containing custom modules. The driver and Ray tasks use the same lookup rules."
+
+msgid "实验目录，优先使用本目录及祖先中最近的 custom 目录。"
+msgstr "Run directory. Search here and then in each parent for the nearest custom directory."
+
+msgid "在同一把锁下切换 Ray 任务的实验目录并查找智能体。"
+msgstr "Switch the Ray task to the run directory and look up the agent under a single lock."
+
+msgid "注册名或归一化名称。"
+msgstr "Registered or normalized name."
+
+msgid "实验目录。"
+msgstr "Run directory."
+
+msgid "当前实验可用的类，未注册时返回 None。"
+msgstr "Class available to this run, or None if the class is not registered."

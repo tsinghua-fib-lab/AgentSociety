@@ -2678,13 +2678,15 @@ class CodeGenRouter(RouterBase):
         except Exception:
             get_logger().debug("Failed to persist cache stats", exc_info=True)
 
-    async def init(self, start_datetime: datetime) -> bool:
+    async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
         """以起始时间初始化 router,并用 LLM 生成代码。从本地缓存数据库加载当前 env 类型的缓存集，构建 FAISS 索引。
 
+        :param start_datetime: 仿真起始时间。
+        :param resume: 是否按续跑模式校验快照。
         :returns: 是否有 env 模块恢复了 checkpoint（透传自 ``RouterBase.init`` ）。
         :raises ValueError: 初始化代码输出被截断，或未通过生成及执行校验。
         """
-        restored = await super().init(start_datetime)
+        restored = await super().init(start_datetime, resume=resume)
 
         # 在async上下文中初始化锁
         get_logger().debug("Initialized instruction log lock")

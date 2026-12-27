@@ -9,6 +9,20 @@ for (const [language, query, resultTitle] of [
         await expect(page.locator('#search-results').getByRole('link', { name: resultTitle, exact: true })).toBeVisible();
     });
 
+    test(`${language} environment reference separates preview and collection and fits desktop widths`, async ({ page }) => {
+        await page.goto(`/${language}/env_modules/reference.html`);
+        await page.locator('article a.reference[href="#env-tools-social"]').click();
+        await expect(page.locator('#env-tools-social h2')).toBeInViewport();
+        const table = page.locator('#simplesocialspace table');
+        for (const action of ['peek_messages', 'receive_messages']) {
+            await expect(table.getByText(action, { exact: true })).toBeVisible();
+        }
+        for (const width of [1024, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
+        }
+    });
+
     test(`${language} mobile navigation, theme and code copy work`, async ({ page, context }) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));

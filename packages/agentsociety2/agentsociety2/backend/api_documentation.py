@@ -211,7 +211,10 @@ _PARAMETER_DOCS = {
     ),
     "hypothesis_id": ("假设编号，与工作区 hypothesis_<编号> 目录对应。", "1"),
     "experiment_id": ("该假设下的实验编号，与 experiment_<编号> 目录对应。", "1"),
-    "include_custom": ("是否包含已发现的自定义智能体和环境模块。", False),
+    "include_custom": (
+        "是否加载并返回工作区自定义类。设为 false 可跳过扫描，只查询内置类。",
+        False,
+    ),
     "class_kind": ("类的类别：agent 为智能体，env_module 为环境模块。", "agent"),
     "class_name": ("modules 接口返回的类名。", "PersonAgent"),
     "artifact_name": (
@@ -265,7 +268,84 @@ _FIELD_DOCS = {
     "skills": "已发现的行为技能列表。",
     "hypothesis_id": "假设编号。",
     "experiment_id": "假设下的实验编号。",
-    "agent_count": "回放或实验中记录的智能体数量。",
+    "agent_count": "实验或回放中记录的智能体数量。",
+    "agents": "智能体类及其初始化说明。",
+    "modules": "按注册名索引的环境模块类及其初始化说明。",
+    "env_modules": "按注册名索引的环境模块类及其初始化说明。",
+    "env_module_count": "当前目录中的环境模块类数量。",
+    "count": "本次查询返回的类数量。",
+    "envs": "已注册的自定义环境模块。",
+    "total_agents": "已注册的自定义智能体类数量。",
+    "total_envs": "已注册的自定义环境模块类数量。",
+    "agents_found": "扫描发现的智能体类数量。",
+    "envs_found": "扫描发现的环境模块类数量。",
+    "agents_generated": "成功注册的智能体类数量。",
+    "envs_generated": "成功注册的环境模块类数量。",
+    "agent_diagnostics": "智能体类的扫描诊断，帮助定位未能注册的定义。",
+    "env_diagnostics": "环境模块的扫描诊断，帮助定位未能注册的定义。",
+    "removed_count": "本次清理删除的自定义配置文件数。",
+    "output": "单个模块的测试输出。",
+    "checks": "各检查项的执行结果。",
+    "metadata": "模块测试产生的附加信息。",
+    "test_output": "本次模块测试的汇总输出。",
+    "returncode": "测试进程的退出码，未产生退出码时为空。",
+    "results": "按被测模块列出的检查结果。",
+    "total_tests": "本次测试的模块总数。",
+    "passed_tests": "通过测试的模块数。",
+    "failed_tests": "未通过测试的模块数。",
+    "content": "产物的 UTF-8 原文。问卷按 JSON 字符串返回。",
+    "status": "运行目录中记录的实验状态。",
+    "replay_error": "无法读取回放统计时的错误说明。",
+    "run_status": "运行目录 pid.json 中的状态，缺少记录时为空。",
+    "pid_step_count": "进程上报的步数，可能与已写入回放的步数不同。",
+    "simulation_time": "进程最近上报的仿真时刻。",
+    "registered_datasets": "回放目录中登记的数据集数量。",
+    "nonempty_snapshot_tables": "存在非空快照分片的数据表数量。",
+    "id": "智能体编号，可与单步状态中的编号关联。",
+    "profile": "智能体画像，字段由参与者类型决定。",
+    "step": "回放中的仿真步号，可用于查询单步快照。",
+    "t": "该步对应的仿真时刻。",
+    "table_name": "数据集对应的存储表名。API 查询使用 dataset_id。",
+    "module_name": "提供该数据集的模块名。",
+    "kind": "数据集类别，用于区分画像、快照等数据。",
+    "title": "面向读者的显示名称。",
+    "entity_key": "标识实体的列名，例如 agent_id。",
+    "step_key": "记录仿真步号的列名。",
+    "time_key": "记录仿真时刻的列名。",
+    "default_order": "未指定排序时使用的列名及优先顺序。",
+    "capabilities": "数据集声明的用途，供回放面板选择数据源。",
+    "version": "数据集定义的版本号。",
+    "created_at": "数据集创建时间。",
+    "column_name": "查询 columns 或 order_by 时使用的列名。",
+    "sqlite_type": "表定义中的存储类型，与业务逻辑类型分开记录。",
+    "logical_type": "列值的逻辑类型，用于解释或格式化数据。",
+    "analysis_role": "该列在分析中的角色，例如标识或指标。",
+    "unit": "数值的计量单位。",
+    "nullable": "该列是否允许空值。",
+    "enum_values": "枚举列的可选值。",
+    "example": "该列的示例值。",
+    "tags": "描述该列含义的标签。",
+    "agent_profile_dataset": "提供智能体画像的数据集。",
+    "agent_state_datasets": "提供智能体状态快照的数据集。",
+    "env_state_datasets": "提供环境状态快照的数据集。",
+    "geo_dataset": "提供经纬度的数据集，缺失时无法按地理位置绘制。",
+    "primary_agent_state_dataset_id": "面板默认展示的智能体状态数据集标识。",
+    "layout_hint": "建议布局。map 使用地理位置，random 使用非地理布局。",
+    "supports_map": "是否具备地图布局所需的数据。",
+    "positions": "该步可用的智能体位置。",
+    "agent_id": "位置记录对应的智能体编号。",
+    "lng": "经度，未知时为空。",
+    "lat": "纬度，未知时为空。",
+    "agent_state_rows": "按数据集标识索引的智能体状态。",
+    "env_state_rows": "按数据集标识索引的环境状态。",
+    "dataset": "当前快照引用的数据集。",
+    "rows_by_agent_id": "智能体编号到快照的映射，JSON 键为编号的字符串形式。",
+    "row": "本步的环境快照，没有记录时为空。",
+    "loc": "校验失败的位置，按层级列出请求来源、字段名或数组下标。",
+    "msg": "参数校验失败的原因。",
+    "type": "校验错误的机器可读标识。",
+    "input": "导致校验失败的输入值。",
+    "ctx": "解释校验失败原因的附加参数。",
     "step_count": "已记录或执行的仿真步数。",
     "total_steps": "回放记录中的总步数。",
     "start_time": "记录中的开始时间；没有记录时可能为空。",
@@ -280,11 +360,29 @@ _FIELD_DOCS = {
 }
 
 
-def _describe_schema(schema: dict[str, Any]) -> None:
+# 同名字段在不同响应中的语义不同，优先保留路由模型上声明的说明。
+_MODEL_FIELD_DOCS = {
+    "ServiceInfo": {
+        "service": "后端服务名称。",
+        "version": "当前运行的 AgentSociety 版本。",
+        "status": "后端运行状态。",
+        "endpoints": "按功能分组的 HTTP 路径，星号代表该组下的子路径。",
+    },
+    "HealthInfo": {"status": "健康检查通过时返回 healthy。"},
+    "ExperimentArtifact": {"type": "产物类别，区分提问、干预和问卷。"},
+    "ModuleCatalog": {"agent_count": "当前目录中的智能体类数量。"},
+    "ReplayDatasetRows": {"columns": "本页实际返回的列名，按显示顺序排列。"},
+    "ModuleTestResult": {"module_kind": "被测模块类别，agent 或 env_module。"},
+}
+
+
+def _describe_schema(name: str, schema: dict[str, Any]) -> None:
     """仅补充显示说明，保留模型的字段、默认值和校验约束。"""
+    specific = _MODEL_FIELD_DOCS.get(name, {})
     for field, definition in schema.get("properties", {}).items():
-        if field in _FIELD_DOCS:
-            definition["description"] = _FIELD_DOCS[field]
+        description = specific.get(field) or _FIELD_DOCS.get(field)
+        if description:
+            definition.setdefault("description", description)
 
 
 def _describe_openapi(schema: dict[str, Any]) -> None:
@@ -327,8 +425,8 @@ def _describe_openapi(schema: dict[str, Any]) -> None:
                     response["description"] = (
                         "请求参数未通过校验；detail 中包含字段位置与原因。"
                     )
-    for definition in schema.get("components", {}).get("schemas", {}).values():
-        _describe_schema(definition)
+    for name, definition in schema["components"]["schemas"].items():
+        _describe_schema(name, definition)
 
 
 def install_api_documentation(app: FastAPI) -> None:

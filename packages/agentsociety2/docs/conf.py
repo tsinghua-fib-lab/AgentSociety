@@ -209,6 +209,7 @@ _REFERENCE_ALIASES = {
     "LLMClient": "agentsociety2.config.llm_dispatcher.LLMClient",
     "ThinkingSettings": "agentsociety2.config.llm_dispatcher.ThinkingSettings",
     "QuestionItem": "agentsociety2.society.models.QuestionItem",
+    "pandas.core.frame.DataFrame": "pandas.DataFrame",
     "AgentQuestionnaireResult": "agentsociety2.society.questionnaire.AgentQuestionnaireResult",
     "ReplaySink": "agentsociety2.storage.ReplaySink",
     "ReplayProxy": "agentsociety2.storage.replay_proxy.ReplayProxy",
@@ -315,6 +316,7 @@ html_favicon = "_static/logo/favicon.svg"
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
+    "pandas": ("https://pandas.pydata.org/docs/", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest/", None),
 }
 

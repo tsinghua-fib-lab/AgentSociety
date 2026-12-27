@@ -89,6 +89,27 @@ def test_input_snapshot_matches_parsed_bytes_across_resume(tmp_path):
     assert (run / second["steps"]["snapshot"]).read_bytes() == steps.read_bytes()
 
 
+def test_source_archive_uses_its_lock_without_inheriting_parent_git(tmp_path):
+    import hashlib
+
+    from agentsociety2.society.provenance import collect_runtime_provenance
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "uv.lock").write_bytes(b"outer lock")
+    archive = tmp_path / "source"
+    package = archive / "packages" / "agentsociety2" / "agentsociety2"
+    package.mkdir(parents=True)
+    (archive / "pyproject.toml").touch()
+    lock = archive / "uv.lock"
+    lock.write_bytes(b"archive lock")
+    runtime = collect_runtime_provenance(package / "__init__.py")
+    assert runtime["git"] == {"commit": None, "dirty": None, "root": None}
+    assert runtime["dependency_lock"] == {
+        "path": str(lock),
+        "sha256": hashlib.sha256(lock.read_bytes()).hexdigest(),
+    }
+
+
 def test_wheel_inside_workspace_has_its_own_provenance(tmp_path):
     from agentsociety2.society.provenance import collect_runtime_provenance
 

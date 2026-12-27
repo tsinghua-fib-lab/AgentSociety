@@ -364,10 +364,11 @@ class RouterBase(ABC):
         """
         raise NotImplementedError
 
-    async def init(self, start_datetime: datetime) -> bool:
+    async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
         """初始化路由器与环境模块。
 
         :param start_datetime: 仿真起始时间。
+        :param resume: 续跑时要求已实现持久化的环境成功恢复快照。
         :returns: 是否有 env 模块恢复了 checkpoint（即 resume）。
         """
         self.t = start_datetime
@@ -376,7 +377,7 @@ class RouterBase(ABC):
         # restore 必须在 ``init()`` 之后：部分模块的 ``init()`` 会重置状态
         # （如 PrisonersDilemmaEnv 清空 round_history），后置才能让 checkpoint 覆盖。
         # fresh 启动时无快照，``restore()`` 返回 False。
-        return await self.from_workspaces()
+        return await self.from_workspaces(resume=resume)
 
     async def step(self, tick: int, t: datetime):
         """推进环境模块一个仿真步。
@@ -442,22 +443,33 @@ class RouterBase(ABC):
             ws = self._env_workspace_root / module_type
             module._bind_workspace(ws)
 
-    async def from_workspaces(self) -> bool:
+    async def from_workspaces(self, *, resume: bool = False) -> bool:
         """恢复各已绑定模块的状态（存在快照时）。
 
         默认严格模式：任一模块 ``restore()`` 抛错则中止整个 resume（所有模块先尝试恢复、汇总失败后统一抛错，便于一次看清全部损坏点）。静默降级——失败模块以初始状态继续跑——会让模块状态与 ``SOCIETY_STEP.json`` 记录的步数脱钩，损坏只会在下游指标才暴露。设置 ``AGENTSOCIETY_ENV_RESTORE_ALLOW_FRESH=1``
         可恢复旧的降级行为：失败模块 fresh 启动并 ERROR 汇总告警，其余模块照常恢复。
 
+        :param resume: 续跑时将有状态环境缺失快照视为恢复失败。
         :returns: 是否有任一模块加载了快照（即 resume）。
         :raises RuntimeError: 严格模式下存在恢复失败的模块。
         """
         any_restored = False
         failed: dict[str, Exception] = {}
         for module in self.env_modules:
-            if module._workspace_root is None:
-                continue
             try:
-                restored = await module.restore(module._workspace_root)
+                restored = (
+                    await module.restore(module._workspace_root)
+                    if module._workspace_root is not None
+                    else False
+                )
+                if (
+                    resume
+                    and not restored
+                    and type(module).to_workspace is not EnvBase.to_workspace
+                ):
+                    raise FileNotFoundError(
+                        f"Missing environment checkpoint: {module._workspace_root}"
+                    )
             except Exception as exc:
                 get_logger().error(
                     "Env module %s restore failed: %s",
@@ -977,7 +989,9 @@ Environment skill catalog:
 
 Generated world description:"""
 
-            dialog: list[litellm.AllMessageValues] = [{"role": "user", "content": prompt}]
+            dialog: list[litellm.AllMessageValues] = [
+                {"role": "user", "content": prompt}
+            ]
             completion_kwargs: dict[str, Any] = {
                 "model": "summary",
                 "messages": dialog,

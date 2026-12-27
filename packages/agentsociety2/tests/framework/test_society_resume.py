@@ -353,11 +353,16 @@ async def test_resume_checks_worker_paths_before_any_tick(tmp_path, monkeypatch)
     config.write_text("{}")
     router.init.assert_not_awaited()
     assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
+    for invalid in ('{"step_count": 7}', '{"agent_id": 1, "id": 2}'):
+        state.write_text(invalid)
+        with pytest.raises(ValueError, match="checkpoint id"):
+            await society.init()
+    state.write_text('{"agent_id": 1, "step_count": 7}')
     await society.init()
-    router.init.assert_awaited_once()
+    router.init.assert_awaited_once_with(society.current_time, resume=True)
     check.assert_awaited_with([1], str(tmp_path / "agents"), "PersonAgent")
     assert (tmp_path / "SOCIETY_STEP.json").read_bytes() == cursor
-    assert state.read_text() == '{"step_count": 7}'
+    assert state.read_text() == '{"agent_id": 1, "step_count": 7}'
 
 
 @pytest.mark.asyncio
@@ -372,3 +377,21 @@ async def test_preflight_respects_an_agent_with_its_own_workspace_loader(tmp_pat
     proxy = SimpleNamespace(env=None, llm=SimpleNamespace(default=None))
     restored = await PublicGoodsAgent.from_workspace(directory, proxy)
     assert restored._step_count == 6
+
+
+@pytest.mark.asyncio
+async def test_worker_uses_outer_identity_without_mutating_input(tmp_path):
+    from agentsociety2.agent.runner import _create_agents_batch_async
+
+    specs = [{"id": i, "profile": {"name": str(i)}, "config": {}} for i in (1, 2)]
+    specs[1]["profile"]["id"] = 1
+    with pytest.raises(ValueError, match="profile.id"):
+        await _create_agents_batch_async(specs, str(tmp_path), "PersonAgent")
+    assert not list(tmp_path.iterdir())
+    del specs[1]["profile"]["id"]
+    await _create_agents_batch_async(specs, str(tmp_path), "PersonAgent")
+    for spec in specs:
+        aid = spec["id"]
+        state = json.loads((tmp_path / f"agent_{aid:04d}/AGENT.json").read_text())
+        assert state["agent_id"] == state["id"] == state["profile"]["id"] == aid
+        assert "id" not in spec["profile"]

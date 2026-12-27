@@ -862,3 +862,1090 @@ msgstr ""
 "In addition to the default ``CodeGenRouter``, optional routers include ``ReActRouter``, "
 "``PlanExecuteRouter``, ``TwoTierReActRouter``, ``TwoTierPlanExecuteRouter``, and "
 "``SearchToolRouter`` (see :doc:`/architecture`)."
+
+#: ../../env_modules.rst:6
+msgid "查找已有工具时，请按环境浏览 :doc:`env_modules/reference`，核对参数、返回值和调用后发生的状态变化。"
+msgstr ""
+"See the :doc:`env_modules/reference` for parameters, return values and changes to the "
+"simulation state."
+
+#: ../../env_modules/reference.rst:2
+msgid "环境工具速查"
+msgstr "Environment tool reference"
+
+#: ../../env_modules/reference.rst:4
+msgid ""
+"先确认实验挂载了对应的环境模块。同名方法在不同模块中的参数可能不同，例如个人收支使用 ``get_person(id)``，城市出行使用 "
+"``get_person(person_id)``。"
+msgstr ""
+"Check which modules the experiment uses. Methods with the same name can take different "
+"arguments. For example, EconomySpace uses ``get_person(id)`` and MobilitySpace uses "
+"``get_person(person_id)``."
+
+#: ../../env_modules/reference.rst:6
+msgid ""
+":ref:`env-tools-social` · :ref:`env-tools-daily` · :ref:`env-tools-psychology` · :ref:`env-"
+"tools-games`"
+msgstr ""
+":ref:`env-tools-social` · :ref:`env-tools-daily` · :ref:`env-tools-psychology` · :ref:`env-"
+"tools-games`"
+
+#: ../../env_modules/reference.rst:8
+msgid "查看消息用 ``peek_messages``。要收取并清空消息，请允许写入并调用 ``receive_messages``。路由器如何筛选工具见 :doc:`routing`。"
+msgstr ""
+"Use ``peek_messages`` to preview messages. To collect them and clear the inbox, enable writes"
+" and call ``receive_messages``. See :doc:`routing` for how the router selects tools."
+
+#: ../../env_modules/reference.rst:13
+msgid "社交与共享信息"
+msgstr "Communication and shared information"
+
+#: ../../env_modules/reference.rst:16
+msgid "私信与群聊（SimpleSocialSpace）"
+msgstr "Direct and group messages (SimpleSocialSpace)"
+
+#: ../../env_modules/reference.rst:23 ../../env_modules/reference.rst:55
+#: ../../env_modules/reference.rst:99 ../../env_modules/reference.rst:121
+#: ../../env_modules/reference.rst:141 ../../env_modules/reference.rst:167
+#: ../../env_modules/reference.rst:202 ../../env_modules/reference.rst:230
+#: ../../env_modules/reference.rst:250 ../../env_modules/reference.rst:273
+#: ../../env_modules/reference.rst:293 ../../env_modules/reference.rst:326
+#: ../../env_modules/reference.rst:346 ../../env_modules/reference.rst:363
+#: ../../env_modules/reference.rst:383 ../../env_modules/reference.rst:418
+#: ../../env_modules/reference.rst:435
+msgid "参数"
+msgstr "Parameters"
+
+#: ../../env_modules/reference.rst:24 ../../env_modules/reference.rst:56
+#: ../../env_modules/reference.rst:100 ../../env_modules/reference.rst:122
+#: ../../env_modules/reference.rst:142 ../../env_modules/reference.rst:168
+#: ../../env_modules/reference.rst:203 ../../env_modules/reference.rst:231
+#: ../../env_modules/reference.rst:251 ../../env_modules/reference.rst:274
+#: ../../env_modules/reference.rst:294 ../../env_modules/reference.rst:327
+#: ../../env_modules/reference.rst:347 ../../env_modules/reference.rst:364
+#: ../../env_modules/reference.rst:384 ../../env_modules/reference.rst:419
+#: ../../env_modules/reference.rst:436
+msgid "返回值与副作用"
+msgstr "Results and side effects"
+
+#: ../../env_modules/reference.rst:25
+msgid "``send_message``"
+msgstr "``send_message``"
+
+#: ../../env_modules/reference.rst:26
+msgid "``sender_id`` 发送者编号；``receiver_id`` 接收者编号；``content`` 私信正文"
+msgstr "``sender_id`` sender ID. ``receiver_id`` recipient ID. ``content`` message text."
+
+#: ../../env_modules/reference.rst:27
+msgid "向收件箱投递私信，返回双方编号和消息正文。"
+msgstr "Delivers a direct message and returns sender and recipient IDs and the text."
+
+#: ../../env_modules/reference.rst:28
+msgid "``peek_messages``"
+msgstr "``peek_messages``"
+
+#: ../../env_modules/reference.rst:29 ../../env_modules/reference.rst:32
+msgid "``agent_id`` 收件人编号"
+msgstr "``agent_id`` recipient ID."
+
+#: ../../env_modules/reference.rst:30
+msgid "预览私信和群聊消息，自动观察时使用，不会清空收件箱。"
+msgstr "Previews direct and group messages during automatic observation without clearing the inbox."
+
+#: ../../env_modules/reference.rst:31
+msgid "``receive_messages``"
+msgstr "``receive_messages``"
+
+#: ../../env_modules/reference.rst:33
+msgid "仅限可写调用。返回私信与群聊消息，**读取后清空该收件箱**。"
+msgstr "Requires write access. Returns direct and group messages and **clears the inbox**."
+
+#: ../../env_modules/reference.rst:34
+msgid "``create_group``"
+msgstr "``create_group``"
+
+#: ../../env_modules/reference.rst:35
+msgid "``creator_id`` 创建者编号，自动入群；``name`` 群名；``init_members`` 初始成员编号列表"
+msgstr ""
+"``creator_id`` creator ID, included automatically. ``name`` group name. ``init_members`` "
+"initial member IDs."
+
+#: ../../env_modules/reference.rst:36
+msgid "创建群组并返回群号、群名和创建者。"
+msgstr "Creates a group and returns its ID, name and creator."
+
+#: ../../env_modules/reference.rst:37
+msgid "``join_group``"
+msgstr "``join_group``"
+
+#: ../../env_modules/reference.rst:38 ../../env_modules/reference.rst:41
+msgid "``agent_id`` 参与者编号；``group_id`` 群组编号"
+msgstr "``agent_id`` participant ID. ``group_id`` group ID."
+
+#: ../../env_modules/reference.rst:39
+msgid "尝试加入群组，返回成员和群组编号。群组不存在时也会返回编号。"
+msgstr ""
+"Attempts to join the group. Returns the participant and group IDs even if the group does not "
+"exist."
+
+#: ../../env_modules/reference.rst:40
+msgid "``leave_group``"
+msgstr "``leave_group``"
+
+#: ../../env_modules/reference.rst:42
+msgid "尝试退出群组，返回成员和群组编号。"
+msgstr "Attempts to leave the group and returns the participant and group IDs."
+
+#: ../../env_modules/reference.rst:43
+msgid "``send_group_message``"
+msgstr "``send_group_message``"
+
+#: ../../env_modules/reference.rst:44
+msgid "``sender_id`` 发送者编号；``group_id`` 群组编号；``content`` 群消息正文"
+msgstr "``sender_id`` sender ID. ``group_id`` group ID. ``content`` message text."
+
+#: ../../env_modules/reference.rst:45
+msgid "向全体成员（含发送者）投递，返回接收人数。群组不存在或发送者不在群内时为 0。"
+msgstr ""
+"Delivers to all members, including the sender. Returns the recipient count, or 0 for a "
+"missing group or a sender outside the group."
+
+#: ../../env_modules/reference.rst:48
+msgid "社交媒体（SocialMediaSpace）"
+msgstr "Social media (SocialMediaSpace)"
+
+#: ../../env_modules/reference.rst:57
+msgid "``observe_user``"
+msgstr "``observe_user``"
+
+#: ../../env_modules/reference.rst:58
+msgid "``person_id`` 用户编号"
+msgstr "``person_id`` user ID."
+
+#: ../../env_modules/reference.rst:59
+msgid "用户资料、关注统计、近期互动、信息流和可用操作。"
+msgstr "User profile, follow counts, recent interactions, feed and available actions."
+
+#: ../../env_modules/reference.rst:60
+msgid "``create_post``"
+msgstr "``create_post``"
+
+#: ../../env_modules/reference.rst:61
+msgid "``author_id`` 作者编号；``content`` 帖子正文；``tags`` 可选标签列表"
+msgstr "``author_id`` author ID. ``content`` post text. ``tags`` optional list of tags."
+
+#: ../../env_modules/reference.rst:62
+msgid "发布原创帖子，返回帖子编号、发布者、内容和发布时间。"
+msgstr "Publishes an original post and returns its ID, author, text and timestamp."
+
+#: ../../env_modules/reference.rst:63
+msgid "``like_post``"
+msgstr "``like_post``"
+
+#: ../../env_modules/reference.rst:64 ../../env_modules/reference.rst:67
+#: ../../env_modules/reference.rst:76
+msgid "``user_id`` 操作用户编号；``post_id`` 帖子编号"
+msgstr "``user_id`` acting user ID. ``post_id`` post ID."
+
+#: ../../env_modules/reference.rst:65
+msgid "记录点赞，返回更新后的点赞总数。不能重复点赞。"
+msgstr "Adds a like and returns the new total. Duplicate likes are rejected."
+
+#: ../../env_modules/reference.rst:66
+msgid "``unlike_post``"
+msgstr "``unlike_post``"
+
+#: ../../env_modules/reference.rst:68
+msgid "撤销已有点赞，返回更新后的点赞总数。"
+msgstr "Removes an existing like and returns the new total."
+
+#: ../../env_modules/reference.rst:69
+msgid "``follow_user``"
+msgstr "``follow_user``"
+
+#: ../../env_modules/reference.rst:70 ../../env_modules/reference.rst:73
+msgid "``follower_id`` 关注者编号；``followee_id`` 被关注者编号"
+msgstr "``follower_id`` follower ID. ``followee_id`` account to follow or unfollow."
+
+#: ../../env_modules/reference.rst:71
+msgid "建立关注关系，返回双方更新后的关注数和粉丝数。不能关注自己。"
+msgstr "Follows the account and returns both updated counts. Users cannot follow themselves."
+
+#: ../../env_modules/reference.rst:72
+msgid "``unfollow_user``"
+msgstr "``unfollow_user``"
+
+#: ../../env_modules/reference.rst:74
+msgid "解除已有关注关系，返回双方更新后的关注数和粉丝数。"
+msgstr "Unfollows the account and returns the updated following and follower counts."
+
+#: ../../env_modules/reference.rst:75
+msgid "``view_post``"
+msgstr "``view_post``"
+
+#: ../../env_modules/reference.rst:77
+msgid "**浏览次数加一**，返回帖子详情和更新后的互动统计。"
+msgstr "**Increments the view count** and returns post details and updated engagement metrics."
+
+#: ../../env_modules/reference.rst:78
+msgid "``comment_on_post``"
+msgstr "``comment_on_post``"
+
+#: ../../env_modules/reference.rst:79
+msgid "``user_id`` 操作用户编号；``post_id`` 帖子编号；``content`` 评论正文"
+msgstr "``user_id`` acting user ID. ``post_id`` post ID. ``content`` comment text."
+
+#: ../../env_modules/reference.rst:80
+msgid "添加评论，返回评论编号、内容和评论总数。"
+msgstr "Adds a comment and returns its ID, text and the new comment count."
+
+#: ../../env_modules/reference.rst:81
+msgid "``repost``"
+msgstr "``repost``"
+
+#: ../../env_modules/reference.rst:82
+msgid "``user_id`` 操作用户编号；``post_id`` 原帖编号；``comment`` 附言，默认为空"
+msgstr ""
+"``user_id`` acting user ID. ``post_id`` original post ID. ``comment`` optional note, empty by"
+" default."
+
+#: ../../env_modules/reference.rst:83
+msgid "创建转发帖并增加原帖转发数，返回新旧帖子编号与最新转发数。"
+msgstr ""
+"Creates a repost and increments the original's repost count. Returns both IDs and the updated"
+" count."
+
+#: ../../env_modules/reference.rst:84
+msgid "``refresh_feed``"
+msgstr "``refresh_feed``"
+
+#: ../../env_modules/reference.rst:85
+msgid "``user_id`` 操作用户编号；``algorithm`` 排序算法，默认按时间 ``chronological``；``limit`` 帖子数上限，默认 20"
+msgstr ""
+"``user_id`` acting user ID. ``algorithm`` ranking method, default ``chronological``. "
+"``limit`` maximum posts, default 20."
+
+#: ../../env_modules/reference.rst:86
+msgid "按所选算法生成信息流，返回帖子列表及数量。"
+msgstr "Builds a feed using the chosen algorithm and returns posts and their count."
+
+#: ../../env_modules/reference.rst:87
+msgid "``search_posts``"
+msgstr "``search_posts``"
+
+#: ../../env_modules/reference.rst:88
+msgid ""
+"``keyword`` 搜索词，不区分大小写；``tags`` 可选标签，匹配任意一项即可；``limit`` 帖子数上限，默认 20；``sort_by`` 默认按时间 "
+"``time``，也可选相关度 ``relevance`` 或热度 ``popularity``"
+msgstr ""
+"``keyword`` case-insensitive search term. ``tags`` optional, matches any listed tag. "
+"``limit`` maximum posts, default 20. ``sort_by`` one of ``time`` (default), ``relevance`` or "
+"``popularity``."
+
+#: ../../env_modules/reference.rst:89
+msgid "在正文和标签中搜索，返回结果、返回条数和总匹配数。"
+msgstr "Searches post text and tags. Returns matches, the number shown and total matches."
+
+#: ../../env_modules/reference.rst:92
+msgid "全局信息（GlobalInformationEnv）"
+msgstr "Global information (GlobalInformationEnv)"
+
+#: ../../env_modules/reference.rst:101
+msgid "``get``"
+msgstr "``get``"
+
+#: ../../env_modules/reference.rst:102 ../../env_modules/reference.rst:214
+#: ../../env_modules/reference.rst:239 ../../env_modules/reference.rst:262
+#: ../../env_modules/reference.rst:282 ../../env_modules/reference.rst:308
+#: ../../env_modules/reference.rst:332 ../../env_modules/reference.rst:366
+#: ../../env_modules/reference.rst:404 ../../env_modules/reference.rst:453
+#: ../../env_modules/reference.rst:456 ../../env_modules/reference.rst:459
+msgid "无"
+msgstr "None"
+
+#: ../../env_modules/reference.rst:103
+msgid "所有参与者共享的当前信息。"
+msgstr "Current information shared by all participants."
+
+#: ../../env_modules/reference.rst:104
+msgid "``set``"
+msgstr "``set``"
+
+#: ../../env_modules/reference.rst:105
+msgid "``prompt`` 新的共享文本"
+msgstr "``prompt`` new shared text."
+
+#: ../../env_modules/reference.rst:106
+msgid "替换全局信息，返回修改前后的文本。"
+msgstr "Replaces the shared text and returns both versions."
+
+#: ../../env_modules/reference.rst:111
+msgid "日常活动与出行"
+msgstr "Daily activities and travel"
+
+#: ../../env_modules/reference.rst:114
+msgid "个人活动（EventSpace）"
+msgstr "Personal activities (EventSpace)"
+
+#: ../../env_modules/reference.rst:123
+msgid "``start_event``"
+msgstr "``start_event``"
+
+#: ../../env_modules/reference.rst:124
+msgid ""
+"``person_id`` 人员编号；``event_type`` 环境允许的活动类型，如 ``work``；``event_name`` "
+"具体活动名称；``expected_duration_seconds`` 预计持续秒数，必须为正"
+msgstr ""
+"``person_id`` person ID. ``event_type`` allowed category such as ``work``. ``event_name`` "
+"activity name. ``expected_duration_seconds`` positive duration in seconds."
+
+#: ../../env_modules/reference.rst:125
+msgid "登记活动并返回名称、状态、起止时间。同类活动已在进行时沿用原活动。"
+msgstr ""
+"Registers the activity and returns its name, status and start and end times. Keeps a running "
+"activity of the same type."
+
+#: ../../env_modules/reference.rst:126
+msgid "``get_current_event``"
+msgstr "``get_current_event``"
+
+#: ../../env_modules/reference.rst:127 ../../env_modules/reference.rst:144
+msgid "``person_id`` 人员编号"
+msgstr "``person_id`` person ID."
+
+#: ../../env_modules/reference.rst:128
+msgid "进行中活动的起止时间、进度与剩余秒数。无活动时返回 ``None``。"
+msgstr ""
+"Start and end times, progress and seconds remaining. Returns ``None`` when no activity is "
+"running."
+
+#: ../../env_modules/reference.rst:129
+msgid "``stop_event``"
+msgstr "``stop_event``"
+
+#: ../../env_modules/reference.rst:130
+msgid "``person_id`` 人员编号；``status`` 结束状态，默认 ``completed``，取消用 ``cancelled``"
+msgstr "``person_id`` person ID. ``status`` defaults to ``completed``. Use ``cancelled`` to cancel."
+
+#: ../../env_modules/reference.rst:131
+msgid "结束当前活动，返回是否成功及原因。"
+msgstr "Stops the activity and returns a success flag and explanation."
+
+#: ../../env_modules/reference.rst:134
+msgid "城市出行（MobilitySpace）"
+msgstr "Urban mobility (MobilitySpace)"
+
+#: ../../env_modules/reference.rst:143 ../../env_modules/reference.rst:169
+msgid "``get_person``"
+msgstr "``get_person``"
+
+#: ../../env_modules/reference.rst:145
+msgid "当前位置、出行状态、行程目标、周边兴趣点和居住、工作区域。"
+msgstr "Location, movement status, destination, nearby points of interest and home and work areas."
+
+#: ../../env_modules/reference.rst:146
+msgid "``move_to``"
+msgstr "``move_to``"
+
+#: ../../env_modules/reference.rst:147
+msgid ""
+"``person_id`` 人员编号；``aoi_id_or_poi_id`` 目标区域或兴趣点编号；``mode`` 出行方式，默认驾车 ``driving``，步行用 "
+"``walking``"
+msgstr ""
+"``person_id`` person ID. ``aoi_id_or_poi_id`` destination area or point of interest ID. "
+"``mode`` defaults to ``driving`` and also accepts ``walking``."
+
+#: ../../env_modules/reference.rst:148
+msgid "规划并启动行程，返回状态和预计耗时 ``eta``（仿真秒）。正在移动或规划失败时返回原因。"
+msgstr ""
+"Plans and starts a trip. Returns status and ``eta`` in simulation seconds, or a reason if "
+"already moving or planning fails."
+
+#: ../../env_modules/reference.rst:149
+msgid "``find_nearby_pois``"
+msgstr "``find_nearby_pois``"
+
+#: ../../env_modules/reference.rst:150
+msgid "``x`` 中心点投影横坐标；``y`` 中心点投影纵坐标；``category`` 类别，传 ``None`` 表示不限；``radius`` 搜索半径（米）"
+msgstr ""
+"``x`` and ``y`` projected coordinates of the center. ``category`` category filter or ``None``"
+" for all. ``radius`` search radius in meters."
+
+#: ../../env_modules/reference.rst:151
+msgid "符合条件的兴趣点列表，含编号、名称、类别、位置和距离。"
+msgstr "Matching places with IDs, names, categories, positions and distances."
+
+#: ../../env_modules/reference.rst:152
+msgid "``get_poi``"
+msgstr "``get_poi``"
+
+#: ../../env_modules/reference.rst:153
+msgid "``poi_id`` 兴趣点编号"
+msgstr "``poi_id`` point of interest ID."
+
+#: ../../env_modules/reference.rst:154
+msgid "兴趣点的编号、名称、类别和位置。"
+msgstr "Place ID, name, category and position."
+
+#: ../../env_modules/reference.rst:155
+msgid "``recommend_poi_by_gravity``"
+msgstr "``recommend_poi_by_gravity``"
+
+#: ../../env_modules/reference.rst:156
+msgid ""
+"``person_id`` 人员编号；``category`` 可选类别；``radius`` 搜索半径，默认 1200 米；``exclude_home_work`` "
+"是否排除居住与工作区域，默认开启"
+msgstr ""
+"``person_id`` person ID. ``category`` optional filter. ``radius`` search radius in meters, "
+"default 1200. ``exclude_home_work`` skips home and work areas by default."
+
+#: ../../env_modules/reference.rst:157
+msgid "抽样推荐兴趣点和出行方式，不启动行程。无候选时返回 ``no_candidates`` 及原因。"
+msgstr ""
+"Samples a destination and suggests a travel mode without starting a trip. Returns "
+"``no_candidates`` and a reason if none qualify."
+
+#: ../../env_modules/reference.rst:160
+msgid "个人收支（EconomySpace）"
+msgstr "Personal finances (EconomySpace)"
+
+#: ../../env_modules/reference.rst:170 ../../env_modules/reference.rst:173
+#: ../../env_modules/reference.rst:179 ../../env_modules/reference.rst:182
+#: ../../env_modules/reference.rst:188
+msgid "``id`` 人员编号"
+msgstr "``id`` person ID."
+
+#: ../../env_modules/reference.rst:171
+msgid "返回账户资料，编号不存在时抛出错误。"
+msgstr "Account details. Raises an error for an unknown ID."
+
+#: ../../env_modules/reference.rst:172
+msgid "``get_person_currency``"
+msgstr "``get_person_currency``"
+
+#: ../../env_modules/reference.rst:174
+msgid "账户余额。"
+msgstr "Current balance."
+
+#: ../../env_modules/reference.rst:175
+msgid "``add_person_currency``"
+msgstr "``add_person_currency``"
+
+#: ../../env_modules/reference.rst:176
+msgid "``id`` 人员编号；``delta`` 余额变动额，负数表示扣款"
+msgstr "``id`` person ID. ``delta`` balance change, negative for a debit."
+
+#: ../../env_modules/reference.rst:177
+msgid "调整余额，返回调整前后的金额及增量。"
+msgstr "Updates the balance and returns the previous balance, new balance and change."
+
+#: ../../env_modules/reference.rst:178
+msgid "``get_person_skill``"
+msgstr "``get_person_skill``"
+
+#: ../../env_modules/reference.rst:180
+msgid "账户登记的技能。"
+msgstr "Skill recorded on the account."
+
+#: ../../env_modules/reference.rst:181
+msgid "``get_person_consumption``"
+msgstr "``get_person_consumption``"
+
+#: ../../env_modules/reference.rst:183
+msgid "每日消费额。"
+msgstr "Daily spending."
+
+#: ../../env_modules/reference.rst:184
+msgid "``set_person_consumption``"
+msgstr "``set_person_consumption``"
+
+#: ../../env_modules/reference.rst:185
+msgid "``id`` 人员编号；``consumption`` 新的每日消费额"
+msgstr "``id`` person ID. ``consumption`` new daily spending."
+
+#: ../../env_modules/reference.rst:186
+msgid "替换每日消费额，返回新旧值。"
+msgstr "Replaces daily spending and returns the old and new values."
+
+#: ../../env_modules/reference.rst:187
+msgid "``get_person_income``"
+msgstr "``get_person_income``"
+
+#: ../../env_modules/reference.rst:189
+msgid "每日收入。"
+msgstr "Daily income."
+
+#: ../../env_modules/reference.rst:190
+msgid "``set_person_income``"
+msgstr "``set_person_income``"
+
+#: ../../env_modules/reference.rst:191
+msgid "``id`` 人员编号；``income`` 新的每日收入"
+msgstr "``id`` person ID. ``income`` new daily income."
+
+#: ../../env_modules/reference.rst:192
+msgid "替换每日收入，返回新旧值。"
+msgstr "Replaces daily income and returns the old and new values."
+
+#: ../../env_modules/reference.rst:195
+msgid "天气示例（WeatherEnvironment）"
+msgstr "Weather demo (WeatherEnvironment)"
+
+#: ../../env_modules/reference.rst:204
+msgid "``get_weather``"
+msgstr "``get_weather``"
+
+#: ../../env_modules/reference.rst:205 ../../env_modules/reference.rst:236
+#: ../../env_modules/reference.rst:253 ../../env_modules/reference.rst:259
+#: ../../env_modules/reference.rst:279 ../../env_modules/reference.rst:299
+#: ../../env_modules/reference.rst:305 ../../env_modules/reference.rst:407
+#: ../../env_modules/reference.rst:438 ../../env_modules/reference.rst:441
+msgid "``agent_id`` 参与者编号"
+msgstr "``agent_id`` participant ID."
+
+#: ../../env_modules/reference.rst:206
+msgid "返回包含个人地点、共享天气和气温的文本。"
+msgstr "Text with the person's location, shared weather and temperature."
+
+#: ../../env_modules/reference.rst:207
+msgid "``change_weather``"
+msgstr "``change_weather``"
+
+#: ../../env_modules/reference.rst:208
+msgid "``weather`` 天气描述；``temperature`` 摄氏温度，取整数"
+msgstr "``weather`` weather description. ``temperature`` integer degrees Celsius."
+
+#: ../../env_modules/reference.rst:209
+msgid "修改共享天气与气温并返回确认文本。"
+msgstr "Changes the shared weather and temperature and returns a confirmation."
+
+#: ../../env_modules/reference.rst:210
+msgid "``set_agent_location``"
+msgstr "``set_agent_location``"
+
+#: ../../env_modules/reference.rst:211
+msgid "``agent_id`` 参与者编号；``location`` 地点名称"
+msgstr "``agent_id`` participant ID. ``location`` place name."
+
+#: ../../env_modules/reference.rst:212
+msgid "登记个人所在地点并返回确认文本。"
+msgstr "Sets the person's location and returns a confirmation."
+
+#: ../../env_modules/reference.rst:213
+msgid "``get_average_temperature``"
+msgstr "``get_average_temperature``"
+
+#: ../../env_modules/reference.rst:215
+msgid "返回当前共享气温的文本，单位为摄氏度。"
+msgstr "Current shared temperature in degrees Celsius as text."
+
+#: ../../env_modules/reference.rst:220
+msgid "心理实验"
+msgstr "Psychology experiments"
+
+#: ../../env_modules/reference.rst:223
+msgid "禀赋效应（EndowmentEffectEnv）"
+msgstr "Endowment effect (EndowmentEffectEnv)"
+
+#: ../../env_modules/reference.rst:232
+msgid "``submit_wta_wtp``"
+msgstr "``submit_wta_wtp``"
+
+#: ../../env_modules/reference.rst:233
+msgid ""
+"``agent_id`` 参与者编号；``item`` 物品名，取 ``pen``、``plate``、``glass`` 或 ``doll``；``wta`` "
+"愿意出售的最低价格；``wtp`` 愿意支付的最高价格"
+msgstr ""
+"``agent_id`` participant ID. ``item`` one of ``pen``, ``plate``, ``glass`` or ``doll``. "
+"``wta`` minimum selling price. ``wtp`` maximum purchase price."
+
+#: ../../env_modules/reference.rst:234
+msgid "保存或覆盖该物品的估价，负数记为 0。返回估价和提交状态。"
+msgstr ""
+"Saves or replaces the prices, treating negative values as zero. Returns the prices and "
+"submission status."
+
+#: ../../env_modules/reference.rst:235
+msgid "``get_my_evaluations``"
+msgstr "``get_my_evaluations``"
+
+#: ../../env_modules/reference.rst:237
+msgid "本人已报价格、已完成与待评估物品。"
+msgstr "Prices submitted by the participant, completed items and items left to rate."
+
+#: ../../env_modules/reference.rst:238
+msgid "``get_all_evaluations``"
+msgstr "``get_all_evaluations``"
+
+#: ../../env_modules/reference.rst:240
+msgid "按参与者编号和物品分组的卖价与买价。"
+msgstr "Selling and purchase prices by participant and item."
+
+#: ../../env_modules/reference.rst:243
+msgid "内隐联想测验（ImplicitAssociationTestEnv）"
+msgstr "Implicit association test (ImplicitAssociationTestEnv)"
+
+#: ../../env_modules/reference.rst:252
+msgid "``get_next_trial``"
+msgstr "``get_next_trial``"
+
+#: ../../env_modules/reference.rst:254
+msgid "下一试次的编号、刺激和左右按键标签。全部完成后再查询会报错。"
+msgstr "Next trial ID, stimulus and left and right key labels. Raises an error after the final trial."
+
+#: ../../env_modules/reference.rst:255
+msgid "``submit_trial_response``"
+msgstr "``submit_trial_response``"
+
+#: ../../env_modules/reference.rst:256
+msgid ""
+"``agent_id`` 参与者编号；``trial_id`` 先用 ``get_next_trial`` 取得的当前试次编号；``key_press`` 按键 ``z`` 或 "
+"``m``；``rt`` 反应时（秒）"
+msgstr ""
+"``agent_id`` participant ID. ``trial_id`` current trial ID from ``get_next_trial``. "
+"``key_press`` either ``z`` or ``m``. ``rt`` response time in seconds."
+
+#: ../../env_modules/reference.rst:257
+msgid "记录反应并推进试次，返回正确标记与提交状态。"
+msgstr "Records the response, advances the trial and returns correctness and submission status."
+
+#: ../../env_modules/reference.rst:258
+msgid "``get_my_progress``"
+msgstr "``get_my_progress``"
+
+#: ../../env_modules/reference.rst:260
+msgid "完成数、总试次数、进度百分比和正确率。"
+msgstr "Completed and total trials, percentage complete and accuracy."
+
+#: ../../env_modules/reference.rst:261
+msgid "``get_all_progress``"
+msgstr "``get_all_progress``"
+
+#: ../../env_modules/reference.rst:263
+msgid "各参与者的完成进度和正确率。"
+msgstr "Progress and accuracy by participant."
+
+#: ../../env_modules/reference.rst:266
+msgid "自我提升效应（SelfEnhancementEnv）"
+msgstr "Self-enhancement (SelfEnhancementEnv)"
+
+#: ../../env_modules/reference.rst:275
+msgid "``submit_ranking``"
+msgstr "``submit_ranking``"
+
+#: ../../env_modules/reference.rst:276
+msgid "``agent_id`` 参与者编号；``dimension`` 自评维度，如 ``INTELLIGENCE``；``percentile`` 百分位排名，取整数"
+msgstr ""
+"``agent_id`` participant ID. ``dimension`` trait such as ``INTELLIGENCE``. ``percentile`` "
+"integer percentile rank."
+
+#: ../../env_modules/reference.rst:277
+msgid "登记一次自评并返回状态，数值限定在 0 至 100。同一维度不能重复提交。"
+msgstr ""
+"Records the rank and returns its status. Values are clipped to 0–100. Each dimension accepts "
+"one submission."
+
+#: ../../env_modules/reference.rst:278
+msgid "``get_my_rankings``"
+msgstr "``get_my_rankings``"
+
+#: ../../env_modules/reference.rst:280
+msgid "本人排名以及已完成和剩余维度。"
+msgstr "Personal rankings and lists of completed and remaining dimensions."
+
+#: ../../env_modules/reference.rst:281
+msgid "``get_all_rankings``"
+msgstr "``get_all_rankings``"
+
+#: ../../env_modules/reference.rst:283
+msgid "按参与者编号和自评维度分组的排名。"
+msgstr "Rankings by participant and dimension."
+
+#: ../../env_modules/reference.rst:286
+msgid "自我参照效应（SelfReferenceEffectEnv）"
+msgstr "Self-reference effect (SelfReferenceEffectEnv)"
+
+#: ../../env_modules/reference.rst:295
+msgid "``submit_encoding_rating``"
+msgstr "``submit_encoding_rating``"
+
+#: ../../env_modules/reference.rst:296
+msgid ""
+"``agent_id`` 参与者编号；``trait`` 编码词表中的特质词；``identity`` 参照对象，取 ``self``、``friend`` 或 "
+"``other``；``rating`` 1 至 5 的整数评分"
+msgstr ""
+"``agent_id`` participant ID. ``trait`` word from the encoding list. ``identity`` one of "
+"``self``, ``friend`` or ``other``. ``rating`` integer from 1 to 5."
+
+#: ../../env_modules/reference.rst:297
+msgid "保存评分并返回状态，同一词和参照对象的组合不能重复提交。"
+msgstr ""
+"Records the rating and returns the status. Each word and reference person pair accepts one "
+"rating."
+
+#: ../../env_modules/reference.rst:298
+msgid "``get_encoding_status``"
+msgstr "``get_encoding_status``"
+
+#: ../../env_modules/reference.rst:300
+msgid "已完成的编码词条与剩余数量。"
+msgstr "Completed encoding items and the number remaining."
+
+#: ../../env_modules/reference.rst:301
+msgid "``submit_recognition``"
+msgstr "``submit_recognition``"
+
+#: ../../env_modules/reference.rst:302
+msgid ""
+"``agent_id`` 参与者编号；``trait`` 再认词表中的特质词；``judge_type`` 见过用 ``old``，未见过用 ``new``；``rk_type`` 选 "
+"``old`` 时必填，回忆用 ``remember``，熟悉用 ``know``"
+msgstr ""
+"``agent_id`` participant ID. ``trait`` word from the recognition list. ``judge_type`` use "
+"``old`` for a previously seen word or ``new`` otherwise. ``rk_type`` required for ``old``, "
+"either ``remember`` or ``know``."
+
+#: ../../env_modules/reference.rst:303
+msgid "记录再认判断并返回正误和状态，同一词不能重复作答。"
+msgstr "Records a judgment and returns correctness and status. Each word accepts one judgment."
+
+#: ../../env_modules/reference.rst:304
+msgid "``get_recognition_status``"
+msgstr "``get_recognition_status``"
+
+#: ../../env_modules/reference.rst:306
+msgid "已完成的再认判断与剩余数量。"
+msgstr "Completed judgments and the number remaining."
+
+#: ../../env_modules/reference.rst:307
+msgid "``get_all_results``"
+msgstr "``get_all_results``"
+
+#: ../../env_modules/reference.rst:309
+msgid "分参与者返回编码评分与再认判断。"
+msgstr "Encoding ratings and recognition judgments by participant."
+
+#: ../../env_modules/reference.rst:314
+msgid "博弈与决策"
+msgstr "Games and decisions"
+
+#: ../../env_modules/reference.rst:316
+msgid "回合制博弈中的提交结果只确认环境已登记选择。环境推进并完成结算后，再用 ``get_round_history`` 查询收益。"
+msgstr ""
+"In a round-based game, a successful submission confirms that the environment recorded a "
+"choice. Call ``get_round_history`` for payoffs after the simulation advances and the round "
+"settles."
+
+#: ../../env_modules/reference.rst:319
+msgid "囚徒困境（PrisonersDilemmaEnv）"
+msgstr "Prisoner's dilemma (PrisonersDilemmaEnv)"
+
+#: ../../env_modules/reference.rst:328
+msgid "``submit_action``"
+msgstr "``submit_action``"
+
+#: ../../env_modules/reference.rst:329
+msgid "``agent_name`` 参与者姓名；``action`` 合作用 ``Yes``，背叛用 ``No``"
+msgstr "``agent_name`` player name. ``action`` use ``Yes`` to cooperate or ``No`` to defect."
+
+#: ../../env_modules/reference.rst:330
+msgid "登记行动并返回状态。无效选择按背叛处理，同轮最多两人提交。"
+msgstr ""
+"Records the action and returns its status. Invalid actions count as defection. At most two "
+"players may submit per round."
+
+#: ../../env_modules/reference.rst:331
+msgid "``get_payoff_matrix``"
+msgstr "``get_payoff_matrix``"
+
+#: ../../env_modules/reference.rst:333
+msgid "按己方和对方的行动列出四种组合的收益，C 表示合作，D 表示背叛。"
+msgstr ""
+"Payoffs for each combination of own and opposing actions. C means cooperation and D means "
+"defection."
+
+#: ../../env_modules/reference.rst:334 ../../env_modules/reference.rst:351
+#: ../../env_modules/reference.rst:371 ../../env_modules/reference.rst:397
+#: ../../env_modules/reference.rst:423
+msgid "``get_round_history``"
+msgstr "``get_round_history``"
+
+#: ../../env_modules/reference.rst:335 ../../env_modules/reference.rst:352
+#: ../../env_modules/reference.rst:372 ../../env_modules/reference.rst:398
+#: ../../env_modules/reference.rst:424
+msgid "``round_num`` 轮次编号，省略时查询全部轮次"
+msgstr "``round_num`` round number. Omit for all rounds."
+
+#: ../../env_modules/reference.rst:336
+msgid "已结算的双方行动和收益列表，未匹配时为空。"
+msgstr "Settled rounds with both players' actions and payoffs. Empty if no rounds match."
+
+#: ../../env_modules/reference.rst:339
+msgid "公共物品博弈（PublicGoodsEnv）"
+msgstr "Public goods game (PublicGoodsEnv)"
+
+#: ../../env_modules/reference.rst:348
+msgid "``submit_contribution``"
+msgstr "``submit_contribution``"
+
+#: ../../env_modules/reference.rst:349
+msgid "``agent_name`` 参与者姓名；``contribution`` 投入公共池的整数金额，从 0 到初始禀赋"
+msgstr "``agent_name`` player name. ``contribution`` whole units from 0 to the initial endowment."
+
+#: ../../env_modules/reference.rst:350
+msgid "登记贡献并返回登记量和状态。同轮以最后一次为准，越界或非整数按 0 处理。"
+msgstr ""
+"Records the contribution and returns the amount and status. The last submission counts. "
+"Invalid amounts become 0."
+
+#: ../../env_modules/reference.rst:353
+msgid "已结算的公共池贡献和个人收益列表，未匹配时为空。"
+msgstr "Settled rounds with contributions and individual payoffs. Empty if no rounds match."
+
+#: ../../env_modules/reference.rst:356
+msgid "公地悲剧（CommonsTragedyEnv）"
+msgstr "Tragedy of the commons (CommonsTragedyEnv)"
+
+#: ../../env_modules/reference.rst:365
+msgid "``get_pool_resources``"
+msgstr "``get_pool_resources``"
+
+#: ../../env_modules/reference.rst:367
+msgid "资源池初始总量与当前余量。"
+msgstr "Initial and remaining resources in the pool."
+
+#: ../../env_modules/reference.rst:368
+msgid "``submit_extraction``"
+msgstr "``submit_extraction``"
+
+#: ../../env_modules/reference.rst:369
+msgid "``agent_name`` 参与者姓名；``requested_extraction`` 本轮申请量，整数，从 1 到个人提取上限"
+msgstr "``agent_name`` player name. ``requested_extraction`` integer from 1 to the per-player limit."
+
+#: ../../env_modules/reference.rst:370
+msgid "登记申请并返回实际登记量和状态。同轮重复提交以最后一次为准，越界或非整数按 1 处理。"
+msgstr ""
+"Records and returns the requested amount and status. The last request in a round counts. "
+"Invalid amounts become 1."
+
+#: ../../env_modules/reference.rst:373
+msgid "已结算的资源变化、实际提取量和收益列表，未匹配时为空。"
+msgstr ""
+"Settled rounds with resource changes, actual allocations and payoffs. Empty if no rounds "
+"match."
+
+#: ../../env_modules/reference.rst:376
+msgid "信任博弈（TrustGameEnv）"
+msgstr "Trust game (TrustGameEnv)"
+
+#: ../../env_modules/reference.rst:385
+msgid "``submit_investment``"
+msgstr "``submit_investment``"
+
+#: ../../env_modules/reference.rst:386
+msgid "``trustor_name`` 投资方姓名；``investment`` 从 0 到初始资金的整数金额"
+msgstr "``trustor_name`` trustor name. ``investment`` whole units from 0 to the initial funds."
+
+#: ../../env_modules/reference.rst:387
+msgid "登记投资并返回状态，本轮结算前不能改变金额。"
+msgstr "Records the investment and returns its status. The amount cannot change before settlement."
+
+#: ../../env_modules/reference.rst:388
+msgid "``submit_return``"
+msgstr "``submit_return``"
+
+#: ../../env_modules/reference.rst:389
+msgid "``trustee_name`` 受托方姓名；``return_amount`` 从 0 到实际收款额的整数金额"
+msgstr "``trustee_name`` trustee name. ``return_amount`` whole units from 0 to the amount received."
+
+#: ../../env_modules/reference.rst:390
+msgid "搭档投资后才能登记返还，返回提交状态。"
+msgstr "Records a return only after the partner invests. Returns the submission status."
+
+#: ../../env_modules/reference.rst:391
+msgid "``get_pair_data``"
+msgstr "``get_pair_data``"
+
+#: ../../env_modules/reference.rst:392 ../../env_modules/reference.rst:401
+msgid "``trustor_name`` 投资方姓名"
+msgstr "``trustor_name`` trustor name."
+
+#: ../../env_modules/reference.rst:393
+msgid "最近已结算轮次的投资、收款、返还及双方收益。至少完成一轮后可查。"
+msgstr ""
+"Investment, amount received, return and both payoffs from the latest settled round. Requires "
+"a completed round."
+
+#: ../../env_modules/reference.rst:394
+msgid "``get_trustee_data``"
+msgstr "``get_trustee_data``"
+
+#: ../../env_modules/reference.rst:395
+msgid "``trustee_name`` 受托方姓名"
+msgstr "``trustee_name`` trustee name."
+
+#: ../../env_modules/reference.rst:396
+msgid "从受托方查询最近已结算轮次的配对交易和收益。"
+msgstr "Looks up the same transaction and payoffs by trustee for the latest settled round."
+
+#: ../../env_modules/reference.rst:399
+msgid "已结算的各对交易与收益列表，未匹配时为空。"
+msgstr "Settled transactions and payoffs by pair. Empty if no rounds match."
+
+#: ../../env_modules/reference.rst:400
+msgid "``get_pending_investment``"
+msgstr "``get_pending_investment``"
+
+#: ../../env_modules/reference.rst:402
+msgid "本轮待结算的投资额和放大后的收款额，尚未提交时两者为 ``None``。"
+msgstr "Pending investment and the amount after multiplication. Both are ``None`` before submission."
+
+#: ../../env_modules/reference.rst:403
+msgid "``get_game_info``"
+msgstr "``get_game_info``"
+
+#: ../../env_modules/reference.rst:405
+msgid "配对数、初始资金、投资倍数和当前轮次等规则。"
+msgstr "Number of pairs, initial funds, multiplier and current round."
+
+#: ../../env_modules/reference.rst:406
+msgid "``get_trust_game_status``"
+msgstr "``get_trust_game_status``"
+
+#: ../../env_modules/reference.rst:408
+msgid "查询角色、搭档及当前轮次。未设置配对时尝试自动配对，未找到本人时返回错误说明。"
+msgstr ""
+"Role, partner and current round. Attempts to assign pairs if missing and returns an error if "
+"the participant cannot be found."
+
+#: ../../env_modules/reference.rst:411
+msgid "志愿者困境（VolunteerDilemmaEnv）"
+msgstr "Volunteer's dilemma (VolunteerDilemmaEnv)"
+
+#: ../../env_modules/reference.rst:420
+msgid "``submit_choice``"
+msgstr "``submit_choice``"
+
+#: ../../env_modules/reference.rst:421
+msgid "``agent_name`` 参与者姓名；``choice`` 自愿用 ``Volunteer``，旁观用 ``Stand by``"
+msgstr "``agent_name`` player name. ``choice`` either ``Volunteer`` or ``Stand by``."
+
+#: ../../env_modules/reference.rst:422
+msgid "登记本轮选择并返回状态。无效值按旁观处理。"
+msgstr "Records the choice and returns its status. Invalid choices count as standing by."
+
+#: ../../env_modules/reference.rst:425
+msgid "已结算的各人选择、是否有人自愿和收益列表，未匹配时为空。"
+msgstr "Settled rounds with choices, participation and payoffs. Empty if no rounds match."
+
+#: ../../env_modules/reference.rst:428
+msgid "声誉捐赠博弈（ReputationGameEnv）"
+msgstr "Reputation and donations (ReputationGameEnv)"
+
+#: ../../env_modules/reference.rst:437
+msgid "``get_agent_reputation``"
+msgstr "``get_agent_reputation``"
+
+#: ../../env_modules/reference.rst:439
+msgid "指定参与者的当前声誉。"
+msgstr "Participant's current reputation."
+
+#: ../../env_modules/reference.rst:440
+msgid "``get_agent_payoff``"
+msgstr "``get_agent_payoff``"
+
+#: ../../env_modules/reference.rst:442
+msgid "指定参与者的累计收益。"
+msgstr "Participant's cumulative payoff."
+
+#: ../../env_modules/reference.rst:443
+msgid "``execute_donation``"
+msgstr "``execute_donation``"
+
+#: ../../env_modules/reference.rst:444
+msgid "``donor_id`` 捐赠者编号；``recipient_id`` 受赠者编号；``action`` 捐赠用 ``cooperate``，拒绝用 ``defect``"
+msgstr ""
+"``donor_id`` donor ID. ``recipient_id`` recipient ID. ``action`` use ``cooperate`` to donate "
+"or ``defect`` to decline."
+
+#: ../../env_modules/reference.rst:445
+msgid "更新收益与捐赠者声誉并写入行动日志，返回成本、受益额和新声誉。"
+msgstr ""
+"Updates payoffs and donor reputation, then logs the action. Returns the cost, benefit and new"
+" reputation."
+
+#: ../../env_modules/reference.rst:446
+msgid "``get_top_agent_summary``"
+msgstr "``get_top_agent_summary``"
+
+#: ../../env_modules/reference.rst:447
+msgid "``top_k`` 取前几名，默认 5"
+msgstr "``top_k`` number of top earners, default 5."
+
+#: ../../env_modules/reference.rst:448
+msgid "按收益降序列出参与者、声誉和最近行动。"
+msgstr "Players ranked by descending payoff, with reputations and recent actions."
+
+#: ../../env_modules/reference.rst:449
+msgid "``get_public_action_log``"
+msgstr "``get_public_action_log``"
+
+#: ../../env_modules/reference.rst:450
+msgid "``limit`` 记录条数上限，默认 20"
+msgstr "``limit`` maximum records, default 20."
+
+#: ../../env_modules/reference.rst:451
+msgid "最近的公开互动记录。"
+msgstr "Recent public interactions."
+
+#: ../../env_modules/reference.rst:452
+msgid "``get_population_size``"
+msgstr "``get_population_size``"
+
+#: ../../env_modules/reference.rst:454
+msgid "种群规模，字段为 ``population_size`` 和 ``Z``。"
+msgstr "Population size in both ``population_size`` and ``Z``."
+
+#: ../../env_modules/reference.rst:455
+msgid "``get_global_statistics``"
+msgstr "``get_global_statistics``"
+
+#: ../../env_modules/reference.rst:457
+msgid "互动次数、合作次数、背叛次数及合作率。"
+msgstr "Interaction, cooperation and defection counts and the cooperation rate."
+
+#: ../../env_modules/reference.rst:458
+msgid "``get_reputation_distribution``"
+msgstr "``get_reputation_distribution``"
+
+#: ../../env_modules/reference.rst:460
+msgid "好声誉和坏声誉的人数及好声誉占比。"
+msgstr "Counts of good and bad reputations and the proportion rated good."
+
+#: ../../env_modules/reference.rst:461
+msgid "``get_agent_history``"
+msgstr "``get_agent_history``"
+
+#: ../../env_modules/reference.rst:462
+msgid "``agent_id`` 参与者编号；``limit`` 记录条数上限，默认 50"
+msgstr "``agent_id`` participant ID. ``limit`` maximum records, default 50."
+
+#: ../../env_modules/reference.rst:463
+msgid "本人作为捐赠者或受赠者参与的最近互动。"
+msgstr "Recent interactions as donor or recipient."
+
+#: ../../env_modules/reference.rst:464
+msgid "``get_strategy_convergence_analysis``"
+msgstr "``get_strategy_convergence_analysis``"
+
+#: ../../env_modules/reference.rst:465
+msgid "``num_periods`` 划分的时期数，默认 3"
+msgstr "``num_periods`` number of intervals, default 3."
+
+#: ../../env_modules/reference.rst:466
+msgid "分期合作趋势、收敛状态和分析。数据不足时标记为 ``insufficient_data``。"
+msgstr ""
+"Cooperation trends by period, convergence status and analysis. Returns ``insufficient_data`` "
+"if too few interactions are available."
+
+msgid "每满一个仿真日结算一次。先按余额计息，再发放收入、按分档税率扣税并扣除消费。跨档时只有超出分界点的收入按下一档税率计税。"
+msgstr "Accounts settle after each full simulation day. Interest accrues on the opening balance. Income is then credited, and tax and consumption are deducted. Only the part of income above a threshold is taxed at the next rate."

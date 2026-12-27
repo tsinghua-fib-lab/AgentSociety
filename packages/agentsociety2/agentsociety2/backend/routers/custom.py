@@ -19,6 +19,7 @@ from agentsociety2.backend.services.custom.generator import CustomModuleJsonGene
 # agentsociety2 是一个 Python 包，通过 import 使用
 from agentsociety2.backend.services.custom.scanner import CustomModuleScanner
 from agentsociety2.backend.services.custom.script_generator import SafeModuleTester
+from agentsociety2.backend.services.module_catalog import module_catalog
 from agentsociety2.logger import get_logger
 from agentsociety2.registry import (
     get_registered_agent_modules,
@@ -398,70 +399,14 @@ async def list_custom_modules():
     :raises HTTPException: 500 - 获取列表失败
     """
     try:
-        registry = get_registry()
-        workspace_path = os.getenv("WORKSPACE_PATH")
-        if workspace_path and not registry._custom_loaded:
-            try:
-                await asyncio.to_thread(
-                    scan_and_register_custom_modules,
-                    resolve_workspace_root(workspace_path),
-                    registry,
-                )
-            except Exception as exc:
-                logger.warning(f"[Custom Modules] Auto-load before list failed: {exc}")
-
-        result = {"agents": [], "envs": []}
-
-        # 从注册表获取自定义 Agent
-        for agent_type, agent_class in get_registered_agent_modules():
-            if getattr(agent_class, "_is_custom", False):
-                try:
-                    description = agent_class.description()
-                except Exception:
-                    description = f"{agent_class.__name__}: {agent_class.__doc__ or 'No description available'}"
-                try:
-                    init_description = agent_class.init_description()
-                except Exception:
-                    init_description = ""
-
-                result["agents"].append(
-                    {
-                        "type": agent_type,
-                        "class_name": agent_class.__name__,
-                        "description": description,
-                        "init_description": init_description,
-                        "is_custom": True,
-                    }
-                )
-
-        # 从注册表获取自定义环境模块
-        for module_type, env_class in get_registered_env_modules():
-            if getattr(env_class, "_is_custom", False):
-                try:
-                    description = env_class.description()
-                except Exception:
-                    description = f"{env_class.__name__}: {env_class.__doc__ or 'No description available'}"
-                try:
-                    init_description = env_class.init_description()
-                except Exception:
-                    init_description = ""
-
-                result["envs"].append(
-                    {
-                        "type": module_type,
-                        "class_name": env_class.__name__,
-                        "description": description,
-                        "init_description": init_description,
-                        "is_custom": True,
-                    }
-                )
-
+        agents = await module_catalog("agent", custom_only=True)
+        envs = await module_catalog("env_module", custom_only=True)
         return ListResponse(
             success=True,
-            agents=result["agents"],
-            envs=result["envs"],
-            total_agents=len(result["agents"]),
-            total_envs=len(result["envs"]),
+            agents=list(agents.values()),
+            envs=list(envs.values()),
+            total_agents=len(agents),
+            total_envs=len(envs),
         )
     except HTTPException:
         raise
@@ -547,61 +492,13 @@ async def list_available_classes(
     :raises HTTPException: 500 - 获取类列表失败
     """
     try:
-        registry = get_registry()
-
-        # 扫描自定义模块（如果请求）
-        if include_custom:
-            try:
-                await asyncio.to_thread(
-                    scan_and_register_custom_modules,
-                    resolve_workspace_root(workspace_path),
-                    registry,
-                )
-            except Exception as e:
-                logger.warning(f"Failed to scan custom modules: {e}")
-
-        # 获取所有已注册的Agent类
-        agents = {}
-        for agent_type, agent_class in get_registered_agent_modules():
-            try:
-                description = agent_class.description()
-            except Exception:
-                description = f"{agent_class.__name__}: {agent_class.__doc__ or 'No description available'}"
-            try:
-                init_description = agent_class.init_description()
-            except Exception:
-                init_description = ""
-
-            agents[agent_type] = {
-                "type": agent_type,
-                "class_name": agent_class.__name__,
-                "description": description,
-                "init_description": init_description,
-                "is_custom": getattr(agent_class, "_is_custom", False),
-            }
-
-        # 获取所有已注册的Env Module类
-        env_modules = {}
-        for module_type, env_class in get_registered_env_modules():
-            try:
-                description = env_class.description()
-            except Exception:
-                description = f"{env_class.__name__}: {env_class.__doc__ or 'No description available'}"
-            try:
-                init_description = env_class.init_description()
-            except Exception:
-                init_description = ""
-
-            env_modules[module_type] = {
-                "type": module_type,
-                "class_name": env_class.__name__,
-                "description": description,
-                "init_description": init_description,
-                "is_custom": getattr(env_class, "_is_custom", False),
-            }
-
-        # 加载预填充参数，标记哪些类已配置
         workspace = resolve_workspace_root(workspace_path)
+        if include_custom:
+            # 此接口原有的工作区重扫语义由注册中心首次访问时完成。
+            get_registry().set_workspace(workspace)
+        agents = await module_catalog("agent", include_custom=include_custom)
+        env_modules = await module_catalog("env_module", include_custom=include_custom)
+
         prefill_file = resolve_under_root(
             workspace, ".agentsociety", "prefill_params.json"
         )

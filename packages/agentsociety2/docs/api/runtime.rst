@@ -23,6 +23,10 @@ LLM 连接与并发
    :members: call, take_token_stats
    :no-special-members:
 
+.. autoexception:: agentsociety2.config.llm_dispatcher.LLMDispatchError
+   :no-members:
+   :no-special-members:
+
 .. autoclass:: agentsociety2.config.llm_dispatcher.AdaptiveSemaphore
    :no-members:
    :no-special-members:

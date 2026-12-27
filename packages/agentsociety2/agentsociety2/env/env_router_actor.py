@@ -64,9 +64,7 @@ def get_env_router_actor_class(max_concurrency: int = 1) -> Any:
             from agentsociety2.registry import get_registered_env_modules, get_registry
 
             if run_dir is not None:
-                custom_root = Path(run_dir)
-                if (custom_root / "custom").is_dir():
-                    get_registry().set_workspace(custom_root)
+                get_registry().bind_run(Path(run_dir))
 
             env_type_map = dict(get_registered_env_modules())
             env_modules = []
@@ -102,14 +100,14 @@ def get_env_router_actor_class(max_concurrency: int = 1) -> Any:
                 if sink is not None:
                     self._router.set_trace_sink(sink)
 
-        async def init(self, start_datetime: datetime) -> bool:
+        async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
             from agentsociety2.society.provenance import apply_seed_from_env
 
             apply_seed_from_env()
             if self._replay_proxy is not None:
                 self._router.set_replay_writer(self._replay_proxy)
             # RouterBase.init 会先跑各模块 init() 再恢复 checkpoint（resume）。
-            return await self._router.init(start_datetime)
+            return await self._router.init(start_datetime, resume=resume)
 
         async def to_workspaces(self) -> None:
             """把各 env 模块状态写入 workspace（每步）。"""

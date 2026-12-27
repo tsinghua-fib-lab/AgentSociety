@@ -185,6 +185,49 @@ def test_skill_exports_keep_module_identity():
 
     assert set(skills.__all__) <= set(dir(skills))
     for name in skills.__all__:
-        assert getattr(skills, name) is importlib.import_module(f"agentsociety2.skills.{name}")
+        assert getattr(skills, name) is importlib.import_module(
+            f"agentsociety2.skills.{name}"
+        )
     with pytest.raises(AttributeError):
         _ = skills.unknown_export
+
+
+def test_reused_worker_scopes_custom_agents_to_one_run(tmp_path, monkeypatch):
+    """同一实验复用类，切换实验不得沿用上次的自定义类。"""
+    from agentsociety2.agent.runner import _resolve_agent_class
+    from agentsociety2.registry import ModuleRegistry, base
+
+    monkeypatch.setattr(ModuleRegistry, "_instance", None)
+    monkeypatch.setattr(base, "_registry", None)
+    monkeypatch.setenv("WORKSPACE_PATH", str(tmp_path / "default"))
+    monkeypatch.setitem(sys.modules, "custom_agent_CounterAgent", None)
+
+    def write_agent(root, label):
+        directory = root / "custom" / "agents"
+        directory.mkdir(parents=True)
+        (directory / "counter.py").write_text(
+            "from agentsociety2 import PersonAgent\n"
+            "class CounterAgent(PersonAgent):\n"
+            f"    label = {label!r}\n",
+            encoding="utf-8",
+        )
+
+    def resolve(root):
+        return _resolve_agent_class("CounterAgent", str(root / "agents"))
+
+    first, second, empty = (tmp_path / name for name in ("a", "b", "empty"))
+    write_agent(first, "A")
+    write_agent(second, "B")
+    original = resolve(first)
+    assert original.label == "A"
+    assert resolve(first) is original
+    assert resolve(second).label == "B"
+    with pytest.raises(ValueError, match="not found in registry"):
+        resolve(empty)
+    assert resolve(first).label == "A"
+    write_agent(tmp_path / "default", "shared")
+    assert resolve(empty).label == "shared"
+    assert resolve(first / "runs" / "r1").label == "A"
+    nested = first / "runs" / "r2"
+    write_agent(nested, "nested")
+    assert resolve(nested).label == "nested"

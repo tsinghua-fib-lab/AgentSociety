@@ -615,3 +615,21 @@ async def test_social_media_roundtrip(tmp_path):
     assert isinstance(m2._comments, defaultdict)
     # 推荐器在无 model_path 时也正常构造（轻量 fallback）
     assert m2._rec_engine is not None
+
+
+@pytest.mark.asyncio
+async def test_resume_requires_snapshots_only_for_persistent_modules(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "env"
+    start = datetime(2025, 1, 1)
+    router = _stub_router([PrisonersDilemmaEnv(), EconomySpace([]), _BareEnv()])
+    router.bind_env_workspaces(root, ["game", "economy", "stateless"])
+    assert not await router.init(start)
+    await router.to_workspaces()
+    assert await router.init(start, resume=True)
+    (root / "economy" / _STATE_FILE).unlink()
+    with pytest.raises(RuntimeError, match="Missing environment checkpoint"):
+        await router.init(start, resume=True)
+    monkeypatch.setattr(Config, "ENV_RESTORE_ALLOW_FRESH", True)
+    assert await router.init(start, resume=True)

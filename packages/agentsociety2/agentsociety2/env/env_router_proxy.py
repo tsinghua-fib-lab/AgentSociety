@@ -152,14 +152,15 @@ class EnvRouterProxy:
             timeout=_env_call_timeout("AGENTSOCIETY_ENV_ASK_TIMEOUT", 900),
         )
 
-    async def init(self, start_datetime: datetime) -> bool:
+    async def init(self, start_datetime: datetime, *, resume: bool = False) -> bool:
         """初始化远端环境模块并尝试恢复检查点。
 
         :param start_datetime: 仿真起始时间。
+        :param resume: 续跑时要求已实现持久化的环境成功恢复快照。
         :returns: 是否有环境模块从检查点恢复。
         """
         return await _await_actor_call(
-            self._actor.init.remote(start_datetime),
+            self._actor.init.remote(start_datetime, resume=resume),
             operation="init",
             timeout=_env_call_timeout("AGENTSOCIETY_ENV_INIT_TIMEOUT", 300),
         )
@@ -262,10 +263,10 @@ async def create_env_router_proxy(
         kwargs.setdefault(t, {})
 
     run_dir_path = Path(run_dir).resolve() if run_dir is not None else None
-    if run_dir_path is not None and (run_dir_path / "custom").is_dir():
+    if run_dir_path is not None:
         from agentsociety2.registry import get_registry
 
-        get_registry().set_workspace(run_dir_path)
+        get_registry().bind_run(run_dir_path)
 
     type_map = dict(get_registered_env_modules())
     missing = [t for t in types if t not in type_map]
