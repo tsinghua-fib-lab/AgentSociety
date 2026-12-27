@@ -1,5 +1,4 @@
 from collections.abc import Awaitable
-from inspect import signature
 from typing import Any, Literal, TypeVar, overload
 
 from google.protobuf.json_format import MessageToDict, ParseDict
@@ -8,14 +7,6 @@ from google.protobuf.message import Message
 __all__ = ["async_parse", "dict2pb", "parse", "pb2dict"]
 
 T = TypeVar("T", bound=Message)
-
-# protobuf 5 起，输出默认字段的选项改名。每个进程只探测一次。
-_DEFAULT_FIELDS = (
-    {"always_print_fields_with_no_presence": True}
-    if "always_print_fields_with_no_presence" in signature(MessageToDict).parameters
-    else {"including_default_value_fields": True}
-)
-
 
 @overload
 def parse(res: T, dict_return: Literal[True]) -> dict[str, Any]: ...
@@ -56,7 +47,7 @@ def pb2dict(pb: Message) -> dict[str, Any]:
         pb,
         preserving_proto_field_name=True,
         use_integers_for_enums=True,
-        **_DEFAULT_FIELDS,
+        always_print_fields_with_no_presence=True,
     )
 
 
