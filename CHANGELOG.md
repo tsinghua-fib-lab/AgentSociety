@@ -32,6 +32,9 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- 移除仓库根目录对 VS Code 后端端口和编辑器格式的覆盖，保留扩展目录的编译和调试任务。
+- 旧版 Community 0.3.4 使用同仓库的 v1 SDK 1.5.8，改用兼容的 Protobuf、FastEmbed 和 Qdrant。Casdoor 登录保留原有 HTTP 入口，内部调用改用 `await casdoor.exchange_code(code)` 和 `casdoor.subject(token)`。启用认证时必须配置可用的提供方，未启用的部署不受影响。
+
 - CodeGen 进程接收分片消息时只检查新增字节，减少大响应占用事件循环的时间。
 
 - 前端表格组件升级到支持 Ant Design 6 的 Pro Components 3，补齐 WebGPU 依赖，安装时恢复 npm 的同级依赖检查。

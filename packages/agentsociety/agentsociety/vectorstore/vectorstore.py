@@ -1,6 +1,5 @@
 import asyncio
 import uuid
-from typing import Optional
 
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient
@@ -59,7 +58,7 @@ class VectorStore:
     async def add_documents(
         self,
         documents: list[str],
-        extra_tags: Optional[dict] = None,
+        extra_tags: dict | None = None,
     ) -> list[str]:
         """
         Add documents to the vector store with metadata.
@@ -132,44 +131,24 @@ class VectorStore:
         self,
         query: str,
         k: int = 4,
-        filter: Optional[dict] = None,
+        filter: dict | None = None,
     ) -> list[tuple[str, float, dict]]:
+        """查询稀疏向量索引并按相似度降序返回匹配的文档。
+
+        :param query: 检索文本。
+        :param k: 最多返回的结果数。
+        :param filter: 元数据的精确值或数值区间，各条件须同时满足。
+        :returns: 文本、相似度分数和元数据组成的三元组列表。
         """
-        Perform a similarity search for documents related to the given query.
-
-        - **Description**:
-            - Conducts an asynchronous search for the top-k documents most similar to the query text.
-            - Uses FastEmbed to generate query embedding and Qdrant for vector search.
-
-        - **Args**:
-            - `query` (str): The text to look up documents similar to.
-            - `k` (int, optional): The number of top similar contents to return. Defaults to 4.
-            - `fetch_k` (int, optional): The number of documents to fetch before applying any filters. Defaults to 20.
-            - `filter` (Optional[dict], optional): The filter dict for metadata.
-
-        - **Returns**:
-            - `list[tuple[str, float, dict]]`: List of tuples containing content, score, and metadata.
-        """
-        # Generate query embedding
-        query_embedding = list(self._embeddings.query_embed(query))[0]
-
-        # Prepare filter
-        search_filter = {}
-        if filter is not None:
-            search_filter.update(filter)
-
-        # Create NamedSparseVector for the query
-        named_vector = models.NamedSparseVector(
-            name="text-sparse",
-            vector=models.SparseVector(
-                indices=query_embedding.indices.tolist(),
-                values=query_embedding.values.tolist(),
-            ),
+        query_embedding = next(iter(self._embeddings.query_embed(query)))
+        vector = models.SparseVector(
+            indices=query_embedding.indices.tolist(),
+            values=query_embedding.values.tolist(),
         )
 
         # Perform search
         must_conditions = []
-        for key, value in search_filter.items():
+        for key, value in (filter or {}).items():
             if isinstance(value, dict):
                 must_conditions.append(
                     models.FieldCondition(
@@ -188,16 +167,17 @@ class VectorStore:
                     models.FieldCondition(key=key, match=models.MatchValue(value=value))
                 )
 
-        search_result = self._client.search(
+        search_result = self._client.query_points(
             collection_name=self._collection_name,
-            query_vector=named_vector,
+            query=vector,
+            using="text-sparse",
             limit=k,
             query_filter=models.Filter(must=must_conditions),
         )
 
         # Format results
         results = []
-        for hit in search_result:
+        for hit in search_result.points:
             assert hit.payload is not None
             content = hit.payload.get("content", "")
             score = hit.score
