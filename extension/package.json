@@ -63,7 +63,7 @@
     "onCommand:aiSocialScientist.openApiDocs",
     "onCommand:aiSocialScientist.showGatewayUsage",
     "onCommand:aiSocialScientist.openConfigPage",
-    "onCommand:aiSocialScientist.openHelpPage",
+    "onCommand:aiSocialScientist.openSetupWizard",
     "onCommand:aiSocialScientist.openClaudeCodeConfig",
     "onCommand:aiSocialScientist.openWalkthrough",
     "onCommand:aiSocialScientist.openSkillMarketplace",
@@ -134,8 +134,18 @@
               "markdown": "%walkthrough.step.configure.media%"
             },
             "completionEvents": [
-              "onCommand:aiSocialScientist.openConfigPage",
-              "onCommand:aiSocialScientist.startBackend"
+              "onCommand:aiSocialScientist.openSetupWizard"
+            ]
+          },
+          {
+            "id": "testModel",
+            "title": "%walkthrough.step.testModel.title%",
+            "description": "%walkthrough.step.testModel.description%",
+            "media": {
+              "markdown": "%walkthrough.step.testModel.media%"
+            },
+            "completionEvents": [
+              "onContext:aiSocialScientist.modelSaved"
             ]
           },
           {
@@ -146,18 +156,29 @@
               "markdown": "%walkthrough.step.initProject.media%"
             },
             "completionEvents": [
-              "onCommand:aiSocialScientist.initProject"
+              "onContext:aiSocialScientist.topicReady"
             ]
           },
           {
-            "id": "exploreSkills",
-            "title": "%walkthrough.step.exploreSkills.title%",
-            "description": "%walkthrough.step.exploreSkills.description%",
+            "id": "backend",
+            "title": "%walkthrough.step.backend.title%",
+            "description": "%walkthrough.step.backend.description%",
             "media": {
-              "markdown": "%walkthrough.step.exploreSkills.media%"
+              "markdown": "%walkthrough.step.backend.media%"
             },
             "completionEvents": [
-              "onCommand:aiSocialScientist.openSkillMarketplace"
+              "onContext:aiSocialScientist.backendStarted"
+            ]
+          },
+          {
+            "id": "tools",
+            "title": "%walkthrough.step.tools.title%",
+            "description": "%walkthrough.step.tools.description%",
+            "media": {
+              "markdown": "%walkthrough.step.tools.media%"
+            },
+            "completionEvents": [
+              "stepSelected"
             ]
           },
           {
@@ -172,6 +193,17 @@
             ]
           },
           {
+            "id": "exploreSkills",
+            "title": "%walkthrough.step.exploreSkills.title%",
+            "description": "%walkthrough.step.exploreSkills.description%",
+            "media": {
+              "markdown": "%walkthrough.step.exploreSkills.media%"
+            },
+            "completionEvents": [
+              "onCommand:aiSocialScientist.openSkillMarketplace"
+            ]
+          },
+          {
             "id": "cliAssistants",
             "title": "%walkthrough.step.cliAssistants.title%",
             "description": "%walkthrough.step.cliAssistants.description%",
@@ -180,7 +212,7 @@
             },
             "completionEvents": [
               "onCommand:aiSocialScientist.openClaudeSkillSourcesSettings",
-              "onCommand:aiSocialScientist.openConfigPage"
+              "onCommand:aiSocialScientist.openClaudeCodeConfig"
             ]
           },
           {
@@ -378,16 +410,15 @@
         "icon": "$(settings)"
       },
       {
-        "command": "aiSocialScientist.openHelpPage",
-        "category": "AI Social Scientist",
-        "title": "%command.aiSocialScientist.openHelpPage.title%",
-        "icon": "$(book)"
-      },
-      {
         "command": "aiSocialScientist.openClaudeCodeConfig",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openClaudeCodeConfig.title%",
         "icon": "$(key)"
+      },
+      {
+        "command": "aiSocialScientist.openSetupWizard",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.openSetupWizard.title%"
       },
       {
         "command": "aiSocialScientist.openWalkthrough",
@@ -645,19 +676,9 @@
           "group": "navigation@1"
         },
         {
-          "command": "aiSocialScientist.showGatewayUsage",
-          "when": "view == projectStructureView && workspaceFolderCount > 0",
-          "group": "gateway@1"
-        },
-        {
           "command": "aiSocialScientist.openWalkthrough",
           "when": "view == projectStructureView",
           "group": "help@1"
-        },
-        {
-          "command": "aiSocialScientist.openHelpPage",
-          "when": "view == projectStructureView",
-          "group": "help@2"
         },
         {
           "command": "aiSocialScientist.exportWorkspaceZip",

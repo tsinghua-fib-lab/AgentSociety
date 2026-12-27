@@ -167,7 +167,7 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
           <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
             {t('configPage.coder.hint')}
           </Text>
-          <details className="as-model-endpoint">
+          <details data-guide="coderConnection" className="as-model-endpoint">
             <summary>
               {t(effectiveValues.coderLlmApiBase || effectiveValues.coderLlmApiKey
                 ? 'configPage.llm.customConnection'
@@ -209,7 +209,7 @@ export const AdvancedConfigSection: React.FC<AdvancedConfigSectionProps> = ({
           <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
             {t('configPage.advanced.embedding.hint')}
           </Text>
-          <details className="as-model-endpoint">
+          <details data-guide="vectorConnection" className="as-model-endpoint">
             <summary>
               {t(effectiveValues.embeddingApiBase || effectiveValues.embeddingApiKey
                 ? 'configPage.llm.customConnection'

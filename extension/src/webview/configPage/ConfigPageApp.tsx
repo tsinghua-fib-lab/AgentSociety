@@ -13,6 +13,7 @@ import {
   Tabs,
   Tooltip,
   Dropdown,
+  Switch,
 } from 'antd';
 import { GatewayUsagePanel } from './GatewayUsagePanel';
 import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, MoreOutlined, CompassOutlined, SkinOutlined } from '@ant-design/icons';
@@ -61,12 +62,15 @@ import 'antd/dist/reset.css';
 
 const { Content } = Layout;
 
+function modelListConnection({ llmApiBase, llmApiKey, llmApiType }: ConfigValues): string {
+  return JSON.stringify([llmApiBase?.trim(), llmApiKey, llmApiType || 'openai']);
+}
+
 const DEFAULT_VALUES: ConfigValues = {
   llmApiKey: '',
   backendHost: '127.0.0.1',
   backendPort: 8001,
   pythonPath: '',
-  backendAutoStart: false,
   llmApiBase: 'https://api.openai.com/v1',
   llmModel: 'gpt-5.5',
   llmThinking: '',
@@ -238,6 +242,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     literature: { validating: false, valid: null, error: null },
   });
 
+  const [autoStart, setAutoStart] = React.useState<{ enabled: boolean; workspace: boolean }>();
+  const [updatingAutoStart, setUpdatingAutoStart] = React.useState(false);
   const [backendStatus, setBackendStatus] = React.useState<BackendStatus>({ isRunning: false });
   const [claudeCliStatus, setClaudeCliStatus] = React.useState<ClaudeCodeCliStatus>({ installed: false });
   const [claudeSettingsPath, setClaudeSettingsPath] = React.useState('~/.claude/settings.json');
@@ -251,6 +257,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [gatewayToggling, setGatewayToggling] = React.useState(false);
   const [claudeProviders, setClaudeProviders] = React.useState<import('./aiCliProviderTypes').AiCliProviderRecord[]>([]);
   const modelRequestIds = React.useRef<Record<string, number>>({});
+  // Keep only the current connection in memory across wizard steps.
+  const [defaultModelsConnection, setDefaultModelsConnection] = React.useState('');
   const nextModelRequestId = React.useRef(0);
   const [modelsByProvider, setModelsByProvider] = React.useState<Record<string, ClaudeModelOption[]>>({});
   const [modelsLoadingByProvider, setModelsLoadingByProvider] = React.useState<Record<string, boolean>>({});
@@ -281,7 +289,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [wizardMode, setWizardMode] = React.useState(false);
   const [wizardStep, setWizardStep] = React.useState<WizardStep>('import');
   const [wizardError, setWizardError] = React.useState<string | null>(null);
-  const [needsInit, setNeedsInit] = React.useState(false);
   const [deviceAuth, setDeviceAuth] = React.useState<DeviceAuthState>({ status: 'idle' });
   const [pendingWebImport, setPendingWebImport] = React.useState<PendingWebImport | null>(null);
   const [webImportApplying, setWebImportApplying] = React.useState(false);
@@ -303,6 +310,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     Partial<Record<AdvancedValidationKey, ReturnType<typeof setTimeout>>>
   >({});
   const ADVANCED_CHANGE_VALIDATE_DELAY_MS = 1500;
+  const cancelScheduledValidation = React.useCallback((key: AdvancedValidationKey) => {
+    clearTimeout(advancedKeyValidateTimersRef.current[key]);
+    delete advancedKeyValidateTimersRef.current[key];
+  }, []);
 
   const getDefaultLlmFingerprint = React.useCallback(
     (values = effectiveConfigValues) => modelValidationInput(values),
@@ -425,7 +436,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const handleExitWizard = React.useCallback(() => setWizardMode(false), []);
 
   const openWizard = React.useCallback((step: WizardStep = 'import') => {
-    for (const timer of Object.values(advancedKeyValidateTimersRef.current)) { clearTimeout(timer); }
     setGuideTarget(null);
     setWizardMode(true);
     handleWizardStepChange(step);
@@ -523,9 +533,14 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } as ConfigValues;
 
       if (imported.modelOptions) {
+        const models = toModelOptions(imported.modelOptions.openaiCompatible);
+        delete modelRequestIds.current[ENV_LLM_SLOT.default];
+        setDefaultModelsConnection(models.length ? modelListConnection(mergedEnvConfig) : '');
+        setModelsLoadingByProvider(prev => ({ ...prev, [ENV_LLM_SLOT.default]: false }));
+        setModelsErrorByProvider(prev => ({ ...prev, [ENV_LLM_SLOT.default]: null }));
         setModelsByProvider((prev) => ({
           ...prev,
-          [ENV_LLM_SLOT.default]: toModelOptions(imported.modelOptions!.openaiCompatible),
+          [ENV_LLM_SLOT.default]: models,
         }));
         if (targets.claude) { setClaudeAvailableModels(toModelOptions(imported.modelOptions.claudeCode)); }
       }
@@ -563,7 +578,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       setPendingWebImport(null);
       setDeviceAuth({ status: 'idle', authPath: imported.authPath });
       if (wizardMode && wizardStep === 'import') {
-        handleWizardStepChange('simulation');
+        handleWizardStepChange('credentials');
       }
       notification.success({
         message: t('configPage.webImport.success'),
@@ -748,33 +763,16 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [handleFetchProviderModels]
   );
 
+  const currentConnection = modelListConnection(effectiveConfigValues);
   const handleFetchDefaultLlmModels = React.useCallback(() => {
+    setDefaultModelsConnection(currentConnection);
     handleFetchEnvModels(
       ENV_LLM_SLOT.default,
       effectiveConfigValues.llmApiBase,
       effectiveConfigValues.llmApiKey,
       effectiveConfigValues.llmApiType || 'openai'
     );
-  }, [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmApiType, handleFetchEnvModels]);
-
-  const providerModelsFetchedRef = React.useRef(new Set<string>());
-
-  React.useEffect(() => {
-    for (const provider of claudeProviders) {
-      if (!provider.apiKey?.trim() || !provider.baseUrl?.trim()) {
-        continue;
-      }
-      if (provider.authMode === 'subscription') {
-        continue;
-      }
-      const fingerprint = `${provider.id}::${provider.baseUrl.trim()}::${provider.apiKey.slice(-4)}`;
-      if (providerModelsFetchedRef.current.has(fingerprint)) {
-        continue;
-      }
-      providerModelsFetchedRef.current.add(fingerprint);
-      handleFetchProviderModels(provider.id, provider.baseUrl, provider.apiKey, provider.apiKind);
-    }
-  }, [claudeProviders, handleFetchProviderModels]);
+  }, [currentConnection, effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmApiType, handleFetchEnvModels]);
 
   const handleCheckClaudeProvider = React.useCallback(
     (baseUrl: string, apiKey: string, apiKind?: 'anthropic' | 'openai') => {
@@ -985,6 +983,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     (key: AdvancedValidationKey, options?: { silent?: boolean; manual?: boolean }) => {
       const silent = options?.silent ?? !options?.manual;
       const manual = options?.manual ?? false;
+      cancelScheduledValidation(key);
       if (!manual && isStillValid(key)) {
         return;
       }
@@ -994,7 +993,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       }
       submitValidation(key, configValues, { silent });
     },
-    [getConfigValuesForValidation, isStillValid, submitValidation]
+    [cancelScheduledValidation, getConfigValuesForValidation, isStillValid, submitValidation]
   );
 
   const handleValidate = (llmType: string) => {
@@ -1013,13 +1012,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     submitValidation('default', getConfigValuesForValidation(), { silent: false });
   }, [getConfigValuesForValidation, submitValidation]);
 
-  const maybeAdvanceWizardAfterDefaultValidation = React.useCallback(() => {
-    if (!wizardMode || wizardStep !== 'simulation') {
-      return;
-    }
-    handleWizardStepChange('save');
-  }, [handleWizardStepChange, wizardMode, wizardStep]);
-
   React.useEffect(() => {
     if (!workspaceInfo.hasWorkspace) {
       return;
@@ -1035,6 +1027,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       if (prev === undefined) {
         advancedKeyPrevFingerprintRef.current[key] = fingerprint;
         continue;
+      }
+      if (prev !== fingerprint || wizardMode || guideTarget) {
+        cancelScheduledValidation(key);
       }
       if (prev === fingerprint) {
         continue;
@@ -1069,15 +1064,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       });
 
       if (wizardMode || guideTarget) { continue; }
-      const existingTimer = advancedKeyValidateTimersRef.current[key];
-      if (existingTimer) {
-        clearTimeout(existingTimer);
-      }
       advancedKeyValidateTimersRef.current[key] = setTimeout(() => {
         validateAdvancedItem(key, { silent: true });
       }, ADVANCED_CHANGE_VALIDATE_DELAY_MS);
     }
   }, [
+    cancelScheduledValidation,
     getConfigValuesForValidation,
     validateAdvancedItem,
     guideTarget,
@@ -1289,7 +1281,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setPendingWebImport(null);
           setDeviceAuth({ status: 'idle', authPath });
           if (wizardMode && wizardStep === 'import') {
-            handleWizardStepChange('simulation');
+            handleWizardStepChange('credentials');
           }
           notification.success({
             message: t('configPage.webImport.success'),
@@ -1375,6 +1367,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             },
           }));
         }
+      } else if (message.command === 'openSetupWizard') {
+        if (!wizardMode && !guideTarget) { openWizard(); }
       } else if (message.command === 'navigateAdvanced') {
         const tab = message.tab ?? 'models';
         handleExitWizard();
@@ -1382,6 +1376,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'workspaceInfo') {
         const info = (message.workspaceInfo || { hasWorkspace: false }) as WorkspaceInfo;
         setWorkspaceInfo(info);
+      } else if (message.command === 'backendAutoStart') {
+        setAutoStart({ enabled: message.enabled, workspace: message.workspace });
+        setUpdatingAutoStart(false);
+        if (message.error) {
+          notification.error({ message: t('configPage.backend.autoStartFailed'), description: message.error });
+        }
       } else if (message.command === 'backendStatus') {
         setBackendStatus(message.backendStatus || { isRunning: false });
       } else if (message.command === 'claudeSaveResult') {
@@ -1405,7 +1405,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           baseUrl?: string;
         };
         const pid = msg.providerId;
-        if (!pid || msg.requestId !== modelRequestIds.current[pid]) {
+        if (!pid || msg.requestId === undefined || msg.requestId !== modelRequestIds.current[pid]) {
           return;
         }
         setModelsLoadingByProvider((prev) => ({ ...prev, [pid]: false }));
@@ -1452,8 +1452,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setSavedEnvConfig({ ...effectiveConfigRef.current });
           setEnvDraftOverrides({});
           if (wizardMode && wizardStep === 'save') {
-            setNeedsInit(!!msg.needsInit);
-            handleWizardStepChange('backend');
+            setWorkspaceInfo(prev => ({ ...prev, hasTopic: !msg.needsInit }));
+            handleWizardStepChange(msg.needsInit ? 'topic' : 'backend');
             if (startAfterSave && !msg.needsInit && !backendStatus.isRunning) {
               setStartingBackend(true);
               vscode.postMessage({ command: 'startSavedBackend' });
@@ -1492,8 +1492,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'projectInitializationResult') {
         const msg = message as { success?: boolean; error?: string };
         setLoading(false);
-        setNeedsInit(!msg.success);
-        setWizardError(msg.success ? null : msg.error || t('configPage.setupGuide.initPending'));
+        if (msg.success) {
+          setWorkspaceInfo(prev => ({ ...prev, hasTopic: true }));
+          handleWizardStepChange('backend');
+        } else {
+          setWizardError(msg.error || t('configPage.setupGuide.initPending'));
+        }
       } else if (message.command === 'startBackendResult') {
         const msg = message as { success?: boolean; error?: string };
         setStartingBackend(false);
@@ -1501,6 +1505,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         const guidedStart = wizardMode && (wizardStep === 'save' || wizardStep === 'backend');
         if (msg.success) {
           if (guidedStart) {
+            setBackendStatus(prev => ({ ...prev, isRunning: true }));
             handleWizardStepChange('done');
           } else {
             notification.success({
@@ -1531,7 +1536,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         if (msg.success) {
           markValidFingerprint(msg.llmType);
           if (msg.llmType === 'default') {
-            maybeAdvanceWizardAfterDefaultValidation();
             vscode.postMessage({
               command: 'persistDefaultLlmValidation',
               fingerprint: getDefaultLlmFingerprint(),
@@ -1570,7 +1574,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [claudeForm, clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, maybeAdvanceWizardAfterDefaultValidation, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
+  }, [claudeForm, clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, openWizard, guideTarget, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
 
   const handleSave = (startAfterSave = false) => {
     if (loading || startingBackend) { return; }
@@ -1606,7 +1610,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     setWizardError(null);
     vscode.postMessage({
       command: 'saveConfig',
-      guided: wizardMode,
+      guided: wizardMode || !!guideTarget,
       config: values,
     });
   };
@@ -1663,12 +1667,31 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       models={modelsByProvider[ENV_LLM_SLOT.default] ?? []}
       modelsLoading={modelsLoadingByProvider[ENV_LLM_SLOT.default] ?? false}
       modelsError={modelsErrorByProvider[ENV_LLM_SLOT.default] ?? null}
+      modelsMatchConnection={defaultModelsConnection === currentConnection}
       onFetchModels={handleFetchDefaultLlmModels}
       validationState={validationState.default}
       validateDisabledReason={defaultValidateDisabledReason}
       onValidate={() => handleValidate('default')}
       guided={wizardMode && (wizardStep === 'credentials' || wizardStep === 'simulation') ? wizardStep : undefined}
     />
+  );
+
+  const autoStartControl = autoStart && workspaceInfo.hasWorkspace && (
+    <div className="as-backend-auto-start">
+      <div>
+        <strong>{t('configPage.backend.autoStartLabel')}</strong>
+        <span>{t(autoStart.workspace ? 'configPage.backend.workspaceHint' : 'configPage.backend.autoStartHint')}</span>
+      </div>
+      <Switch
+        aria-label={t('configPage.backend.autoStartLabel')}
+        checked={autoStart.enabled}
+        loading={updatingAutoStart}
+        onChange={enabled => {
+          setUpdatingAutoStart(true);
+          vscode.postMessage({ command: 'setBackendAutoStart', enabled });
+        }}
+      />
+    </div>
   );
 
   const wizard = workspaceInfo.hasWorkspace && (
@@ -1680,7 +1703,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       envFile={workspaceInfo.envFilePath || '.env'}
       validation={validationState.default}
       running={backendStatus.isRunning && !startingBackend}
-      needsInit={needsInit}
+      autoStartControl={autoStartControl}
       error={wizardMode ? wizardError : null}
       busy={wizardBusy}
       onStepChange={wizardMode ? handleWizardStepChange : openWizard}
@@ -1696,11 +1719,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         setLoading(true);
         vscode.postMessage({ command: 'initializeProject' });
       }}
-      onSkipInit={() => { setNeedsInit(false); setWizardError(null); }}
       onValidate={handleValidateDefault}
       onOpen={tab => {
-        if (wizardMode && wizardStep === 'done') { handleCompleteWizard(); }
-        else { handleExitWizard(); }
+        handleExitWizard();
         jumpToAdvanced(tab);
         if (!wizardMode) { handleWizardStepChange('import'); }
         setGuideTarget(tab);
@@ -1881,6 +1902,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                           llmModel={defaultLlmModel}
                           defaultValidation={validationState.default}
                           backendStatus={backendStatus}
+                          autoStartControl={autoStartControl}
                           gatewayStatus={aiCliGatewayStatus}
                           gatewayUsageRecords={gatewayUsageRecords}
                           showUsageChart={showUsageChart}

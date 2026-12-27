@@ -38,7 +38,6 @@ async function openView(t, name, { immediateStart = false } = {}) {
     <body class="vscode-light"><div id="root"></div></body></html>`);
   await page.evaluate(immediateStart => {
     window.__AS_LANG__ = 'en-US';
-    window.HELP_CONTENT = '# Guide\n\n- [Settings](command:aiSocialScientist.openConfigPage)\n- [Unknown](command:unregistered)';
     window.requests = [];
     window.acquireVsCodeApi = () => ({
       getState: () => undefined,
@@ -95,15 +94,6 @@ test('runtime skill search trims whitespace and Escape restores the list', async
   await page.getByRole('button', { name: /· survey/ }).press('Enter');
   await page.getByRole('menuitem').last().press('Enter');
   await page.waitForFunction(() => window.requests.some(m => m.type === 'openSkillFolder' && m.payload.path === '/example/survey'));
-});
-
-test('offline help exposes only registered shortcuts to keyboard users', async t => {
-  const page = await openView(t, 'helpPage');
-  await page.getByRole('button', { name: /Settings/ }).press('Space');
-  assert.equal(await page.getByRole('button', { name: /Unknown/ }).count(), 0);
-  assert.deepEqual(await page.evaluate(() => window.requests), [
-    { command: 'openCommand', commandId: 'aiSocialScientist.openConfigPage' },
-  ]);
 });
 
 test('configuration shortcuts survive workspace refresh, and reset requires confirmation', async t => {
@@ -215,6 +205,25 @@ test('model drafts survive tab changes and Python discovery waits for the enviro
   }
 });
 
+test('manual Python validation cancels any scheduled check, even if the reply is slow', async t => {
+  const page = await openView(t, 'configPage');
+  const { pageTabs, python } = require('../src/webview/i18n/locales/en-US.json').configPage;
+  await page.setViewportSize({ width: 950, height: 800 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await page.evaluate(() => {
+    window.postMessage({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } }, '*');
+    window.postMessage({ command: 'initialConfig', config: {} }, '*');
+  });
+  const select = name => page.getByRole('tab', { name, exact: true }).click();
+  await select(pageTabs.specialized);
+  await select(python.title);
+  await page.locator('#pythonPath').fill('/example/python');
+  await page.locator('.as-validate:visible').click();
+  await page.waitForTimeout(1800);
+  const requests = await page.evaluate(() => window.requests.filter(m => m.command === 'validatePython'));
+  assert.equal(requests.length, 1);
+});
+
 test('an unavailable runtime keeps the skill error local and retry restores the list', async t => {
   const page = await openView(t, 'skillMarketplace');
   await page.getByRole('heading', { name: 'survey' }).waitFor();
@@ -254,6 +263,36 @@ test('setup offers direct editing and keeps guided setup optional', async t => {
   assert.equal(await page.evaluate(() => window.requests.some(m => m.command === 'saveConfig')), false);
 });
 
+test('backend auto-start persists independently of drafts and leaves the current service alone', async t => {
+  const page = await openView(t, 'configPage');
+  const strings = require('../src/webview/i18n/locales/en-US.json').configPage;
+  const send = data => page.evaluate(message => window.postMessage(message, '*'), data);
+  const control = page.getByRole('switch', { name: strings.backend.autoStartLabel });
+  const sync = (enabled, error) => send({ command: 'backendAutoStart', enabled, workspace: true, error });
+  await page.setViewportSize({ width: 860, height: 740 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await sync(true);
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
+  await send({ command: 'initialConfig', config: { llmApiKey: 'demo', llmApiBase: 'https://example.invalid/v1' } });
+  await send({ command: 'backendStatus', backendStatus: { isRunning: true, port: 13337 } });
+  await page.getByText(strings.backend.workspaceHint).waitFor();
+  assert.equal(await control.isChecked(), true);
+  await control.click();
+  const changes = () => page.evaluate(() => window.requests.filter(m => m.command === 'setBackendAutoStart'));
+  assert.deepEqual(await changes(), [{ command: 'setBackendAutoStart', enabled: false }]);
+  await sync(true, 'Read-only settings');
+  await page.getByText('Read-only settings').waitFor();
+  assert.equal(await control.isChecked(), true);
+  await control.press('Space');
+  await sync(false);
+  await page.locator('.as-backend-auto-start [aria-checked="false"]').waitFor();
+  await sync(true);
+  await page.locator('.as-backend-auto-start [aria-checked="true"]').waitFor();
+  assert.equal((await changes()).length, 2);
+  const commands = await page.evaluate(() => window.requests.map(m => m.command));
+  assert.ok(!commands.some(m => ['saveConfig', 'startBackend', 'startSavedBackend', 'stopBackend'].includes(m)));
+});
+
 test('wizard keeps failures actionable, saves once and waits for the backend', async t => {
   const page = await openView(t, 'configPage');
   const guide = require('../src/webview/i18n/locales/en-US.json').configPage.setupGuide;
@@ -277,15 +316,21 @@ test('wizard keeps failures actionable, saves once and waits for the backend', a
   const first = await last('validateConfig');
   await send({ ...validation, requestId: first.requestId, success: false, error: 'Key rejected' });
   await page.getByText('Key rejected').waitFor();
+  await page.getByText(guide.failureQuestion).click();
+  await page.getByText(guide.accessHelp).waitFor();
   await button(guide.retry).click();
   const retry = await last('validateConfig');
   assert.notEqual(retry.requestId, first.requestId);
   await send({ ...validation, requestId: retry.requestId, success: true });
+  await page.getByText(guide.checkedHint).waitFor();
+  assert.equal(await last('saveConfig'), undefined);
+  await button(guide.review).click();
   await page.getByText(guide.saveTitle).waitFor();
   assert.equal((await page.locator('body').innerText()).includes('dummy-key'), false);
   await button(guide.actionSave).click();
   const save = await last('saveConfig');
   assert.equal(save.guided, true);
+  assert.ok(!('backendAutoStart' in save.config));
   assert.equal(save.config.llmApiKey, 'dummy-key');
   await send({ command: 'saveResult', success: false, error: 'Cannot write file' });
   await page.getByText('Cannot write file').waitFor();
@@ -311,6 +356,54 @@ test('wizard keeps failures actionable, saves once and waits for the backend', a
   assert.ok(await last('markInitialSetupCompleted'));
 });
 
+test('recommended setup reviews credentials, resumes from Quick Start and tracks deferred tasks', async t => {
+  const page = await openView(t, 'configPage');
+  const { setupGuide: guide, webImport } = require('../src/webview/i18n/locales/en-US.json').configPage;
+  const button = name => page.getByRole('button', { name });
+  const send = data => page.evaluate(message => window.postMessage(message, '*'), data);
+  await page.setViewportSize({ width: 820, height: 720 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await send({ command: 'openSetupWizard' });
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } });
+  await send({ command: 'initialConfig', config: {} });
+  await button(webImport.button).click();
+  await send({ command: 'webConfigImported', config: {
+    llmModel: 'example-model', llmApiBase: 'https://example.invalid/v1', llmApiKey: 'dummy-key',
+  }, modelOptions: { openaiCompatible: ['example-model'], claudeCode: [] } });
+  await page.getByRole('dialog').getByRole('button', { name: webImport.confirmApply }).click();
+  await page.getByText(guide.credentialsReady).waitFor();
+  assert.equal(await page.locator('#llmApiKey').getAttribute('type'), 'password');
+  await button(guide.chooseModel).click();
+  await page.locator('.as-guide .ant-tag-success').waitFor();
+  assert.equal(await page.evaluate(() => window.requests.some(m => m.command === 'fetchClaudeModels')), false);
+  await send({ command: 'openSetupWizard' });
+  await button(guide.actionValidate).click();
+  const { requestId } = await page.evaluate(() => window.requests.findLast(m => m.command === 'validateConfig'));
+  await send({ command: 'validationResult', llmType: 'default', requestId, success: true });
+  await button(guide.review).click();
+  await button(guide.actionSave).click();
+  await send({ command: 'saveResult', success: true, needsInit: true });
+  await send({ command: 'backendAutoStart', enabled: false, workspace: false });
+  await button(guide.later).click();
+  const toggle = page.locator('.as-guide .as-backend-auto-start [role="switch"]');
+  await toggle.click();
+  assert.deepEqual(await page.evaluate(() => window.requests.findLast(m => m.command === 'setBackendAutoStart')),
+    { command: 'setBackendAutoStart', enabled: true });
+  await send({ command: 'backendAutoStart', enabled: true, workspace: false });
+  await button(guide.python).click();
+  await page.locator('.as-walkthrough').getByRole('button', { name: guide.returnWizard }).click();
+  assert.equal(await toggle.isChecked(), true);
+  await button(guide.laterStart).click();
+  await page.getByText(guide.topicLater).waitFor();
+  await page.getByText(guide.backendLater).waitFor();
+  assert.equal(await page.locator('.as-guide-topics button:visible').count(), 6);
+  await button(guide.topicLabel).click();
+  await button(guide.initialize).waitFor();
+  const messages = await page.evaluate(() => window.requests.map(m => m.command));
+  assert.equal(messages.filter(m => m === 'validateConfig').length, 1);
+  assert.ok(!messages.some(m => ['startSavedBackend', 'initializeProject', 'markInitialSetupCompleted'].includes(m)));
+});
+
 test('wizard reuses a verified connection and does not restart an existing backend', async t => {
   const page = await openView(t, 'configPage');
   const strings = require('../src/webview/i18n/locales/en-US.json').configPage;
@@ -327,8 +420,10 @@ test('wizard reuses a verified connection and does not restart an existing backe
   await button(strings.more).click();
   await page.getByText(guide.rerunWizard, { exact: true }).click();
   await button(guide.useCurrent).click();
+  await page.getByText(guide.credentialsReady).waitFor();
+  await button(guide.chooseModel).click();
   await button(guide.review).click();
-  await button(guide.actionPrev).click();
+  await page.locator('.as-guide-actions').getByRole('button', { name: guide.actionPrev }).click();
   await button(guide.review).click();
   await button(guide.actionSave).click();
   await send({ command: 'saveResult', success: true, needsInit: false });
@@ -407,7 +502,12 @@ test('gateway provider drafts survive pagination and usage loads on demand', asy
   assert.equal(bounds.length, 3);
   assert.ok(bounds.every(box => box.top < bounds[0].bottom && box.bottom > bounds[0].top));
   const editWidth = (await edit.boundingBox()).width;
+  const queriedProviders = () => page.evaluate(() =>
+    window.requests.filter(m => m.command === 'fetchClaudeModels').map(m => m.providerId));
+  assert.deepEqual(await queriedProviders(), []);
   await edit.click();
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'fetchClaudeModels'));
+  assert.deepEqual(await queriedProviders(), ['0']);
   const close = list.getByRole('button', { name: claudeCodeConfig.providerCloseEditor }).first();
   assert.equal((await close.boundingBox()).width, editWidth);
   const name = list.getByPlaceholder(claudeCodeConfig.providerNamePlaceholder);
@@ -501,13 +601,21 @@ test('provider help stays optional and switching providers keeps wizard fields i
     await menu.locator('.ant-select-item-option-content').filter({ hasText: label }).click();
     await page.waitForFunction(expected =>
       document.querySelector('.as-provider-picker .ant-select-content')?.title === expected, label);
-    await page.getByText(guide.keyHint, { exact: true }).waitFor();
+    await page.getByText(label === llm.presetCustom ? guide.baseHint : guide.keyHint, { exact: true }).waitFor();
     assert.equal(await page.locator('.as-guide .ant-alert:visible').count(), 0);
   };
   await choose(llm.presetDeepseek);
   const fields = page.locator('.as-model-credentials');
   const y = await fields.evaluate(row => row.offsetTop);
   const width = (await provider.boundingBox()).width;
+  for (const label of [llm.presetZhipu, llm.presetMoonshot, llm.presetMinimax, llm.presetSiliconflow,
+    llm.presetOpenrouter, llm.presetCustom, llm.presetOpenai]) {
+    await key.fill('previous-provider-key');
+    await choose(label);
+    assert.equal(await key.inputValue(), '');
+    assert.equal(await fields.evaluate(row => row.offsetTop), y);
+    assert.equal((await provider.boundingBox()).width, width);
+  }
   await choose(llm.presetBailian);
   assert.equal(await fields.evaluate(row => row.offsetTop), y);
   assert.equal((await provider.boundingBox()).width, width);
@@ -526,10 +634,81 @@ test('provider help stays optional and switching providers keeps wizard fields i
   await page.getByText(guide.credentialsReady).waitFor();
   await page.getByRole('button', { name: guide.chooseModel }).click();
   await page.getByText(guide.modelHint).waitFor();
-  await page.getByRole('button', { name: guide.actionPrev }).click();
+  await page.locator('.as-guide-actions').getByRole('button', { name: guide.actionPrev }).click();
   assert.equal(await key.inputValue(), 'example-key');
   assert.equal(await provider.locator('.ant-select-content').getAttribute('title'), llm.presetFiblab);
   assert.equal(await page.getByText(guide.keyHint).count(), 0);
+});
+
+test('model list follows credentials, ignores late replies and supports refresh across steps', async t => {
+  const page = await openView(t, 'configPage');
+  const { setupGuide: guide, llm } = require('../src/webview/i18n/locales/en-US.json').configPage;
+  await page.setViewportSize({ width: 980, height: 780 });
+  const send = data => page.evaluate(msg => window.postMessage(msg, '*'), data);
+  const button = name => page.getByRole('button', { name });
+  const back = page.locator('.as-guide-actions').getByRole('button', { name: guide.actionPrev });
+  const requests = () => page.evaluate(() => window.requests.filter(m => m.command === 'fetchClaudeModels'));
+  const reply = ({ providerId, requestId }, id) =>
+    send({ command: 'claudeModelsResult', providerId, requestId, success: true, models: [{ id }] });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await send({ command: 'initialConfig', config: { llmApiBase: 'https://example.invalid/v1' } });
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true } });
+  await button(guide.actionManual).click();
+  for (const key of ['first-same', 'second-same']) {
+    await page.locator('#llmApiKey').fill(key);
+    await button(guide.chooseModel).click();
+    await page.waitForFunction(k => window.requests.some(m => m.command === 'fetchClaudeModels' && m.apiKey === k), key);
+    if (key === 'first-same') await back.click();
+  }
+  const [first, second] = await requests();
+  await reply(second, 'current-model');
+  await reply(first, 'obsolete-model');
+  await page.locator('.as-guide .ant-tag-success').waitFor();
+  await back.click();
+  await button(guide.chooseModel).click();
+  await page.locator('#llmModel').click();
+  const menu = page.locator('.ant-select-dropdown:visible .ant-select-item-option');
+  await menu.getByText('current-model', { exact: true }).click();
+  await button(llm.fetchModels).click();
+  assert.equal((await requests()).length, 3);
+  await reply((await requests())[2], 'updated-model');
+  await page.locator('#llmModel').click();
+  await menu.getByText('updated-model', { exact: true }).click();
+});
+
+test('advanced model choices preserve the format and enforce temperature limits', async t => {
+  const page = await openView(t, 'configPage');
+  const { thinking, pageTabs } = require('../src/webview/i18n/locales/en-US.json').configPage;
+  await page.setViewportSize({ width: 950, height: 800 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestConfig'));
+  await page.evaluate(() => {
+    window.postMessage({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasCompletedInitialSetup: true } }, '*');
+    window.postMessage({ command: 'initialConfig', config: {} }, '*');
+  });
+  await page.getByRole('tab', { name: pageTabs.simulation, exact: true }).click();
+  await page.getByText(thinking.advanced, { exact: true }).click();
+  const panel = page.locator('.as-model-options:visible');
+  for (const mode of [thinking.on, thinking.off, thinking.inheritDefault]) {
+    await panel.getByText(mode, { exact: true }).first().click();
+    await panel.locator('.ant-segmented-item-selected').getByText(mode, { exact: true }).waitFor();
+  }
+  const temperature = panel.locator('#llmTemperature');
+  for (const value of ['-0.1', '0', '2.1', '2', 'abc', '']) {
+    await temperature.fill(value);
+    await panel.getByText(thinking.temperatureRange).waitFor({ state: ['0', '2', ''].includes(value) ? 'hidden' : 'visible' });
+  }
+  const choose = async (id, label) => {
+    await panel.locator('#' + id).click();
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').getByText(label, { exact: true }).click();
+  };
+  for (const format of ['thinking.type', 'enable_thinking', 'chat_template_kwargs.enable_thinking', thinking.standard, 'reasoning.enabled']) {
+    await choose('llmThinkingFormat', format);
+  }
+  await choose('llmApiType', 'Anthropic Messages');
+  await panel.locator('#llmThinkingFormat').waitFor({ state: 'hidden' });
+  await choose('llmApiType', 'OpenAI Chat Completions');
+  await panel.getByText('reasoning.enabled', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 950);
 });
 
 test('model help explains blocked validation on demand and clears outdated fetch errors', async t => {
@@ -590,15 +769,20 @@ test('guide explains manual setup and opens each optional setting without saving
     await page.locator('.as-guide').waitFor({ state: 'hidden' });
     await page.getByRole('tab', { name: label, selected: true }).first().waitFor();
     const tour = page.locator('.as-walkthrough');
-    await tour.getByText('1 / 3', { exact: false }).waitFor();
-    await page.locator('.as-guide-highlight:visible').first().waitFor();
-    if (topic === 'models') await button(strings.coder.customize).click();
+    const total = ['models', 'embedding'].includes(topic) ? 5 : 4;
     const next = tour.getByRole('button', { name: guide.next, exact: true });
-    await next.click();
-    await tour.getByText('2 / 3', { exact: false }).waitFor();
-    if (topic === 'easypaper' || topic === 'claude') {
+    for (let n = 1; n <= total - 2; n++) {
+      await tour.getByText(`${n} / ${total}`, { exact: false }).waitFor();
+      await page.locator('.as-guide-highlight:visible').first().waitFor();
+      if (n === 1 && topic === 'models') {
+        assert.equal(await next.isDisabled(), true);
+        await button(strings.coder.customize).click();
+      }
       await next.click();
-    } else {
+    }
+    await tour.getByText(`${total - 1} / ${total}`, { exact: false }).waitFor();
+    await page.locator('.as-guide-highlight:visible').first().waitFor();
+    if (topic !== 'easypaper' && topic !== 'claude') {
       await tour.getByText(guide.actions.validate[topic], { exact: true }).waitFor();
       const validate = page.locator('.as-validate:visible').first();
       const last = () => page.evaluate(() => window.requests.findLast(m => m.command.startsWith('validate')));
@@ -615,11 +799,13 @@ test('guide explains manual setup and opens each optional setting without saving
         request = await last();
         assert.notEqual(request.requestId, result.requestId);
         await send(result);
-        await tour.getByText('2 / 3', { exact: false }).waitFor();
+        await tour.getByText(guide.actions.validate.python, { exact: true }).waitFor();
       }
       await send({ ...result, requestId: request.requestId });
+      await tour.getByText(guide.actions.verified).waitFor();
     }
-    await tour.getByText('3 / 3', { exact: false }).waitFor();
+    await next.click();
+    await tour.getByText(`${total} / ${total}`, { exact: false }).waitFor();
     await page.locator('.as-guide-highlight:visible').first().waitFor();
     await tour.getByRole('button', { name: guide.returnWizard }).click();
     await button(guide.exitWizard).click();
@@ -749,6 +935,7 @@ test('guided save and start waits for a successful write and checks the topic ag
   await button(guide.actionValidate).click();
   const validation = await page.evaluate(() => window.requests.find(m => m.command === 'validateConfig'));
   await send({ command: 'validationResult', llmType: 'default', requestId: validation.requestId, success: true });
+  await button(guide.review).click();
   await button(strings.saveAndStart).click();
   assert.equal(await count('startSavedBackend'), 0);
   await send({ command: 'saveResult', success: false, error: 'Cannot write' });
@@ -758,7 +945,10 @@ test('guided save and start waits for a successful write and checks the topic ag
   await send({ command: 'saveResult', success: true, needsInit: true });
   await button(guide.initialize).waitFor();
   assert.equal(await count('startSavedBackend'), 0);
-  await button(guide.actionPrev).click();
+  await page.locator('.as-guide-actions').getByRole('button', { name: guide.actionPrev }).click();
+  assert.equal(await button(strings.saveAndStart).count(), 0);
+  // The shortcut is available again only after the topic exists.
+  await send({ command: 'workspaceInfo', workspaceInfo: { hasWorkspace: true, hasTopic: true } });
   await button(strings.saveAndStart).click();
   await send({ command: 'saveResult', success: true, needsInit: false });
   await page.getByText(guide.doneTitle).waitFor();
@@ -841,4 +1031,70 @@ test('JSONL searches all records before expansion and copies in line format', as
   assert.equal(await page.locator('details').count(), 201);
   await page.locator('#copyBtn').click();
   assert.equal(await page.evaluate(() => window.copied), rows.map(row => JSON.stringify(row)).join('\n'));
+});
+
+async function participantPage(t, pairs) {
+  const page = await openView(t, 'initConfig');
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'requestData'));
+  await page.evaluate(rows => window.postMessage({ command: 'initialData', version: 2, text: JSON.stringify({
+    agents: [{ agent_id: 1, agent_type: 'Resident', kwargs: { name: 'Participant 1' } }],
+    env_modules: [{ module_type: 'SimpleSocialSpace', kwargs: {
+      agent_id_name_pairs: rows, extra: [5, 'text', false],
+    } }],
+  }) }, '*'), pairs);
+  await page.getByText('SimpleSocialSpace', { exact: true }).click();
+  await page.getByRole('button', { name: 'Add participant' }).waitFor();
+  return page;
+}
+
+test('participants keep ID, name and one delete action aligned and save intact pairs', async t => {
+  const pairs = Array.from({ length: 4 }, (_, i) => [i + 1, 'Participant ' + (i + 1)]);
+  const page = await participantPage(t, pairs);
+  const rows = page.locator('.as-participant-row:not(.as-participant-labels)');
+  assert.equal(await rows.count(), 4);
+  assert.equal(await rows.locator('button').count(), 4);
+  await page.getByLabel('Participant name, row 4').fill('Long name '.repeat(18));
+  for (const width of [680, 960, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const positions = await rows.evaluateAll(items => items.map(el =>
+      [...el.querySelectorAll('input,button')].map(control => {
+        const rect = control.getBoundingClientRect();
+        return [rect.x, rect.y + rect.height / 2];
+      })));
+    for (const row of positions) {
+      assert.equal(row.length, 3);
+      assert.deepEqual(row.map(([x]) => x), positions[0].map(([x]) => x));
+      assert.ok(row.every(([, y]) => Math.abs(y - row[0][1]) <= 1));
+    }
+    const buttons = await page.locator('.as-param-row > button').evaluateAll(items =>
+      items.map(el => el.getBoundingClientRect().x));
+    assert.equal(new Set(buttons).size, 1);
+    const column = await page.locator('.as-param-remove').evaluateAll(controls =>
+      controls.map(el => el.getBoundingClientRect().x));
+    assert.equal(column.length, 9); // Module, four participants, three ordinary values and one agent.
+    assert.ok(Math.max(...column) - Math.min(...column) <= 1, JSON.stringify(column));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  }
+  await page.getByRole('button', { name: 'Remove participant in row 2' }).click();
+  assert.equal(await rows.count(), 3);
+  await page.getByRole('button', { name: 'Add participant' }).click();
+  assert.equal(await page.getByLabel('Participant ID, row 4').inputValue(), '2');
+  await page.getByLabel('Participant name, row 4').fill('New member');
+  await page.getByLabel('Participant ID, row 4').fill('42');
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.requests.some(m => m.command === 'save'));
+  const msg = await page.evaluate(() => window.requests.find(m => m.command === 'save'));
+  assert.deepEqual(JSON.parse(msg.content).env_modules[0].kwargs, {
+    agent_id_name_pairs: [pairs[0], pairs[2], [4, 'Long name '.repeat(18)], [42, 'New member']],
+    extra: [5, 'text', false],
+  });
+});
+
+test('adding a participant reveals the new page and removing its only row returns to the previous page', async t => {
+  const page = await participantPage(t, Array.from({ length: 10 }, (_, i) => [i + 1, 'P' + i]));
+  await page.getByRole('button', { name: 'Add participant' }).click();
+  assert.equal(await page.getByLabel('Participant ID, row 11').inputValue(), '11');
+  await page.getByRole('button', { name: 'Remove participant in row 11' }).click();
+  assert.equal(await page.getByLabel('Participant ID, row 10').inputValue(), '10');
 });

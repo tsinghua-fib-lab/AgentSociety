@@ -387,14 +387,8 @@ msgstr ""
 "Optional wizard steps can be skipped:"
 
 #: ../../user_guide/configuration.rst:16
-msgid ""
-"**步骤 1：一键导入（可选）** — 从 AgentSociety Web 一键导入配置：登录后自动拉取 LiteLLM Key、默认模型与文献 MCP，并创建 "
-"Gateway 供应商 Fiblab。不需要可点「跳过」，改为手动逐步填写。"
-msgstr ""
-"**Step 1: one-click import (optional)** — import configuration from AgentSociety Web "
-"in one click: after signing in, the LiteLLM key, default model, and literature MCP "
-"are fetched automatically, and the Fiblab gateway provider is created. Click *Skip* "
-"to fill everything in manually instead."
+msgid "**步骤 1：选择连接方式** — 首次使用可选「使用推荐配置」。登录 AgentSociety Web 后，确认平台推荐的模型、账号密钥和文献检索设置，无需提前在网页上配置模型。如果想用自己的 API 密钥，请选「手动配置」。"
+msgstr "**Step 1: Choose a connection** — Select **Use recommended settings** and sign in to AgentSociety Web to review the suggested model, account key and literature search settings. You do not need to configure a model on the website first. To use your own API key, select **Configure manually**."
 
 #: ../../user_guide/configuration.rst:18
 msgid "**步骤 2：仿真 LLM** — 填写默认大模型 API 信息并点击验证："

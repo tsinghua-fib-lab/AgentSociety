@@ -5,8 +5,8 @@ import type { TFunction } from 'i18next';
 import type { AdvancedTopTab } from './AdvancedConfigSection';
 import type { ConfigValues, ValidationState } from './types';
 
-const steps = ['import', 'credentials', 'simulation', 'save', 'backend'] as const;
-export type WizardStep = typeof steps[number] | 'done';
+const steps = ['import', 'credentials', 'simulation', 'save', 'topic', 'backend', 'done'] as const;
+export type WizardStep = typeof steps[number];
 
 export type GuideTarget = AdvancedTopTab | 'literature' | 'claude';
 
@@ -17,7 +17,7 @@ type Props = {
   envFile: string;
   validation: ValidationState;
   running: boolean;
-  needsInit: boolean;
+  autoStartControl: React.ReactNode;
   hasTopic: boolean;
   error: string | null;
   busy: boolean;
@@ -26,7 +26,6 @@ type Props = {
   onSave: (start: boolean) => void;
   onStart: () => void;
   onInitialize: () => void;
-  onSkipInit: () => void;
   onValidate: () => void;
   onOpen: (tab: GuideTarget) => void;
   webImport: React.ReactNode;
@@ -34,31 +33,29 @@ type Props = {
 };
 
 export function ConfigSetupWizard({
-  t, step, config, envFile, validation, running, needsInit, hasTopic, error, busy,
-  onStepChange, onComplete, onSave, onStart, onInitialize, onSkipInit,
+  t, step, config, envFile, validation, running, autoStartControl, hasTopic, error, busy,
+  onStepChange, onComplete, onSave, onStart, onInitialize,
   onValidate, onOpen, webImport, children,
 }: Props) {
   const guide = (key: string) => t('configPage.setupGuide.' + key);
-  const stage = step === 'backend' && needsInit ? 'topic'
+  const stage = step === 'topic' && hasTopic ? 'existingTopic'
     : step === 'backend' && running ? 'running' : step;
   const title = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => { title.current?.focus(); }, [stage]);
 
   const topics: GuideTarget[] = ['python', 'literature', 'models', 'embedding', 'easypaper', 'claude'];
   const shortcuts = (
-    <details className="as-guide-extras" open={step === 'done'}>
-      <summary>{guide('optionalSettings')}</summary>
-      <div className="as-guide-topics">
-        {topics.map(tab => (
-          <button key={tab} type="button" disabled={busy} onClick={() => onOpen(tab)}>
-            <strong>{guide(tab)} <ArrowRightOutlined aria-hidden /></strong>
-          </button>
-        ))}
-      </div>
-    </details>
+    <div className="as-guide-topics">
+      {topics.map(tab => (
+        <button key={tab} type="button" disabled={busy} onClick={() => onOpen(tab)}>
+          <strong>{guide(tab)} <ArrowRightOutlined aria-hidden /></strong>
+          <span>{guide('uses.' + tab)}</span>
+        </button>
+      ))}
+    </div>
   );
 
-  const index = step === 'done' ? steps.length : steps.indexOf(step);
+  const index = steps.indexOf(step);
   const connectionMissing = !config.llmApiBase?.trim() ? 'baseHint'
     : !config.llmApiKey?.trim() ? 'keyHint'
     : null;
@@ -71,14 +68,25 @@ export function ConfigSetupWizard({
     : step === 'simulation' ? missing ?? (failed ? 'retryHint' : checked ? 'checkedHint' : 'testHint')
     : stage + 'Hint';
   const hint = t('configPage.setupGuide.' + hintKey, { file: envFile });
+  const help = {
+    done: [],
+    import: ['importHelp', 'importScope'],
+    credentials: ['providerHelp', 'keyHelp'],
+    simulation: failed ? ['accessHelp', 'limitHelp', 'networkHelp'] : ['modelHelp', 'modelChoice'],
+    save: ['saveScope', 'saveHelp'],
+    topic: ['topicHelp'],
+    backend: ['pythonHelp', 'backendHelp'],
+  }[step];
+  const deferred = (key: WizardStep) =>
+    (key === 'topic' && !hasTopic) || (key === 'backend' && !running);
 
   return (
     <section className="as-guide" aria-labelledby="guide-title">
       <ol aria-label={guide('wizardTitle')}>
         {steps.map((key, i) => (
           <li key={key} aria-current={i === index ? 'step' : undefined}>
-            <button type="button" disabled={busy || i >= index || step === 'done'} onClick={() => onStepChange(key)}>
-              <span>{i < index ? <CheckOutlined /> : i + 1}</span>
+            <button type="button" aria-label={guide(key + 'Label')} disabled={busy || i >= index} onClick={() => onStepChange(key)}>
+              <span>{i < index && !deferred(key) ? <CheckOutlined /> : i + 1}</span>
               <b>{guide(key + 'Label')}</b>
             </button>
           </li>
@@ -87,20 +95,18 @@ export function ConfigSetupWizard({
       <div className="as-guide-stage" key={stage}>
         <h2 id="guide-title" tabIndex={-1} ref={title}>{guide(stage + 'Title')}</h2>
         <p role="status">{hint}</p>
-        {(step === 'credentials' || step === 'import' || step === 'simulation') && (
+        {step !== 'done' && (
           <details className="as-guide-help">
-            <summary>{guide(step + 'Question')}</summary>
-            {step === 'credentials' ? (
-              <ol className="as-guide-instructions">
-                {['providerHelp', 'keyHelp'].map(key => <li key={key}>{guide(key)}</li>)}
-              </ol>
-            ) : <p>{guide(step === 'import' ? 'importHelp' : 'modelHelp')}</p>}
+            <summary>{guide(failed ? 'failureQuestion' : step + 'Question')}</summary>
+            <ol className="as-guide-instructions">
+              {help.map(key => <li key={key}>{guide(key)}</li>)}
+            </ol>
           </details>
         )}
         {step === 'import' && (
           <div className="as-guide-choices">
             {!connectionMissing && (
-              <Button type="text" icon={<LinkOutlined />} disabled={busy} onClick={() => onStepChange('simulation')}>
+              <Button type="text" icon={<LinkOutlined />} disabled={busy} onClick={() => onStepChange('credentials')}>
                 <span>{guide('useCurrent')}<small title={config.llmModel}>{config.llmModel || guide('chooseModel')}</small></span>
                 <ArrowRightOutlined />
               </Button>
@@ -120,6 +126,21 @@ export function ConfigSetupWizard({
           </dl>
         )}
         {stage === 'topic' && <div className="as-guide-example">{guide('topicExample')}</div>}
+        {step === 'backend' && (
+          <div className="as-guide-runtime">
+            <div><strong>Python</strong><span title={config.pythonPath}>{config.pythonPath || guide('autoPython')}</span></div>
+            <Button disabled={busy} onClick={() => onOpen('python')}>{guide('python')}</Button>
+          </div>
+        )}
+        {step === 'backend' && autoStartControl}
+        {step === 'done' && <>
+          <ul className="as-guide-results">
+            <li>{guide('saved')}</li>
+            <li data-pending={!hasTopic}>{guide(hasTopic ? 'topicReady' : 'topicLater')}</li>
+            <li data-pending={!running}>{guide(running ? 'backendReady' : 'backendLater')}</li>
+          </ul>
+          {shortcuts}
+        </>}
         {message && <Alert type="error" showIcon message={message} />}
         {step !== 'import' && (
           <div className="as-guide-actions">
@@ -140,20 +161,22 @@ export function ConfigSetupWizard({
               </Button>
             )}
             {step === 'save' && <>
-              <Button type={offerStart ? 'default' : 'primary'} disabled={busy || !checked || !!missing} onClick={() => onSave(false)}>
+              <Button type="primary" disabled={busy || !checked || !!missing} onClick={() => onSave(false)}>
                 {guide('actionSave')}
               </Button>
-              {offerStart && <Button type="primary" loading={busy} disabled={!checked || !!missing} onClick={() => onSave(true)}>
+              {offerStart && <Button loading={busy} disabled={!checked || !!missing} onClick={() => onSave(true)}>
                 {t('configPage.saveAndStart')}
               </Button>}
             </>}
             {stage === 'topic' && <>
-              <Button type="text" disabled={busy} onClick={onSkipInit}>{guide('later')}</Button>
+              <Button type="text" disabled={busy} onClick={() => onStepChange('backend')}>{guide('later')}</Button>
               <Button type="primary" loading={busy} onClick={onInitialize}>{guide('initialize')}</Button>
             </>}
+            {stage === 'existingTopic' && (
+              <Button type="primary" onClick={() => onStepChange('backend')}>{guide('next')}</Button>
+            )}
             {stage === 'backend' && <>
-              {error && <Button type="link" disabled={busy} onClick={() => onOpen('python')}>{guide('python')}</Button>}
-              <Button type="text" disabled={busy} onClick={onComplete}>{guide('laterStart')}</Button>
+              <Button type="text" disabled={busy} onClick={() => onStepChange('done')}>{guide('laterStart')}</Button>
               <Button type="primary" loading={busy} onClick={onStart}>{guide(error ? 'retryStart' : 'start')}</Button>
             </>}
             {stage === 'running' && (
@@ -164,7 +187,12 @@ export function ConfigSetupWizard({
             )}
           </div>
         )}
-        {(step === 'import' || step === 'done') && shortcuts}
+        {step === 'import' && (
+          <details className="as-guide-extras">
+            <summary>{guide('optionalSettings')}</summary>
+            {shortcuts}
+          </details>
+        )}
       </div>
     </section>
   );

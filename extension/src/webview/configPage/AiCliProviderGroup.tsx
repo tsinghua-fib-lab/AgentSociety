@@ -153,7 +153,7 @@ export function AiCliProviderGroup({
         <Pagination className="as-pager" current={current} pageSize={pageSize} total={providers.length}
           onChange={setPage} size="small" showSizeChanger={false} showLessItems />
       )}
-      <div className="as-provider-list">
+      <div data-guide="primary" className="as-provider-list">
         {providers.map((p, index) => {
           const editing = editingIds.has(p.id);
           // Keep open editors mounted across pages so their local drafts survive.

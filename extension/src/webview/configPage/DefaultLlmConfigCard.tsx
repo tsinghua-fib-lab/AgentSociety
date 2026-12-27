@@ -20,6 +20,7 @@ type Props = {
   models: ClaudeModelOption[];
   modelsLoading: boolean;
   modelsError: string | null;
+  modelsMatchConnection: boolean;
   onFetchModels: () => void;
   validationState: ValidationState;
   validateDisabledReason: string | null;
@@ -36,6 +37,7 @@ export function DefaultLlmConfigCard({
   models,
   modelsLoading,
   modelsError,
+  modelsMatchConnection,
   onFetchModels,
   validationState,
   validateDisabledReason,
@@ -44,7 +46,6 @@ export function DefaultLlmConfigCard({
 }: Props) {
   const safeBaseUrl = baseUrl ?? '';
   const safeApiKey = apiKey ?? '';
-  const apiType = Form.useWatch('llmApiType', { form, preserve: true }) || 'openai';
   const [editing, setEditing] = React.useState(false);
   const endpoint = React.useMemo(() => {
     try { return new URL(safeBaseUrl).host; }
@@ -53,34 +54,22 @@ export function DefaultLlmConfigCard({
   const presetId = matchSimLlmPreset(safeBaseUrl);
   const canFetch = Boolean(safeBaseUrl.trim() && safeApiKey.trim());
   const showConnection = guided === 'credentials' || editing || !canFetch;
-  const fetchFingerprintRef = React.useRef('');
-  const connectionFingerprint = `${safeBaseUrl.trim()}::${safeApiKey}::${apiType}`;
-  const currentConnection = canFetch && fetchFingerprintRef.current === connectionFingerprint;
+  const currentConnection = canFetch && modelsMatchConnection;
 
   React.useEffect(() => {
-    if (guided === 'credentials') return;
-    const fingerprint = `${safeBaseUrl.trim()}::${safeApiKey}::${apiType}`;
-    if (!canFetch) {
-      if (fetchFingerprintRef.current !== fingerprint) {
-        fetchFingerprintRef.current = fingerprint;
-        onFetchModels();
-      }
-      return;
-    }
-    if (fetchFingerprintRef.current === fingerprint) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      fetchFingerprintRef.current = fingerprint;
+    if (guided === 'credentials' || !canFetch || currentConnection) return;
+    if (guided === 'simulation') {
       onFetchModels();
-    }, 800);
+      return;
+    }
+    // Only free-form credential edits need a typing delay.
+    const timer = window.setTimeout(onFetchModels, 800);
     return () => window.clearTimeout(timer);
-  }, [safeApiKey, safeBaseUrl, apiType, canFetch, onFetchModels, guided]);
+  }, [canFetch, currentConnection, onFetchModels, guided]);
 
   const handlePresetChange = (id: string) => {
     if (presetId === id) { return; }
     setEditing(true);
-    fetchFingerprintRef.current = '';
     if (id === 'custom') {
       form.setFieldsValue({ llmApiBase: '', llmApiKey: '', llmModel: '' });
       return;
@@ -149,10 +138,7 @@ export function DefaultLlmConfigCard({
             loading={currentConnection && modelsLoading}
             error={currentConnection ? modelsError : null}
             canFetch={canFetch}
-            onFetch={() => {
-              fetchFingerprintRef.current = connectionFingerprint;
-              onFetchModels();
-            }}
+            onFetch={onFetchModels}
             placeholder={t('configPage.llm.modelPlaceholder')}
             action={!guided && (
               <ValidationAction t={t} palette={palette} state={validationState}

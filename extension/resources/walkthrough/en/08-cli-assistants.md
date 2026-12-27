@@ -43,7 +43,6 @@ Codex loads provider and model-catalog settings at startup. Restart Codex from t
 |---------|-------|
 | Simulation replay | Right-click an experiment folder in the sidebar |
 | Paper / analysis outputs | `paper/`, `presentation/`, `synthesis/` |
-| User guide | Command Palette: `AI Social Scientist: User Guide` |
 | Glossary | Last step in this walkthrough |
 
 Docs: [agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/) · Paper: [arXiv:2607.11895](https://arxiv.org/abs/2607.11895) · Issues: [GitHub Issues](https://github.com/tsinghua-fib-lab/agentsociety/issues)

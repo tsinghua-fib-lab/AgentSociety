@@ -8,7 +8,6 @@
 - [工作区分享包](#工作区分享包)
 - [后端开发](#后端开发)
 - [React Webview 开发](#react-webview-开发)
-- [帮助页面维护](#帮助页面维护)
 - [打包发布](#打包发布)
 - [代码规范](#代码规范)
 
@@ -75,7 +74,6 @@ extension/
 │   ├── projectStructureProvider.ts   # 项目结构树视图提供者
 │   ├── apiClient.ts                  # API 客户端
 │   ├── configPageViewProvider.ts     # 配置页面 Webview
-│   ├── helpPageViewProvider.ts       # 帮助页面 Webview
 │   ├── prefillParamsViewProvider.ts  # 预填充参数查看器
 │   ├── replayWebviewProvider.ts      # 回放可视化 Webview
 │   ├── simSettingsEditorProvider.ts  # SIM_SETTINGS 自定义编辑器
@@ -164,7 +162,6 @@ extension/
 │   ├── webview/                      # React Webview 组件
 │   │   ├── components/               # 共享组件
 │   │   ├── configPage/               # 配置页面
-│   │   ├── helpPage/                 # 帮助页面
 │   │   ├── initConfig/               # 初始化配置
 │   │   ├── prefillParams/            # 预填充参数界面
 │   │   ├── replay/                   # 实验回放界面
@@ -259,7 +256,7 @@ extension/
 | **配置向导**     | 选择连接方式 → 验证模型 → 保存 `.env` → 启动服务。缺少 `TOPIC.md` 时可先初始化项目。 |
 | **全部设置 Tab** | 专用模型、Python、文献 MCP、Claude / Codex 供应商与网关路由                            |
 | **概览卡片**     | 后端状态、配置验证汇总、Claude / Codex 状态；点击可跳转并触发验证                      |
-| **页头操作**     | 用量与预算、从 Web 导入、保存、打开向导和恢复默认                                        |
+| **页头操作**     | 用量与预算、使用推荐配置、保存、打开向导和恢复默认                                        |
 
 Webview 主要组件：
 
@@ -292,15 +289,12 @@ webview/configPage/             # 关键组件（完整清单见目录）
 
 **Claude Code 入口**：命令 `aiSocialScientist.openClaudeCodeConfig` 打开本页并定位到 Claude / Codex 区域。
 
-### 3. 帮助页面 (HelpPageViewProvider)
+### 3. 快速入门（Walkthrough）
 
-**文件**: `src/helpPageViewProvider.ts`, `src/webview/helpPage/`
-
-默认嵌入 [ReadTheDocs](https://agentsociety2.readthedocs.io/)（中英文按 VS Code 语言切换）。iframe 加载失败时显示简短离线页（配置、技能市场等快捷入口）。
-
-- 用户文档维护入口：`packages/agentsociety2/docs/`（见仓库根目录 `READTHEDOCS.md`）
-- 离线回退页支持 `command:` 链接与外部 URL
-- 注入脚本使用 CSP `nonce`（见 `helpPageViewProvider.ts`）
+侧栏「⋯ → 打开快速入门」和命令面板共用 `aiSocialScientist.openWalkthrough`。
+步骤顺序和完成事件在 `package.json` 的 `contributes.walkthroughs` 中维护。
+标题和操作链接使用 `package.nls*.json`，中英文正文放在 `resources/walkthrough/{zh-CN,en}/`。
+新增步骤后，运行 `npm run docs:check-assets` 并测试每个命令链接。
 
 ### 4. 后端管理器 (BackendManager)
 
@@ -533,20 +527,6 @@ const { isDark, palette, themeConfig } = useVscodeTheme();
 | `descriptionForeground` | 描述文字颜色 |
 | `successForeground`     | 成功状态颜色 |
 | `errorForeground`       | 错误状态颜色 |
-
-## 帮助页面维护
-
-帮助页主内容来自 ReadTheDocs，请在 `packages/agentsociety2/docs/` 修改并发布 RTD。插件内仅保留无法联网时的简短回退文案（`helpPageViewProvider.ts` 中的 `offlineHelpContent()`）。
-
-### 添加离线回退入口
-
-在 `offlineHelpContent()` 里增加 `command:` 链接即可：
-
-```markdown
-| 页面     | 说明         | 快捷入口                                         |
-| -------- | ------------ | ------------------------------------------------ |
-| 配置页面 | 配置 LLM API | [打开](command:aiSocialScientist.openConfigPage) |
-```
 
 ## 打包发布
 

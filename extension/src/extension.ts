@@ -30,7 +30,7 @@ import { PrefillParamsViewProvider } from './prefillParamsViewProvider';
 import { ReplayWebviewProvider } from './replayWebviewProvider';
 import { ConfigPageViewProvider } from './configPageViewProvider';
 import { ONBOARDING_KEYS } from './onboardingState';
-import { HelpPageViewProvider } from './helpPageViewProvider';
+import { registerQuickStart } from './quickStart';
 import { ApiClient } from './apiClient';
 import { ProjectDragAndDropController } from './dragAndDropController';
 import { localize, isExtensionZh } from './i18n';
@@ -119,6 +119,8 @@ function activateExtension(context: vscode.ExtensionContext) {
   const hasLlmApiKey = hasConfiguredLlmApiKey();
   const needsFirstSetup = !hasCompletedInitialSetup || !hasLlmApiKey;
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const hasTopic = !!workspaceFolder && fs.existsSync(path.join(workspaceFolder.uri.fsPath, 'TOPIC.md'));
+  void vscode.commands.executeCommand('setContext', 'aiSocialScientist.topicReady', hasTopic);
   const firstSetupGuideKey = ONBOARDING_KEYS.firstSetupGuideShown;
 
   if (!workspaceFolder) {
@@ -142,16 +144,17 @@ function activateExtension(context: vscode.ExtensionContext) {
           }
         });
     }
-  } else if (needsFirstSetup && !fs.existsSync(path.join(workspaceFolder.uri.fsPath, 'TOPIC.md'))) {
-    setTimeout(() => {
-      ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
-    }, 500);
-  } else if (!needsFirstSetup && autoStart) {
+  } else if (autoStart && hasLlmApiKey) {
+    // A configured project may predate this installation's onboarding flag.
     backendManager.start({ silent: true }).catch((error) => {
       if (!(error instanceof BackendAccessError)) {
         console.error('Failed to auto-start backend:', error);
       }
     });
+  } else if (needsFirstSetup && !hasTopic) {
+    setTimeout(() => {
+      ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
+    }, 500);
   }
 
   // Initialize API client
@@ -223,7 +226,11 @@ function activateExtension(context: vscode.ExtensionContext) {
         validateInput: value => value.trim() ? undefined : localize('extension.initProject.empty')
       });
       if (topic?.trim()) {
-        return projectStructureProvider.initProject(topic.trim());
+        const initialized = await projectStructureProvider.initProject(topic.trim());
+        if (initialized) {
+          void vscode.commands.executeCommand('setContext', 'aiSocialScientist.topicReady', true);
+        }
+        return initialized;
       }
     }
   );
@@ -546,12 +553,20 @@ function activateExtension(context: vscode.ExtensionContext) {
   context.subscriptions.push(openReplayCommand);
 
   // Register backend management commands
+  let backendSeen = false;
+  const recordBackendStart = (running: boolean) => {
+    if (running && !backendSeen) {
+      backendSeen = true;
+      void vscode.commands.executeCommand('setContext', 'aiSocialScientist.backendStarted', true);
+    }
+  };
   const startBackendCommand = vscode.commands.registerCommand(
     'aiSocialScientist.startBackend',
     async (options?: { silent?: boolean }) => {
       if (backendManager) {
         const silent = options?.silent ?? false;
         const started = await backendManager.start({ silent });
+        recordBackendStart(started);
         if (!silent) {
           if (started) {
             vscode.window.showInformationMessage(localize('extension.backend.started'));
@@ -680,7 +695,9 @@ function activateExtension(context: vscode.ExtensionContext) {
       if (!backendManager) {
         return { isRunning: false };
       }
-      return await backendManager.getStatus();
+      const status = await backendManager.getStatus();
+      recordBackendStart(status.isRunning);
+      return status;
     }
   );
 
@@ -695,6 +712,11 @@ function activateExtension(context: vscode.ExtensionContext) {
     () => {
       ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
     }
+  );
+
+  const openSetupWizardCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.openSetupWizard',
+    () => ConfigPageViewProvider.showSetupWizard(context)
   );
 
   const openClaudeCodeConfigCommand = vscode.commands.registerCommand(
@@ -761,7 +783,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     configHealthStatusBar.refresh();
     updateGatewayStatusBar();
     languageStatusBar.refresh();
-    HelpPageViewProvider.reloadLanguageIfOpen();
     void import('./paperReviewViewer').then(({ PaperReviewViewer }) => {
       PaperReviewViewer.reloadLanguageIfOpen();
     });
@@ -777,29 +798,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
-  // ========== Help Page ==========
-  const openHelpPageCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.openHelpPage',
-    () => {
-      HelpPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
-    }
-  );
-
-  const openWalkthroughCommand = vscode.commands.registerCommand(
-    'aiSocialScientist.openWalkthrough',
-    async () => {
-      // In the web workbench the picker updates as extension walkthroughs register.
-      if (vscode.env.uiKind === vscode.UIKind.Web) {
-        await vscode.commands.executeCommand('welcome.showAllWalkthroughs');
-        return;
-      }
-      await vscode.commands.executeCommand(
-        'workbench.action.openWalkthrough',
-        `${context.extension.id}#aiSocialScientist.gettingStarted`,
-        false
-      );
-    }
-  );
+  const openWalkthroughCommand = registerQuickStart(context.extension.id);
 
   // ========== Skill Marketplace（编辑器区域面板，避免侧边栏过窄） ==========
   const openSkillMarketplaceCommand = vscode.commands.registerCommand(
@@ -1254,9 +1253,9 @@ function activateExtension(context: vscode.ExtensionContext) {
     openApiDocsCommand,
     showGatewayUsageCommand,
     openConfigPageCommand,
+    openSetupWizardCommand,
     openClaudeCodeConfigCommand,
     showGatewayLogCommand,
-    openHelpPageCommand,
     openWalkthroughCommand,
     openSkillMarketplaceCommand,
     openSkillSourcesSettingsCommand,

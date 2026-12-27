@@ -29,7 +29,7 @@ export function LiteratureConfigSection({
     <div ref={sectionRef} style={tabBodyStyle}>
       <h2 className="as-literature-title">{t('configPage.pageTabs.literatureIntroTitle')}</h2>
       <Typography.Paragraph type="secondary">{t('configPage.pageTabs.literatureIntroBody')}</Typography.Paragraph>
-      <div data-guide="reader" className="as-model-pair as-model-credentials">{children}</div>
+      <div className="as-model-pair as-model-credentials">{children}</div>
       <div>
         <ValidationAction
           t={t}

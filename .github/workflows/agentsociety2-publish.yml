@@ -182,7 +182,9 @@ jobs:
           # extension host is webpack-bundled to dist/; webviews remain under out/webview/
           grep -q '^extension/dist/extension.js$' vsix-contents.txt
           grep -q '^extension/out/webview/configPage.js$' vsix-contents.txt
-          grep -q '^extension/out/webview/helpPage.js$' vsix-contents.txt
+          for lang in en zh-CN; do
+            grep -Fxq "extension/resources/walkthrough/$lang/01-welcome.md" vsix-contents.txt
+          done
           grep -q '^extension/out/webview/initConfig.js$' vsix-contents.txt
           grep -q '^extension/out/webview/prefillParams.js$' vsix-contents.txt
           grep -q '^extension/out/webview/replay.js$' vsix-contents.txt

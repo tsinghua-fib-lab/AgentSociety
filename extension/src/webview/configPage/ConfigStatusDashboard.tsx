@@ -21,6 +21,7 @@ type Props = {
   llmModel: string;
   defaultValidation: ValidationState;
   backendStatus: BackendStatus;
+  autoStartControl: React.ReactNode;
   gatewayStatus: AiCliGatewayStatus;
   gatewayUsageRecords: TokenUsageRecord[];
   showUsageChart: boolean;
@@ -55,6 +56,7 @@ export function ConfigStatusDashboard({
   llmModel,
   defaultValidation,
   backendStatus,
+  autoStartControl,
   gatewayStatus,
   gatewayUsageRecords,
   showUsageChart,
@@ -166,6 +168,7 @@ export function ConfigStatusDashboard({
           onClick={onOpenSimulation}
         />
       </section>
+      {autoStartControl}
 
       {showUsageChart && gatewayStatus.enabled ? (
         <GatewayUsageTrendCard

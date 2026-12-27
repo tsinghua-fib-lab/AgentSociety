@@ -59,6 +59,7 @@ export function PythonEnvironmentPicker({
         <Button
           size="small"
           icon={<ReloadOutlined />}
+          data-guide="scan"
           loading={scanning}
           onClick={onScan}
         >

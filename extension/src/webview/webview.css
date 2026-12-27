@@ -874,21 +874,32 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   margin: clamp(12px, 3vh, 36px) auto;
   overflow-wrap: anywhere;
 }
-.as-guide > ol, .as-guide > ol li, .as-guide > ol li button, .as-guide-actions {
+.as-guide-actions, .as-guide li button, .as-guide-results {
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.as-guide > ol { margin: 0 auto; padding: 0; max-width: 610px; list-style: none; }
-.as-guide > ol li:not(:last-child) { flex: 1; }
+.as-guide > ol {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.as-guide > ol li { position: relative; }
 .as-guide > ol li:not(:last-child)::after {
   content: "";
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 18px);
+  width: calc(100% - 36px);
   height: 1px;
   background: var(--as-line);
-  flex: 1;
-  margin-inline: clamp(4px, 1vw, 12px);
+  pointer-events: none;
 }
 .as-guide li button {
+  width: 100%;
+  flex-direction: column;
   background: transparent;
   color: var(--as-muted);
   border: 0;
@@ -896,7 +907,7 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   font: inherit;
   gap: 7px;
 }
-.as-guide li b { font-weight: 450; }
+.as-guide li b { font-weight: 450; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-guide li button > span {
   display: grid;
   place-items: center;
@@ -980,13 +991,61 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
 }
 .as-guide-instructions { padding-inline-start: 32px; }
 .as-guide-instructions li + li { margin-top: 6px; }
-.as-guide-extras { margin: 20px auto 0; max-width: 460px; }
+.as-backend-auto-start {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--as-edge);
+  border-radius: 12px;
+  background: var(--as-surface);
+}
+.as-backend-auto-start strong { font-weight: 500; }
+.as-backend-auto-start > div > span { display: block; color: var(--as-muted); margin-top: 3px; }
+.as-guide .as-backend-auto-start { max-width: 480px; margin: 10px auto 0; }
+.as-guide-runtime {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border: 1px solid var(--as-edge);
+  border-radius: 12px;
+}
+.as-guide-runtime > div { min-width: 0; }
+.as-guide-runtime span[title] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.as-guide-runtime > div span { display: block; color: var(--as-muted); }
+.as-guide-results {
+  list-style: none;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  margin: -6px auto 18px;
+  padding: 0;
+  color: var(--as-muted);
+}
+.as-guide-results li::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-inline-end: 7px;
+  vertical-align: middle;
+  background: var(--as-teal);
+}
+.as-guide-results li[data-pending="true"]::before { background: var(--as-muted); }
+.as-guide-extras { margin: 20px auto 0; }
 .as-guide-extras summary { cursor: pointer; text-align: center; color: var(--as-accent); font-weight: 500; }
 .as-guide-topics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 18px;
+  margin: 16px auto 0;
+  max-width: 560px;
 }
 .as-guide-topics button {
   font: inherit;
@@ -998,6 +1057,7 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   padding: 12px 14px;
   cursor: pointer;
 }
+.as-guide-topics button > span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.5; }
 .as-guide-topics button:disabled { cursor: default; opacity: 0.6; }
 .as-guide-topics button:enabled:is(:hover, :focus-visible) { background: var(--as-subtle); border-color: var(--as-accent); }
 .as-guide-topics strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 500; color: var(--as-ink); }
@@ -1028,9 +1088,13 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   outline-offset: 4px;
   scroll-margin: 125px 8px 18px;
 }
+@media (max-width: 490px) {
+  .as-guide-topics { grid-template-columns: 1fr; }
+  .as-guide > ol li:not([aria-current]) b { display: none; }
+}
 @media (max-width: 710px) {
   .as-walkthrough { position: static; }
-  .as-guide > ol li button { flex-direction: column; gap: 4px; }
+  .as-guide > ol li button { gap: 4px; }
 }
 
 .as-guide-actions .ant-btn { min-height: 34px; }
@@ -1054,3 +1118,33 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
 @media (forced-colors: active) {
   .as-page-content { --as-edge: CanvasText; --as-elevation: none; --as-wash: none; }
 }
+
+/* Keep one action column even when parameter values have different widths. */
+.as-param-list, .as-participants {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+  margin-block: 8px;
+}
+.as-param-list > button { justify-self: start; }
+.as-param-row, .as-participant-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: start;
+  gap: 8px;
+}
+.as-param-row > :first-child { min-width: 0; max-width: 100%; }
+.as-editor .as-param-number { width: min(100%, 120px); }
+.as-editor .as-param-string { max-width: 300px; }
+.as-editor .as-param-row > :is(.as-param-number, .as-param-string) { width: 100%; max-width: 100%; }
+.as-param-row > .as-param-list { margin: 0; }
+.as-participant-row { grid-template-columns: clamp(66px, 22%, 112px) minmax(0, 1fr) 32px; align-items: center; }
+.as-participant-row .ant-input-number { width: 100%; min-width: 0; }
+.as-participant-labels { font-weight: 600; }
+.as-editor .as-param-remove { color: var(--vscode-descriptionForeground, #737e85); width: 32px; height: 32px; }
+.as-editor .as-param-remove:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--vscode-errorForeground, #b73838);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.as-participant-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 4px; }

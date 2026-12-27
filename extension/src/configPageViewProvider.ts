@@ -5,7 +5,7 @@ import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHt
  * 在首次启动时或用户手动打开时显示配置页，引导用户填写 LLM API 密钥等必要配置，
  * 避免让用户去 Settings 页面编写 JSON 配置。
  *
- * **重要**: 配置现在保存在工作区的 .env 文件中，而不是 VSCode 设置中。
+ * 模型连接保存在工作区的 .env 文件中。后端自动启动使用 VS Code 设置。
  *
  * 关联文件：
  * - @extension/src/extension.ts - 主入口，注册命令 'aiSocialScientist.openConfigPage'
@@ -93,7 +93,12 @@ export class ConfigPageViewProvider {
   private _disposables: vscode.Disposable[] = [];
 
   private _webviewReady = false;
-  private _pendingNavigation?: { command: 'showGatewayUsage' } | { command: 'navigateAdvanced'; tab: string };
+  private _pendingNavigation?: { command: 'showGatewayUsage' | 'openSetupWizard' } | { command: 'navigateAdvanced'; tab: string };
+
+  public static showSetupWizard(context: vscode.ExtensionContext): void {
+    ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+    ConfigPageViewProvider.currentPanel?._navigate({ command: 'openSetupWizard' });
+  }
 
   public static showGatewayUsage(context: vscode.ExtensionContext): void {
     ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
@@ -162,6 +167,12 @@ export class ConfigPageViewProvider {
       this._disposables
     );
 
+    this._disposables.push(vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('aiSocialScientist.backend.autoStart')) {
+        this._postAutoStart();
+      }
+    }));
+
     this._panel.webview.onDidReceiveMessage(
       async (message: {
         command: string;
@@ -204,6 +215,11 @@ export class ConfigPageViewProvider {
               command: 'configPageVisibility',
               visible: this._panel.visible,
             });
+            break;
+          case 'setBackendAutoStart':
+            if (typeof message.enabled === 'boolean') {
+              await this._setAutoStart(message.enabled);
+            }
             break;
           case 'requestBackendStatus':
             await this._postOverviewStatus();
@@ -458,9 +474,6 @@ export class ConfigPageViewProvider {
       backendHost: envConfig.backendHost || '127.0.0.1',
       backendPort: envConfig.backendPort ?? 8001,
       pythonPath: envConfig.pythonPath || '',
-      backendAutoStart: vscode.workspace
-        .getConfiguration('aiSocialScientist')
-        .get<boolean>('backend.autoStart', false),
       llmApiBase: envConfig.llmApiBase || DEFAULT_LLM_API_BASE,
       llmModel: envConfig.llmModel || DEFAULT_LLM_MODEL,
       backendLogLevel: envConfig.backendLogLevel || 'info',
@@ -484,8 +497,12 @@ export class ConfigPageViewProvider {
       literatureSearchApiKey: envConfig.literatureSearchApiKey || '',
     };
 
+    this._postAutoStart();
     const modelValidated = await hasValidatedModel(this._context.workspaceState, modelValidationInput(configValues));
 
+    if (modelValidated) {
+      void vscode.commands.executeCommand('setContext', 'aiSocialScientist.modelSaved', true);
+    }
     this._panel.webview.postMessage({
       command: 'initialConfig',
       config: configValues,
@@ -1339,6 +1356,32 @@ export class ConfigPageViewProvider {
     }
   }
 
+  private _autoStartSetting() {
+    const settings = vscode.workspace.getConfiguration('aiSocialScientist');
+    return {
+      enabled: settings.get<boolean>('backend.autoStart', false),
+      workspace: settings.inspect<boolean>('backend.autoStart')?.workspaceValue !== undefined,
+    };
+  }
+
+  private _postAutoStart(error?: string): void {
+    void this._panel.webview.postMessage({
+      command: 'backendAutoStart', ...this._autoStartSetting(), error,
+    });
+  }
+
+  private async _setAutoStart(enabled: boolean): Promise<void> {
+    // Respect existing project overrides without copying them to user settings.
+    const target = this._autoStartSetting().workspace
+      ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+    try {
+      await vscode.workspace.getConfiguration('aiSocialScientist').update('backend.autoStart', enabled, target);
+      this._postAutoStart();
+    } catch (error) {
+      this._postAutoStart(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private async _postOverviewStatus(): Promise<void> {
     const backendStatus = await vscode.commands.executeCommand<BackendStatus>('aiSocialScientist.getBackendStatus');
     this._panel.webview.postMessage({
@@ -1364,6 +1407,9 @@ export class ConfigPageViewProvider {
   private async _handleSaveConfig(config: Partial<ConfigValues>, guided: boolean): Promise<void> {
     try {
       await this._saveConfigInternal(config);
+      if (config.llmModel?.trim() && await hasValidatedModel(this._context.workspaceState, modelValidationInput(config))) {
+        void vscode.commands.executeCommand('setContext', 'aiSocialScientist.modelSaved', true);
+      }
       const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       const hasTopic = !!(workspacePath && fs.existsSync(path.join(workspacePath, 'TOPIC.md')));
       this._panel.webview.postMessage({
@@ -1455,12 +1501,6 @@ export class ConfigPageViewProvider {
       literatureSearchMcpUrl: config.literatureSearchMcpUrl,
       literatureSearchApiKey: config.literatureSearchApiKey,
     });
-
-    if (typeof config.backendAutoStart === 'boolean') {
-      await vscode.workspace
-        .getConfiguration('aiSocialScientist')
-        .update('backend.autoStart', config.backendAutoStart, vscode.ConfigurationTarget.Global);
-    }
 
     const llmKey = (config.llmApiKey ?? '').trim();
     if (llmKey) {

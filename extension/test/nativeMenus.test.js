@@ -69,8 +69,10 @@ test('commands without a selected item are discoverable and workspace actions re
     assert.equal(menu(name, 'commandPalette')?.when, 'workspaceFolderCount > 0', name);
   }
   assert.notEqual(menu('selectAiChat', 'commandPalette')?.when, 'false');
-  assert.match(menu('showGatewayUsage', 'view/title').when, /workspaceFolderCount > 0/);
-  assert.equal(menu('openHelpPage', 'view/title').when, 'view == projectStructureView');
+  assert.equal(menu('showGatewayUsage', 'view/title'), undefined);
+  assert.equal(menu('openHelpPage', 'view/title'), undefined);
+  assert.ok(!commands.some(c => c.command.endsWith('.openHelpPage')));
+  assert.equal(menu('showGatewayUsage', 'commandPalette').when, 'workspaceFolderCount > 0');
   assert.equal(menu('openWalkthrough', 'view/title').when, 'view == projectStructureView');
 });
 
@@ -276,4 +278,74 @@ test('data folders use natural order, skip hidden files and only offer previews 
   assert.equal(nodes[2].command, undefined);
   assert.ok(matches('openTreeFileInEditor', nodes[3]));
   assert.equal(nodes[4].command.command, 'markdown.showPreview');
+});
+
+test('Quick Start targets this extension directly on desktop and a cold web workbench', async () => {
+  const { publisher, name, contributes } = require('../package.json');
+  const extensionId = publisher + '.' + name;
+  const target = extensionId + '#' + contributes.walkthroughs[0].id;
+  for (const web of [false, true]) {
+    let run, ready = !web;
+    const opened = [];
+    const vscode = {
+      env: { uiKind: web ? 2 : 1 }, UIKind: { Web: 2 },
+      commands: {
+        registerCommand(id, handler) {
+          assert.equal(id, 'aiSocialScientist.openWalkthrough');
+          run = handler;
+        },
+        async executeCommand(command, category, toSide) {
+          assert.equal(command, 'workbench.action.openWalkthrough');
+          assert.equal(category, target);
+          assert.equal(toSide, false);
+          opened.push(ready ? category : 'built-in');
+          await Promise.resolve();
+          ready = true;
+        },
+      },
+    };
+    const api = {};
+    vm.runInNewContext(ts.transpileModule(source('quickStart'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, { exports: api, require: () => vscode });
+    api.registerQuickStart(extensionId);
+    await run();
+    assert.equal(opened.at(-1), target);
+    opened.length = 0;
+    await run();
+    assert.deepEqual(opened, [target]);
+  }
+});
+
+test('Quick Start links to guided setup and checks results before completing tasks', () => {
+  const { steps } = require('../package.json').contributes.walkthroughs[0];
+  const step = id => steps.find(entry => entry.id === id);
+  for (const strings of [require('../package.nls.json'), require('../package.nls.zh-cn.json')]) {
+    for (const id of ['configure', 'testModel', 'tools']) {
+      assert.match(strings[step(id).description.slice(1, -1)], /\(command:aiSocialScientist\.openSetupWizard\)/);
+    }
+  }
+  for (const id of ['testModel', 'initProject', 'backend']) {
+    assert.ok(step(id).completionEvents.every(event => event.startsWith('onContext:')));
+  }
+});
+
+test('both Quick Start translations use packaged steps and registered commands', () => {
+  const { walkthroughs } = require('../package.json').contributes;
+  const actions = new Set(commands.map(entry => entry.command));
+  const root = path.resolve(__dirname, '..');
+  assert.equal(walkthroughs.length, 1);
+  for (const lang of ['en', 'zh-CN']) {
+    const strings = require(lang === 'en' ? '../package.nls.json' : '../package.nls.zh-cn.json');
+    for (const step of walkthroughs[0].steps) {
+      const media = strings[step.media.markdown.slice(1, -1)];
+      assert.ok(media.startsWith('resources/walkthrough/' + lang + '/'));
+      const body = fs.readFileSync(path.join(root, media), 'utf8');
+      const description = strings[step.description.slice(1, -1)];
+      assert.ok(description && body.trim());
+      for (const [, command] of (body + description).matchAll(/\(command:(aiSocialScientist\.[\w.]+)\)/g)) {
+        assert.ok(actions.has(command), command);
+      }
+    }
+  }
 });
