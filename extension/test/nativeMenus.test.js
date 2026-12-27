@@ -17,7 +17,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const workspace = { workspaceFolders: [], onDidChangeWorkspaceFolders: () => ({ dispose() {} }) };
   const vscode = {
-    workspace, TreeItem: class {}, ThemeIcon: class {}, ThemeColor: class {},
+    workspace, TreeItem: class {}, ThemeIcon: class { constructor(id) { this.id = id; } }, ThemeColor: class {},
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     Uri: { file: fsPath => ({ fsPath }) }, EventEmitter: class { fire() {} dispose() {} },
   };
@@ -256,4 +256,24 @@ test('color preview cancels without writes and applies only the chosen user pref
   disposePanel();
   setting = 'unknown';
   assert.equal(api.currentTheme(), 'pine');
+});
+
+test('data folders use natural order, skip hidden files and only offer previews for supported leaves', async t => {
+  const { root, tree } = fixture(t);
+  const dir = path.join(root, 'user_data');
+  for (const name of ['batch10', 'batch2', 'photos.png', '.cache']) {
+    fs.mkdirSync(path.join(dir, name), { recursive: true });
+  }
+  for (const name of ['.private.json', '~$data.csv', 'report10.tsv', 'report2.tsv', 'log.JSONL', 'notes.markdown', 'run.py']) {
+    fs.writeFileSync(path.join(dir, name), '');
+  }
+  const nodes = await tree.getChildren({ type: 'userdata' });
+  assert.deepEqual(Array.from(nodes, n => n.label), ['batch2', 'batch10', 'photos.png', 'log.JSONL', 'notes.markdown', 'report2.tsv', 'report10.tsv', 'run.py']);
+  assert.deepEqual(Array.from(nodes, n => n.iconPath.id), ['folder', 'folder', 'folder', 'json', 'markdown', 'table', 'table', 'python']);
+  for (const item of nodes) {
+    assert.equal(matches('previewDataFile', item), /\.(tsv|JSONL)$/.test(item.label));
+  }
+  assert.equal(nodes[2].command, undefined);
+  assert.ok(matches('openTreeFileInEditor', nodes[3]));
+  assert.equal(nodes[4].command.command, 'markdown.showPreview');
 });

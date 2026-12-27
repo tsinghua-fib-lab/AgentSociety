@@ -22,27 +22,95 @@ import {
   scoreTone,
 } from './paperReviewUtils';
 
+const iconMap: { [key: string]: string } = {
+  'initWorkspace': 'add',      // 加号图标，初始化工作区
+  'configureEnv': 'gear',      // 齿轮图标，配置环境变量
+  'fixWorkspace': 'tools',     // 工具图标，修复工作区
+  'aiChat': 'comment-discussion',  // 聊天气泡图标，AI Chat
+  'topic': 'book',           // 书籍图标，表示研究话题
+  'hypothesis': 'lightbulb',  // 灯泡图标，表示假设
+  'experiment': 'beaker',     // 烧杯图标，表示实验
+  'papers': 'library', // 文献库
+  'userdata': 'database', // 用户数据（持久化存储）
+  'datasets': 'table', // 数据集（与用户数据的 database 区分）
+  'datasetItem': 'folder', // 单个数据集目录
+  'prefillParams': 'settings', // 设置图标，表示预填充参数
+  'prefillParamsGroup': 'server-environment', // 环境与智能体：运行环境/工作负荷
+  'prefillParamsEnv': 'symbol-namespace', // 命名空间图标，表示环境模块预置参数
+  'prefillParamsAgent': 'symbol-interface', // 接口图标，表示智能体类预置参数
+  'settings': 'gear', // 齿轮设置图标，表示配置设置
+  'custom': 'extensions', // 自定义模块 / 插件扩展
+  'customWorkspace': 'library', // custom/ 根：研究扩展资产
+  'customScan': 'search', // 搜索图标，扫描
+  'customTest': 'debug-start', // 播放图标，测试
+  'customAgentItem': 'hubot',
+  'customEnvItem': 'server-environment',
+  'customAgentsGroup': 'folder', // Agents组图标
+  'customEnvsGroup': 'folder', // Envs组图标
+  'presentation': 'graph-line', // 分析报告（图表/结果展示）
+  'presentationHypothesis': 'folder', // 假设文件夹
+  'presentationExperiment': 'folder', // 实验文件夹
+  'analysisPhaseGroup': 'list-tree',
+  'analysisPhaseStep': 'circle-filled',
+  'synthesisPhaseGroup': 'list-tree',
+  'synthesis': 'notebook', // 综合报告（汇总文档）
+  'reportHtml': 'file-code', // HTML 报告图标
+  'reportMd': 'markdown', // Markdown 报告图标
+  'skillManagement': 'extensions', // 技能管理（打开面板）
+  'paperPdfGroup': 'file-pdf',
+  'paperMdGroup': 'markdown',
+  'paperJsonGroup': 'list-tree',
+  'experimentInitGroup': 'settings-gear', // 实验配置文件组
+  'replicationGroups': 'folder',
+  'replicationBatch': 'layers',
+  'replicationSeed': 'symbol-number',
+  'attemptHistory': 'history',
+  'experimentRunGroup': 'graph-line', // 实验运行结果组
+  'projectStats': 'graph', // 项目统计概览
+  'paperWorkspace': 'file-text',
+  'paperSections': 'symbol-file',
+  'paperFigures': 'file-media',
+  'paperFigureSpecs': 'symbol-file',
+  'paperTables': 'table',
+  'paperTableSpecs': 'symbol-file',
+  'paperCompileRuns': 'output',
+  'paperCompileRun': 'file-pdf',
+  'paperReviews': 'feedback',
+  'paperReviewRound': 'comment-discussion',
+  'paperReviewer': 'person',
+  'paperLit': 'search',
+  'paperArtifact': 'file',
+  'analysisWorkspace': 'beaker',
+  'analysisHypothesis': 'lightbulb',
+  'analysisExperiment': 'flame',
+  'analysisEda': 'graph',
+};
+
+const nodeColors: Record<string, string> = {
+  skillManagement: 'charts.blue', experiment: 'charts.blue', projectStats: 'charts.blue',
+  prefillParamsGroup: 'charts.blue', customWorkspace: 'charts.purple', customAgentItem: 'charts.blue',
+  customEnvItem: 'charts.orange', paperPdfGroup: 'charts.red', paperJsonGroup: 'charts.blue',
+  papers: 'charts.purple', userdata: 'charts.blue', datasets: 'charts.green',
+};
+
+const fileIcons: Record<string, string> = {
+  pdf: 'file-pdf', md: 'markdown', markdown: 'markdown', json: 'json', jsonl: 'json',
+  py: 'python', yaml: 'code', yml: 'code', toml: 'code', html: 'browser', htm: 'browser',
+  csv: 'table', tsv: 'table', db: 'database', sqlite: 'database', log: 'output',
+  tex: 'file-code', bib: 'library', cfg: 'settings-gear', conf: 'settings-gear',
+};
+
 const IGNORED_DIR_NAMES = new Set([
   '__pycache__',
-  '.git',
-  '.hg',
-  '.svn',
-  '.vscode',
   'node_modules',
-  '.venv',
   'venv',
   'virtualenv',
-  '.pytest_cache',
-  '.mypy_cache',
-  '.ruff_cache',
-  '.ipynb_checkpoints',
   'dist',
   'out',
   'build',
   'agentsociety_data',
   'logs',
   'mineru_output',
-  '.eggs',
 ]);
 
 const CUSTOM_SKILLS_PACKAGE_FILES = new Set([
@@ -72,12 +140,6 @@ const CUSTOM_CODE_HIDDEN_DIRS = new Set([
 
 const CUSTOM_SKILL_CHILD_DIRS = new Set(['scripts', 'references']);
 
-const IGNORED_FILE_NAMES = new Set([
-  '.DS_Store',
-  'Thumbs.db',
-  '.gitkeep',
-]);
-
 const IGNORED_FILE_EXTS = new Set([
   '.pyc',
   '.pyo',
@@ -90,19 +152,9 @@ const IGNORED_FILE_EXTS = new Set([
 ]);
 
 function shouldHideFsEntry(entryName: string): boolean {
-  if (!entryName || entryName === '.' || entryName === '..') {
-    return true;
-  }
-  if (IGNORED_FILE_NAMES.has(entryName)) {
-    return true;
-  }
-  if (IGNORED_DIR_NAMES.has(entryName)) {
-    return true;
-  }
-  if (entryName.endsWith('.egg-info')) {
-    return true;
-  }
-  return false;
+  return !entryName || entryName.startsWith('.') || entryName.startsWith('~$')
+    || entryName.endsWith('~') || entryName.endsWith('.egg-info') || entryName === 'Thumbs.db'
+    || IGNORED_DIR_NAMES.has(entryName) || IGNORED_FILE_EXTS.has(path.extname(entryName).toLowerCase());
 }
 
 function customRelativePosix(workspacePath: string, dirPath: string): string {
@@ -163,13 +215,6 @@ function workspaceRelativeTreeTooltip(workspaceRoot: string, absolutePath: strin
 
 function shouldShowFileByExt(fileName: string): boolean {
   const ext = path.extname(fileName).toLowerCase();
-  if (!ext) {
-    // 无扩展名文件默认不展示（除非在明确白名单里）
-    return fileName === 'pid.json';
-  }
-  if (IGNORED_FILE_EXTS.has(ext)) {
-    return false;
-  }
   // 只展示常见可读/可视化的产物，避免把大二进制/缓存塞满树
   return [
     '.json',
@@ -178,6 +223,7 @@ function shouldShowFileByExt(fileName: string): boolean {
     '.yaml',
     '.yml',
     '.md',
+    '.markdown',
     '.txt',
     '.py',
     '.csv',
@@ -238,6 +284,7 @@ function shouldShowUserFacingArtifact(fileName: string): boolean {
     '.yaml',
     '.yml',
     '.md',
+    '.markdown',
     '.txt',
     '.csv',
     '.tsv',
@@ -320,7 +367,7 @@ function safeStatSync(fsPath: string): fs.Stats | null {
 
 function listDirEntriesSafe(dirPath: string): string[] {
   try {
-    return fs.readdirSync(dirPath);
+    return fs.readdirSync(dirPath).sort(fileOrder.compare);
   } catch {
     return [];
   }
@@ -893,7 +940,7 @@ export class ProjectItem extends vscode.TreeItem {
     public readonly collapsibleState: vscode.TreeItemCollapsibleState,
     public readonly type: 'initWorkspace' | 'configureEnv' | 'fixWorkspace' | 'aiChat' | 'topic' | 'hypothesis' | 'experiment' | 'paper' | 'file' | 'papers' | 'userdata' | 'prefillParams' | 'prefillParamsGroup' | 'prefillParamsEnv' | 'prefillParamsAgent' | 'settings' | 'custom' | 'customScan' | 'customTest' | 'customClean' | 'customAgentItem' | 'customEnvItem' | 'customAgentsGroup' | 'customEnvsGroup' | 'customWorkspace' | 'presentation' | 'presentationHypothesis' | 'presentationExperiment' | 'synthesis' | 'analysisPhaseGroup' | 'analysisPhaseStep' | 'synthesisPhaseGroup' | 'reportHtml' | 'reportMd' | 'skillManagement' | 'datasets' | 'datasetItem' | 'paperPdfGroup' | 'paperMdGroup' | 'paperJsonGroup' | 'experimentInitGroup' | 'experimentRunGroup' | 'replicationGroups' | 'replicationBatch' | 'replicationSeed' | 'attemptHistory' | 'projectStats' | 'paperWorkspace' | 'paperSections' | 'paperFigures' | 'paperFigureSpecs' | 'paperTables' | 'paperTableSpecs' | 'paperCompileRuns' | 'paperCompileRun' | 'paperReviews' | 'paperReviewRound' | 'paperReviewer' | 'paperLit' | 'paperArtifact' | 'analysisWorkspace' | 'analysisHypothesis' | 'analysisExperiment' | 'analysisEda',
     public readonly filePath?: string,
-    entry?: fs.Dirent
+    entry?: Pick<fs.Dirent, 'isDirectory'>
   ) {
     // 调用父类构造函数，初始化树节点
     super(label, collapsibleState);
@@ -901,22 +948,19 @@ export class ProjectItem extends vscode.TreeItem {
     // tooltip: 鼠标悬停时显示的提示信息
     this.tooltip = filePath || label;
 
-    // 获取文件扩展名（用于图标和命令设置；path.extname 对 a.b.md 等更可靠）
-    const ext = filePath
-      ? path.extname(filePath).replace(/^\./, '').toLowerCase()
-      : '';
+    const suffix = filePath ? path.extname(filePath).slice(1).toLowerCase() : '';
+    const needsFileType = type === 'file' || type === 'paper' || suffix === 'csv' || suffix === 'tsv';
+    const isDirectoryPath = entry?.isDirectory() ?? Boolean(filePath && needsFileType && safeStatSync(filePath)?.isDirectory());
+    const ext = isDirectoryPath ? '' : suffix;
 
     // 检查是否为 markdown 文件（用于后续的 contextValue 和命令设置）
-    const isMarkdown = ext === 'md';
+    const isMarkdown = ext === 'md' || ext === 'markdown';
 
     // 检查是否为 JSON 文件
-    const isJson = ext === 'json';
+    const isJson = ext === 'json' || ext === 'jsonl';
 
     // 检查是否为 YAML 文件
     const isYaml = ext === 'yaml' || ext === 'yml';
-
-    const needsFileType = type === 'file' || type === 'paper' || ext === 'csv' || ext === 'tsv';
-    const isDirectoryPath = entry?.isDirectory() ?? Boolean(filePath && needsFileType && safeStatSync(filePath)?.isDirectory());
 
     const underPapers =
       !!filePath && filePath.replace(/\\/g, '/').toLowerCase().includes('/papers/');
@@ -959,130 +1003,13 @@ export class ProjectItem extends vscode.TreeItem {
       this.contextValue = `${this.contextValue} tabular`.trim();
     }
 
-    // 根据节点类型设置不同的图标
-    // ThemeIcon是VSCode内置的图标系统，使用Codicons图标库
-    const iconMap: { [key: string]: string } = {
-      'initWorkspace': 'add',      // 加号图标，初始化工作区
-      'configureEnv': 'gear',      // 齿轮图标，配置环境变量
-      'fixWorkspace': 'tools',     // 工具图标，修复工作区
-      'aiChat': 'comment-discussion',  // 聊天气泡图标，AI Chat
-      'topic': 'book',           // 书籍图标，表示研究话题
-      'hypothesis': 'lightbulb',  // 灯泡图标，表示假设
-      'experiment': 'beaker',     // 烧杯图标，表示实验
-      'papers': 'library', // 文献库
-      'userdata': 'database', // 用户数据（持久化存储）
-      'datasets': 'table', // 数据集（与用户数据的 database 区分）
-      'datasetItem': 'folder', // 单个数据集目录
-      'prefillParams': 'settings', // 设置图标，表示预填充参数
-      'prefillParamsGroup': 'server-environment', // 环境与智能体：运行环境/工作负荷
-      'prefillParamsEnv': 'symbol-namespace', // 命名空间图标，表示环境模块预置参数
-      'prefillParamsAgent': 'symbol-interface', // 接口图标，表示智能体类预置参数
-      'settings': 'gear', // 齿轮设置图标，表示配置设置
-      'custom': 'extensions', // 自定义模块 / 插件扩展
-      'customWorkspace': 'library', // custom/ 根：研究扩展资产
-      'customScan': 'search', // 搜索图标，扫描
-      'customTest': 'debug-start', // 播放图标，测试
-      'customAgentItem': 'hubot',
-      'customEnvItem': 'server-environment',
-      'customAgentsGroup': 'folder', // Agents组图标
-      'customEnvsGroup': 'folder', // Envs组图标
-      'presentation': 'graph-line', // 分析报告（图表/结果展示）
-      'presentationHypothesis': 'folder', // 假设文件夹
-      'presentationExperiment': 'folder', // 实验文件夹
-      'analysisPhaseGroup': 'list-tree',
-      'analysisPhaseStep': 'circle-filled',
-      'synthesisPhaseGroup': 'list-tree',
-      'synthesis': 'notebook', // 综合报告（汇总文档）
-      'reportHtml': 'file-code', // HTML 报告图标
-      'reportMd': 'file-text', // Markdown 报告图标
-      'skillManagement': 'extensions', // 技能管理（打开面板）
-      'paperPdfGroup': 'file-pdf',
-      'paperMdGroup': 'markdown',
-      'paperJsonGroup': 'list-tree',
-      'experimentInitGroup': 'settings-gear', // 实验配置文件组
-      'replicationGroups': 'folder',
-      'replicationBatch': 'layers',
-      'replicationSeed': 'symbol-number',
-      'attemptHistory': 'history',
-      'experimentRunGroup': 'graph-line', // 实验运行结果组
-      'projectStats': 'graph', // 项目统计概览
-      'paperWorkspace': 'file-text',
-      'paperSections': 'symbol-file',
-      'paperFigures': 'file-media',
-      'paperFigureSpecs': 'symbol-file',
-      'paperTables': 'table',
-      'paperTableSpecs': 'symbol-file',
-      'paperCompileRuns': 'output',
-      'paperCompileRun': 'file-pdf',
-      'paperReviews': 'feedback',
-      'paperReviewRound': 'comment-discussion',
-      'paperReviewer': 'person',
-      'paperLit': 'search',
-      'paperArtifact': 'file',
-      'analysisWorkspace': 'beaker',
-      'analysisHypothesis': 'lightbulb',
-      'analysisExperiment': 'flame',
-      'analysisEda': 'graph',
-    };
-
-    // 对于 paper 和 file 类型，根据文件扩展名设置图标
-    let iconId: string;
-    if ((type === 'paper' || type === 'file') && isDirectoryPath) {
-      // 目录节点应始终显示为文件夹，避免误显示为白色文件图标
-      iconId = 'folder';
-    } else if (type === 'paper' || type === 'file') {
-      // 根据文件扩展名设置图标
-      const fileIconMap: { [key: string]: string } = {
-        'pdf': 'file-pdf',
-        'md': 'markdown',
-        'json': 'json',
-        'py': 'python',
-        'yaml': 'code',
-        'yml': 'code',
-        'html': 'browser',
-        'csv': 'table',
-        'txt': 'file-text',
-        'db': 'database',
-        'sqlite': 'database',
-        'log': 'output',
-        'png': 'file-media',
-        'jpg': 'file-media',
-        'jpeg': 'file-media',
-        'gif': 'file-media',
-      };
-      iconId = (ext && fileIconMap[ext]) || 'file-text';
-    } else {
-      iconId = iconMap[type] || 'file';
-    }
-
-    this.iconPath = new vscode.ThemeIcon(iconId);
-
-    // 关键节点使用语义化颜色，提升树视图可读性
-    if (type === 'skillManagement') {
-      this.iconPath = makeThemeIcon('extensions', 'charts.blue');
-    } else if (type === 'experiment') {
-      this.iconPath = makeThemeIcon('beaker', 'charts.blue');
-    } else if (type === 'projectStats') {
-      this.iconPath = makeThemeIcon('graph', 'charts.blue');
-    } else if (type === 'prefillParamsGroup') {
-      this.iconPath = makeThemeIcon('server-environment', 'charts.blue');
-    } else if (type === 'customWorkspace') {
-      this.iconPath = makeThemeIcon('library', 'charts.purple');
-    } else if (type === 'customAgentItem') {
-      this.iconPath = makeThemeIcon('hubot', 'charts.blue');
-    } else if (type === 'customEnvItem') {
-      this.iconPath = makeThemeIcon('server-environment', 'charts.orange');
-    } else if (type === 'paperPdfGroup') {
-      this.iconPath = makeThemeIcon('file-pdf', 'charts.red');
-    } else if (type === 'paperJsonGroup') {
-      this.iconPath = makeThemeIcon('list-tree', 'charts.blue');
-    }
-
-    // Use file-theme icons for media. Tree views still require an explicit open command.
-    const mediaExts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
-    if (filePath && ['paper', 'file', 'paperArtifact'].includes(type) && mediaExts.includes(ext)) {
+    const fileNode = type === 'paper' || type === 'file' || type === 'paperArtifact';
+    if (fileNode && filePath && !isDirectoryPath && REPORT_IMAGE_EXT.test(filePath)) {
       this.resourceUri = vscode.Uri.file(filePath);
-      this.iconPath = undefined;
+    } else if (fileNode) {
+      this.iconPath = makeThemeIcon(isDirectoryPath ? 'folder' : fileIcons[ext] || 'file-text');
+    } else {
+      this.iconPath = makeThemeIcon(iconMap[type] || 'file', nodeColors[type]);
     }
 
     // 如果提供了文件路径，设置点击命令
@@ -1176,6 +1103,41 @@ export class ProjectItem extends vscode.TreeItem {
       };
     }
   }
+}
+
+const fileOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function groupItemCount(n: number): string {
+  return n === 1 && !isExtensionZh() ? '1 item' : localize('projectStructure.groupItemCount', n);
+}
+
+function registeredDatasets(dir: string): string[] {
+  return listDirEntriesSafe(dir).filter(name =>
+    !shouldHideFsEntry(name) && safeStatSync(path.join(dir, name, 'metadata.json'))?.isFile()
+  );
+}
+
+function listDataEntries(dir: string, workspace: string): ProjectItem[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const folders: ProjectItem[] = [];
+  const files: ProjectItem[] = [];
+  for (const entry of entries) {
+    if (shouldHideFsEntry(entry.name)) { continue; }
+    const file = path.join(dir, entry.name);
+    const kind = entry.isSymbolicLink() ? safeStatSync(file) : entry;
+    if (!kind || (!kind.isDirectory() && !(kind.isFile() && shouldShowFileByExt(entry.name)))) { continue; }
+    const state = kind.isDirectory() ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None;
+    const item = new ProjectItem(entry.name, state, 'file', file, kind);
+    item.tooltip = workspaceRelativeTreeTooltip(workspace, file);
+    (kind.isDirectory() ? folders : files).push(item);
+  }
+  const byName = (a: ProjectItem, b: ProjectItem) => fileOrder.compare(a.label, b.label);
+  return folders.sort(byName).concat(files.sort(byName));
 }
 
 function makeThemeIcon(id: string, colorId?: string): vscode.ThemeIcon {
@@ -1326,6 +1288,8 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       '.env',
       'TOPIC.md',
       'papers/**',
+      'user_data/**',
+      'datasets/**',
       'hypothesis_*/**',
       'custom/**',
       'presentation/**',
@@ -1336,56 +1300,10 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       '.claude/skills/**',
     ];
 
-    // 创建辅助函数：检查路径是否应该被忽略
-    // 优化：使用更高效的路径匹配，提前检查常见情况
     const shouldIgnorePath = (filePath: string): boolean => {
-      // 快速路径：检查路径中是否包含常见忽略目录
-      const quickIgnorePatterns = [
-        'node_modules',
-        '.git',
-        '__pycache__',
-        '.venv',
-        'venv',
-        'virtualenv',
-        '.pytest_cache',
-        '.mypy_cache',
-        '.ipynb_checkpoints',
-        'dist',
-        'out',
-        'build',
-        'agentsociety_data',
-        'logs',
-        'mineru_output',
-      ];
-      for (const pattern of quickIgnorePatterns) {
-        if (filePath.includes(`/${pattern}/`) || filePath.includes(`\\${pattern}\\`)) {
-          return true;
-        }
-      }
-
-      // 文件扩展名快速检查
-      const ext = filePath.toLowerCase();
-      // 注意：实验 run/output.log 很常见，不能一概忽略；后续会在事件处理里更精细地过滤 .log 的 change 刷新
-      const ignoredExts = ['.pyc', '.pyo', '.ds_store', '.swp', '.swo', '.coverage'];
-      for (const ignoredExt of ignoredExts) {
-        if (ext.endsWith(ignoredExt)) {
-          return true;
-        }
-      }
-
-      // 更复杂的模式匹配（仅在快速检查失败时执行）
-      const complexIgnorePatterns = [
-        /\/out\//,         // 编译输出
-        /\/dist\//,        // 分发目录
-        /\/\.claude\/virtualenv\//,  // 项目虚拟环境
-        /\/\.claude\/\.venv\//,     // 项目虚拟环境
-        /coverage/,        // 覆盖率报告
-        /\.egg-info/,      // Python egg 信息
-        /\/\.Python\//,    // Python build 目录
-        /\/build\//,       // Python build 目录
-        /\/\.ipynb\//,     // Jupyter notebook 数据
-      ];
-      return complexIgnorePatterns.some(pattern => pattern.test(filePath));
+      const parts = path.relative(workspaceFolder.uri.fsPath, filePath).split(path.sep);
+      if (['.env', '.agentsociety', '.claude'].includes(parts[0])) { parts.shift(); }
+      return parts.some(shouldHideFsEntry);
     };
 
     for (const pattern of patterns) {
@@ -1394,6 +1312,10 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       );
 
       watcher.onDidChange((uri) => {
+        // 数据文件内容变化不影响树，只有数据集元信息需要重新读取。
+        if (pattern === 'user_data/**' || (pattern === 'datasets/**' && path.basename(uri.fsPath) !== 'metadata.json')) {
+          return;
+        }
         // 日志文件写入频繁，避免每次追加都触发树刷新；创建/删除仍可刷新
         if (uri.fsPath.toLowerCase().endsWith('.log')) {
           return;
@@ -1533,8 +1455,11 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       if (element?.repetition && !item.repetition) { item.repetition = element.repetition; }
       if (!item.filePath && !item.directoryPath) { continue; }
       item.contextValue += ' hasPath';
+      if (item.command && /^aiSocialScientist\.view(?:Json|Yaml|Csv)File$/.test(item.command.command)) {
+        item.contextValue += ' dataPreview';
+      }
       // 预览文件可另行打开源码；实验和假设分组可直接编辑对应说明。
-      if (item.filePath && /\.(?:md|json|ya?ml|[ct]sv|html?)$/i.test(item.filePath)
+      if (item.filePath && /\.(?:md|markdown|jsonl?|ya?ml|[ct]sv|html?)$/i.test(item.filePath)
           && (item.command || item.type === 'hypothesis' || item.type === 'experiment' || item.type === 'topic')) {
         item.contextValue += ' sourceFile';
       }
@@ -1656,7 +1581,6 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         'prefillParamsGroup',
         undefined
       );
-      prefillItem.description = localize('projectStructure.prefillParams.description');
       prefillItem.tooltip = localize('projectStructure.prefillParams.tooltip');
       items.push(prefillItem);
 
@@ -1764,6 +1688,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           'topic',
           topicFile
         );
+        topicFileItem.iconPath = makeThemeIcon('markdown');
         topicFileItem.tooltip = localize('projectStructure.topicFile.tooltip');
         items.push(topicFileItem);
       }
@@ -1885,12 +1810,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       const datasetsDir = path.join(workspacePath, 'datasets');
       if (fs.existsSync(datasetsDir)) {
         // 统计本地数据集数量（每个含 metadata.json 的子目录视为一个数据集）
-        const datasetCount = fs.readdirSync(datasetsDir)
-          .filter(name => {
-            const subDir = path.join(datasetsDir, name);
-            return fs.statSync(subDir).isDirectory() &&
-              fs.existsSync(path.join(subDir, 'metadata.json'));
-          }).length;
+        const datasetCount = registeredDatasets(datasetsDir).length;
 
         const datasetsItem = new ProjectItem(
           localize('projectStructure.datasets'),
@@ -1899,7 +1819,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           datasetsDir
         );
         if (datasetCount > 0) {
-          datasetsItem.description = localize('projectStructure.groupItemCount', datasetCount);
+          datasetsItem.description = groupItemCount(datasetCount);
         }
         datasetsItem.tooltip = localize('projectStructure.datasets.tooltip');
         items.push(datasetsItem);
@@ -2015,7 +1935,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             const ext = entry.toLowerCase().split('.').pop() || '';
             if (ext === 'pdf') {
               pdfFiles.push({ name: entry, path: fullPath });
-            } else if (ext === 'md') {
+            } else if (ext === 'md' || ext === 'markdown') {
               mdFiles.push({ name: entry, path: fullPath });
             } else if (ext === 'json') {
               jsonFiles.push({ name: entry, path: fullPath });
@@ -2079,7 +1999,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             'paperPdfGroup',
             papersDir
           );
-          pdfGroup.description = localize('projectStructure.groupItemCount', pdfFiles.length);
+          pdfGroup.description = groupItemCount(pdfFiles.length);
           (pdfGroup as any).fileList = pdfFiles;
           items.push(pdfGroup);
         }
@@ -2092,7 +2012,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             'paperMdGroup',
             papersDir
           );
-          mdGroup.description = localize('projectStructure.groupItemCount', mdFiles.length);
+          mdGroup.description = groupItemCount(mdFiles.length);
           (mdGroup as any).fileList = mdFiles;
           items.push(mdGroup);
         }
@@ -2106,7 +2026,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             'paperJsonGroup',
             papersDir
           );
-          jsonGroup.description = localize('projectStructure.groupItemCount', otherJsonFiles.length);
+          jsonGroup.description = groupItemCount(otherJsonFiles.length);
           (jsonGroup as any).fileList = otherJsonFiles;
           items.push(jsonGroup);
         }
@@ -2128,7 +2048,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             dir.path
           );
           if (dir.count > 0) {
-            dirItem.description = localize('projectStructure.groupItemCount', dir.count);
+            dirItem.description = groupItemCount(dir.count);
           }
           dirItem.tooltip = [
             `${displayName} — ${dir.count} ${localize('projectStructure.files')}`,
@@ -2213,51 +2133,9 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     }
 
     // UserData节点（用户数据）的子节点：显示所有文件
-    if (element.type === 'userdata') {
-      const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-      if (!workspaceFolder) {
-        return [];
-      }
-      const workspacePath = workspaceFolder.uri.fsPath;
-      const userDataDir = path.join(workspacePath, 'user_data');
-      const items: ProjectItem[] = [];
-
-      if (fs.existsSync(userDataDir)) {
-        const entries = listDirEntriesSafe(userDataDir).filter(entry => !shouldHideFsEntry(entry));
-
-        for (const entry of entries) {
-          const fullPath = path.join(userDataDir, entry);
-          const stat = safeStatSync(fullPath);
-          if (!stat) {
-            continue;
-          }
-
-          if (stat.isFile()) {
-            if (!shouldShowFileByExt(entry)) {
-              continue;
-            }
-            const fileItem = new ProjectItem(
-              entry,
-              vscode.TreeItemCollapsibleState.None,
-              'file',
-              fullPath
-            );
-            fileItem.tooltip = workspaceRelativeTreeTooltip(workspacePath, fullPath);
-            items.push(fileItem);
-          } else if (stat.isDirectory()) {
-            const dirItem = new ProjectItem(
-              entry,
-              vscode.TreeItemCollapsibleState.Collapsed,
-              'file',
-              fullPath
-            );
-            dirItem.tooltip = workspaceRelativeTreeTooltip(workspacePath, fullPath);
-            items.push(dirItem);
-          }
-        }
-      }
-
-      return items;
+    if (element.type === 'userdata' || element.type === 'datasetItem') {
+      const dir = element.type === 'userdata' ? path.join(workspacePath, 'user_data') : element.directoryPath;
+      return dir ? listDataEntries(dir, workspacePath) : [];
     }
 
     // Datasets节点（数据集）的子节点：显示每个本地数据集
@@ -2272,15 +2150,9 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       }
 
       const items: ProjectItem[] = [];
-      const entries = fs.readdirSync(datasetsDir);
-
-      for (const entry of entries) {
+      for (const entry of registeredDatasets(datasetsDir)) {
         const fullPath = path.join(datasetsDir, entry);
-        if (!fs.statSync(fullPath).isDirectory()) { continue; }
-
         const metadataPath = path.join(fullPath, 'metadata.json');
-        if (!fs.existsSync(metadataPath)) { continue; }
-
         // 读取 metadata.json 获取友好名称
         let displayName = entry;
         let description = '';
@@ -2306,59 +2178,11 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       return items;
     }
 
-    // DatasetItem展开时显示目录内容
-    if (element.type === 'datasetItem') {
-      const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-      const workspacePathRoot = workspaceFolder?.uri.fsPath ?? '';
-      const datasetDirPath = element.directoryPath;
-      if (!datasetDirPath || !fs.existsSync(datasetDirPath) || !fs.statSync(datasetDirPath).isDirectory()) {
-        return [];
-      }
-
-      const items: ProjectItem[] = [];
-      const entries = listDirEntriesSafe(datasetDirPath).filter(entry => !shouldHideFsEntry(entry));
-
-      for (const entry of entries) {
-        const fullPath = path.join(datasetDirPath, entry);
-        const stat = safeStatSync(fullPath);
-        if (!stat) {
-          continue;
-        }
-
-        if (stat.isFile()) {
-          if (!shouldShowFileByExt(entry)) {
-            continue;
-          }
-          const fileItem = new ProjectItem(
-            entry,
-            vscode.TreeItemCollapsibleState.None,
-            'file',
-            fullPath
-          );
-          if (workspacePathRoot) {
-            fileItem.tooltip = workspaceRelativeTreeTooltip(workspacePathRoot, fullPath);
-          }
-          items.push(fileItem);
-        } else if (stat.isDirectory()) {
-          const subdirItem = new ProjectItem(
-            entry,
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'file',
-            fullPath
-          );
-          if (workspacePathRoot) {
-            subdirItem.tooltip = workspaceRelativeTreeTooltip(workspacePathRoot, fullPath);
-          }
-          items.push(subdirItem);
-        }
-      }
-
-      return items;
-    }
-
-    // 处理file类型节点：如果是目录，显示其子文件和子目录
     if (element.type === 'file' && element.filePath) {
       const filePath = element.filePath;
+      if (/^(user_data|datasets)\//.test(workspaceRelativePosix(workspacePath, filePath))) {
+        return listDataEntries(filePath, workspacePath);
+      }
       // 检查是否为目录
       if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
         const items: ProjectItem[] = [];

@@ -73,6 +73,7 @@
   "command.aiSocialScientist.showBackendLogs.title": "查看后端日志",
   "command.aiSocialScientist.refreshProjectView.title": "刷新项目视图",
   "command.aiSocialScientist.viewStepsYaml.title": "查看实验步骤时间线",
+  "command.aiSocialScientist.previewDataFile.title": "预览数据文件",
   "command.aiSocialScientist.viewJsonFile.title": "查看 JSON",
   "command.aiSocialScientist.viewYamlFile.title": "查看 YAML",
   "view.aiSocialScientist.projectStructureView.welcome": "打开项目文件夹，或从分享包导入工作区。\n[打开文件夹](command:workbench.action.files.openFolder)\n[从 ZIP 导入工作区](command:aiSocialScientist.importWorkspaceZip)",

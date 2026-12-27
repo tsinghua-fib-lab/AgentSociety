@@ -97,7 +97,8 @@ hypothesis_1/experiment_1/
 - **EasyPaper**：为多智能体论文生成系统配置 LLM / VLM，生成工作区 `easypaper_config.yaml`
 - **回放与分析**：实验回放 Webview、分析 harness 状态、论文评审与论文产物查看器
 - **内置研究技能**：文献检索、假设、实验配置与运行、分析，以及论文评审（`agentsociety-paper-review`）与研究管线（`agentsociety-research-pipeline`）等技能
-- **查看器与语言**：JSON / YAML / Steps / PID 状态 / 文献索引 / CSV 表格等专用查看器；界面中英文切换
+- **数据预览** 在项目树单击 JSON、JSONL、YAML、CSV 或 TSV 文件，也可在资源管理器右键选择“预览数据文件”。表格支持分页、排序和跨页复制搜索结果。
+- **专用查看器** 支持实验步骤、运行状态、文献索引和论文评审，界面可切换中英文。
 
 ## 安装
 

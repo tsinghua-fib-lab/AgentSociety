@@ -108,3 +108,10 @@ test('paper actions operate on the current preview, including after switching fi
   handler({ command: 'openRaw' });
   assert.deepEqual(opened, ['first.json', 'next.yaml', 'next.yaml']);
 });
+
+test('JSONL skips blank lines but reports physical line numbers for malformed records', () => {
+  const { parseJsonLines } = load('jsonViewer');
+  assert.equal(JSON.stringify(parseJsonLines('{"v":0}\r\n \r\nnull\n"上海"\n', true)), '[{"v":0},null,"上海"]');
+  assert.throws(() => parseJsonLines('{}\n\nbad', true), /第 3 行/);
+  assert.throws(() => parseJsonLines('\ninvalid', false), /line 2/);
+});

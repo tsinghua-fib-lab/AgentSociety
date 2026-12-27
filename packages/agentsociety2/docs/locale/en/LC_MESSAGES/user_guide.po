@@ -933,7 +933,23 @@ msgstr ""
 msgid "点击侧边栏中的 ``TOPIC.md`` 可预览研究话题，右键选择“打开源文件”可编辑正文。右键菜单还提供复制路径和在资源管理器中定位的操作。"
 msgstr "Click ``TOPIC.md`` in the sidebar to preview the research topic. Right-click and choose Open Source File to edit it. The same menu also lets you copy the path or reveal the file in Explorer."
 
+#: ../../user_guide/research-project.rst:16
+msgid "预览数据文件"
+msgstr "Preview data files"
+
+#: ../../user_guide/research-project.rst:18
+msgid "在项目树中单击 CSV、TSV、JSON、JSONL 或 YAML 文件即可预览。也可以在 VS Code 资源管理器中右键选择“预览数据文件”，或按 F1 搜索此命令。预览读取磁盘上的版本，编辑后请先保存。"
+msgstr "Click a CSV, TSV, JSON, JSONL or YAML file in the project tree to preview it. You can also right-click a file in VS Code Explorer and choose Preview Data File, or press F1 and search for that command. Save any edits first. The preview reads the file on disk."
+
 #: ../../user_guide/research-project.rst:20
+msgid "表格最多预览前 5,000 行数据。点击列名可排序，搜索和“复制全部结果”覆盖预览中所有匹配的行，包括其他分页。复制时保留原文件的分隔符。JSONL 可按键名或值搜索尚未展开的记录。"
+msgstr "Tables preview up to 5,000 data rows. Click a column heading to sort. Search and Copy all results include matching rows on every page of the preview. Copied tables keep their original delimiter. In JSONL, search by key or value to find records even when collapsed."
+
+#: ../../user_guide/research-project.rst:22
+msgid "项目树会隐藏点开头的文件和目录、缓存及临时文件。要查看这些文件，请使用 VS Code 资源管理器。"
+msgstr "The project tree hides dotfiles, dot directories, caches and temporary files. Use VS Code Explorer to access them."
+
+#: ../../user_guide/research-project.rst:29
 msgid "进入对话界面后，用自然语言描述研究需求即可。平台会将研究流程中的关键操作封装为技能（Skill），Claude Code 会自动识别并调用。"
 msgstr ""
 "Once in the chat interface, describe your research needs in natural language. The "

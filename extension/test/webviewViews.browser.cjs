@@ -664,18 +664,19 @@ test('model and validation controls keep their widths across long labels, loadin
   assert.equal((await page.getByRole('button', { name: strings.llm.hideConnection }).boundingBox()).width, before);
 });
 
+const ts = require('typescript');
+const vm = require('node:vm');
+function loadViewer(name, modules) {
+  const src = fs.readFileSync(path.resolve(__dirname, '../src', name + '.ts'), 'utf8');
+  const { outputText } = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  vm.compileFunction(outputText, ['exports', 'require'])(exports, key => modules[key]);
+  return exports;
+}
+
 test('copy feedback never changes the structured data toolbar, including on clipboard denial', async t => {
-  const ts = require('typescript');
-  const vm = require('node:vm');
-  function loadViewer(name, modules) {
-    const src = fs.readFileSync(path.resolve(__dirname, '../src', name + '.ts'), 'utf8');
-    const { outputText } = ts.transpileModule(src, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    });
-    const exports = {};
-    vm.compileFunction(outputText, ['exports', 'require'])(exports, key => modules[key]);
-    return exports;
-  }
   const { structuredDataHtml } = loadViewer('structuredDataViewer', { './viewerUi': loadViewer('viewerUi', {}) });
   const page = await browser.newPage({ viewport: { width: 760, height: 640 } });
   t.after(() => page.close());
@@ -791,4 +792,53 @@ test('Web import requires a fresh opt-in for each CLI on each import', async t =
     await send({ command: 'webConfigApplyResult', success: true });
     await dialog.waitFor({ state: 'hidden' });
   }
+});
+
+test('table pages preserve cross-page order, extra fields, source delimiters and empty states', async t => {
+  const { CsvViewer } = loadViewer('csvViewer', { './viewerUi': loadViewer('viewerUi', {}) });
+  const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
+  t.after(() => page.close());
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { window.copied = text; } },
+  }));
+  const rows = Array.from({ length: 205 }, (_, i) => [String(i), '城市\t"City"']);
+  rows[204].push('</script> extra');
+  await page.setContent(CsvViewer.buildHtml([['id', 'name'], ...rows], null, false, 'demo.tsv', false));
+  assert.equal(await page.locator('tbody tr').count(), 100);
+  await page.locator('#next').click();
+  assert.equal(await page.locator('td').first().textContent(), '100');
+  await page.locator('th button').first().click({ clickCount: 2 });
+  assert.equal(await page.locator('td').first().textContent(), '204');
+  await page.locator('input').fill('city');
+  await page.locator('#copyBtn').click();
+  const lines = (await page.evaluate(() => window.copied)).split('\n');
+  assert.equal(lines.length, 206);
+  assert.equal(lines[1], '204\t"城市\t""City"""\t</script> extra');
+  await page.locator('input').fill('extra');
+  assert.equal(await page.locator('td').last().textContent(), '</script> extra');
+  assert.ok(await page.locator('#next').isHidden());
+  await page.locator('input').fill('missing');
+  assert.ok(await page.locator('#empty').isVisible());
+  assert.ok(await page.locator('#copyBtn').isDisabled());
+});
+
+test('JSONL searches all records before expansion and copies in line format', async t => {
+  const { structuredDataHtml } = loadViewer('structuredDataViewer', { './viewerUi': loadViewer('viewerUi', {}) });
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { window.copied = text; } },
+  }));
+  const rows = Array.from({ length: 201 }, (_, id) => ({ id }));
+  await page.setContent(structuredDataHtml(rows, null, 'demo.jsonl', false));
+  assert.equal(await page.locator('details').count(), 101);
+  assert.equal(await page.locator('.snippet').first().textContent(), 'id: 0');
+  await page.locator('input').fill('200');
+  assert.match(await page.locator('#tree').innerText(), /\$\[200\]\.id/);
+  assert.equal(await page.locator('output').textContent(), '1 match');
+  await page.locator('input').fill('');
+  await page.getByText('Show more').click();
+  assert.equal(await page.locator('details').count(), 201);
+  await page.locator('#copyBtn').click();
+  assert.equal(await page.evaluate(() => window.copied), rows.map(row => JSON.stringify(row)).join('\n'));
 });

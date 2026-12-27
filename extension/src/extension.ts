@@ -1074,6 +1074,26 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
+  const previewDataFileCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.previewDataFile',
+    async (target?: vscode.Uri | { filePath: string }) => {
+      const extensions = ['csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml'];
+      const uri = target && 'filePath' in target ? vscode.Uri.file(target.filePath)
+        : target ?? vscode.window.activeTextEditor?.document.uri;
+      let file = uri && ['file', 'vscode-remote'].includes(uri.scheme) ? uri.fsPath : '';
+      if (!extensions.includes(path.extname(file).slice(1).toLowerCase())) {
+        const selected = await vscode.window.showOpenDialog({
+          canSelectMany: false, filters: { [isExtensionZh() ? '数据文件' : 'Data files']: extensions },
+        });
+        if (!selected?.length) { return; }
+        file = selected[0].fsPath;
+      }
+      const command = /\.[ct]sv$/i.test(file) ? 'aiSocialScientist.viewCsvFile'
+        : /\.ya?ml$/i.test(file) ? 'aiSocialScientist.viewYamlFile' : 'aiSocialScientist.viewJsonFile';
+      await vscode.commands.executeCommand(command, file);
+    }
+  );
+
   // JSON 文件可视化命令
   const viewJsonFileCommand = vscode.commands.registerCommand(
     'aiSocialScientist.viewJsonFile',
@@ -1081,6 +1101,10 @@ function activateExtension(context: vscode.ExtensionContext) {
       const filePath = typeof filePathOrItem === 'string' ? filePathOrItem : filePathOrItem?.filePath;
       if (!filePath || !fs.existsSync(filePath)) {
         vscode.window.showErrorMessage(localize('extension.noFilePath'));
+        return;
+      }
+      if (filePath.toLowerCase().endsWith('.jsonl')) {
+        await JsonViewer.show(filePath);
         return;
       }
       if (!filePath.toLowerCase().endsWith('.json')) {
@@ -1245,6 +1269,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     restoreSkillSnapshotCommand,
     viewStepsYamlCommand,
     viewPidStatusCommand,
+    previewDataFileCommand,
     viewJsonFileCommand,
     viewYamlFileCommand,
     viewAnalysisHarnessStatusCommand,

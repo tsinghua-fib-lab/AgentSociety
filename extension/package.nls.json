@@ -73,6 +73,7 @@
   "command.aiSocialScientist.showBackendLogs.title": "Show Backend Logs",
   "command.aiSocialScientist.refreshProjectView.title": "Refresh Project View",
   "command.aiSocialScientist.viewStepsYaml.title": "View Experiment Timeline",
+  "command.aiSocialScientist.previewDataFile.title": "Preview Data File",
   "command.aiSocialScientist.viewJsonFile.title": "View JSON",
   "command.aiSocialScientist.viewYamlFile.title": "View YAML",
   "view.aiSocialScientist.projectStructureView.welcome": "Open a project folder or import a shared workspace.\n[Open Folder](command:workbench.action.files.openFolder)\n[Import Workspace from ZIP](command:aiSocialScientist.importWorkspaceZip)",

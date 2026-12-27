@@ -344,12 +344,12 @@ webview/configPage/             # 关键组件（完整清单见目录）
 
 | 查看器                   | 文件                             | 功能                             |
 | ------------------------ | -------------------------------- | -------------------------------- |
-| JSON Viewer              | `jsonViewer.ts`                  | 语法高亮、折叠展开、搜索、复制   |
+| JSON Viewer              | `jsonViewer.ts`                  | JSON / JSONL 树、搜索、分批展开与复制   |
 | YAML Viewer              | `yamlViewer.ts`                  | 语法高亮、复制内容、转换为 JSON  |
 | Steps Viewer             | `stepsViewer.ts`                 | 时间线视图、编辑保存             |
 | PID Status Viewer        | `pidStatusViewer.ts`             | 实验状态监控、自动刷新           |
 | Literature Index Viewer  | `literatureIndexViewer.ts`       | 文献列表、搜索、批量操作         |
-| CSV Viewer               | `csvViewer.ts`                   | CSV / TSV 表格预览、搜索、列排序 |
+| CSV Viewer               | `csvViewer.ts`                   | CSV / TSV 分页、跨页搜索、列排序与复制 |
 | Paper Review Viewer      | `paperReviewViewer.ts`           | 论文评审轮次 / 审稿人 / 元评审   |
 | Paper Artifact Viewer    | `paperArtifactViewer.ts`         | 论文产物（paper.json 等）可视化  |
 | Analysis Harness Viewer  | `analysisHarnessStatusViewer.ts` | 分析 harness 阶段状态            |

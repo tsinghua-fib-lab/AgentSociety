@@ -79,6 +79,7 @@
     "onCommand:aiSocialScientist.viewStepsYaml",
     "onCommand:aiSocialScientist.copyFilePath",
     "onCommand:aiSocialScientist.copyAtReference",
+    "onCommand:aiSocialScientist.previewDataFile",
     "onCommand:aiSocialScientist.viewJsonFile",
     "onCommand:aiSocialScientist.viewYamlFile",
     "onCommand:aiSocialScientist.viewAnalysisHarnessStatus",
@@ -437,6 +438,12 @@
         "icon": "$(quote)"
       },
       {
+        "command": "aiSocialScientist.previewDataFile",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.previewDataFile.title%",
+        "icon": "$(open-preview)"
+      },
+      {
         "command": "aiSocialScientist.viewJsonFile",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.viewJsonFile.title%",
@@ -668,7 +675,19 @@
           "group": "navigation@5"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "aiSocialScientist.previewDataFile",
+          "when": "!explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourceExtname =~ /^\\.(jsonl?|ya?ml|[ct]sv)$/i",
+          "group": "navigation@2"
+        }
+      ],
       "view/item/context": [
+        {
+          "command": "aiSocialScientist.previewDataFile",
+          "when": "view == projectStructureView && viewItem =~ /\\bdataPreview\\b/",
+          "group": "2_actions@0"
+        },
         {
           "command": "aiSocialScientist.experimentRepeat",
           "when": "isWorkspaceTrusted && view == projectStructureView && viewItem =~ /^experiment\\b/",
