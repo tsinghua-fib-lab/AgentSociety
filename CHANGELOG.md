@@ -14,8 +14,14 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-27
+
+- **agentsociety2** `2.13.0` · **extension** `1.11.0` · 标签 `agentsociety2-v2.13.0`
+
 ### Added
 
+- 研究工作区可跨会话保留研究决定和阶段进度。技能管理页支持按用途浏览，按需加载市场源。
+- 文献服务可独立保存配置。文献库支持双栏阅读和按篇操作，研究助手可通过 LiteLLM 调用八项文献阅读工具。
 - 插件提供「用量与预算」命令和配置首页入口，可按应用、日期、供应商和模型筛选，查看用量构成、趋势及计划请求费用。
 - 可为 Claude 与 Codex 合计费用设置日预算或月预算。插件在达到 80% 和 100% 时提醒，并显示计划调用预计超出的金额。
 - 插件实验树展示重复批次、登记的请求温度、各随机种子及历次尝试，可从对应尝试打开回放。
@@ -25,40 +31,35 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 ### Security
 
 - 文档构建升级到 Sphinx 9.2 和 Docutils 0.23.2。前端和扩展更新 probe-image-size、es-toolkit 等依赖，扩展更新 domutils 和 postcss-selector-parser。
-
 - 运行镜像升级 pip 和文档工具使用的 Transformers，同步 Hugging Face Hub 与 SDK 的锁定版本。CodeQL 覆盖扩展随包交付的技能脚本和工作区启动器。
-
 - SDK 锁定 `filelock 4.3.0`。前端与扩展更新 DOMPurify、cross-spawn 等依赖，前端更新 React Router。
 
 ### Changed
 
+- Ray 按需加载仿真依赖，依据容器配额和限流反馈调节并发。不同实验的自定义模块独立加载。
+- 续跑时会检查智能体 ID 和有状态环境的快照。缺失或重复的 ID、缺失的必要快照会中止恢复，请先核对检查点。
 - 移除仓库根目录对 VS Code 后端端口和编辑器格式的覆盖，保留扩展目录的编译和调试任务。
 - 旧版 Community 0.3.4 使用同仓库的 v1 SDK 1.5.8，改用兼容的 Protobuf、FastEmbed 和 Qdrant。Casdoor 登录保留原有 HTTP 入口，内部调用改用 `await casdoor.exchange_code(code)` 和 `casdoor.subject(token)`。启用认证时必须配置可用的提供方，未启用的部署不受影响。
-
 - CodeGen 进程接收分片消息时只检查新增字节，减少大响应占用事件循环的时间。
-
 - 前端表格组件升级到支持 Ant Design 6 的 Pro Components 3，补齐 WebGPU 依赖，安装时恢复 npm 的同级依赖检查。
-
 - 合并长期记忆时，一次倒序检索所有关键词，保留每个词的匹配上限和结果顺序。读取近期上下文时只复制请求的记录。
 - 本地构建文档请使用 `uv sync --python 3.13 --locked --package agentsociety2 --no-default-groups --extra dev --extra docs`。Python 3.11 和 3.12 上的 `docs` 与 `all` 跳过文档工具，SDK 仍支持 Python 3.11.5 至 3.13。
 - 中英文指南补充按模型核算实验用量的方法，说明恢复运行和路由超时对统计的影响。
-
 - 插件实验树区分单次运行与按种子的重复实验，直接展示步骤结果、回放和失败日志。多组重复实验与历史尝试默认折叠，组设置和原始运行文件可从右键菜单打开。
-
 - 更新前端与扩展的构建依赖，GitHub 工作流使用 `astral-sh/setup-uv 10.4.2`。
 - 补充 `loads_llm_json` 与 `extract_json` 的使用说明，以及 CodeQL 运行脚本的参数与返回值说明。
 
 ### Fixed
 
+- 修复 Claude 切换角色后仍请求默认模型的问题。通过角色或网关选择同一目标时，请求和用量记录指向同一模型。
+- 修正短步长和跨税档的仿真结算，相关实验重跑时结果可能变化。已有检查点不会重写。
 - 网关并发刷新不再覆盖实时记录或恢复已清空记录。首页和请求日志统一去重，手动定价与远程参考价分开保存。
 - 费用趋势和计划调用支持部分请求缺少价格或用量的情况。计划费用按可计价请求的均价估算，并标明参与估算的请求数。
-
 - 批次尝试在变更设置后恢复时，插件实验树与 SDK 一致地将其排除在原批次的完成数之外。
-
 - 模型设置页可保存并验证默认和 Coder 的请求温度。SDK 在同一进程切换温度时更新 Router，每次实验重新请求模型。运行清单也记录旧工作区在推理扩展字段中设置的温度。
 - 仿真总 token 用量及 LLM_STATS.json 计入提问与干预协调器的规划和总结调用。
-- 技能管理页显示随扩展分发的 EasyPaper 插件。修复工作区时会更新插件自带文件，并保留技能目录中用户另行添加的材料。 网页编辑器首次打开快速入门时可从原生列表选择扩展教程。
-
+- 技能管理页显示随扩展分发的 EasyPaper 插件。修复工作区时会更新插件自带文件，并保留技能目录中用户另行添加的材料。
+- 在网页编辑器中打开「快速入门」时直接进入 AI Social Scientist 教程。
 - 囚徒困境按姓名归属动作和收益，单边缺席时保留已知配对，自定义姓名的智能体也能正确读取旧回放（#263）。
 - 自足问卷可设置 `readonly_ask_tool_policy: answer_only`。工具参数损坏时保留可用的纠错历史，网关以 HTTP 400 明确返回 `invalid_request_error` 后停止原样重发。
 
@@ -1511,7 +1512,8 @@ See [Version 1.3](https://agentsociety.readthedocs.io/en/latest/02-version-1.3/0
 ### Security
 - N/A
 
-[Unreleased]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.12.0...HEAD
+[Unreleased]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.13.0...HEAD
+[2.13.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.12.0...agentsociety2-v2.13.0
 [2.12.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.11.0...agentsociety2-v2.12.0
 [2.11.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.10.1...agentsociety2-v2.11.0
 [2.10.1]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.10.0...agentsociety2-v2.10.1
