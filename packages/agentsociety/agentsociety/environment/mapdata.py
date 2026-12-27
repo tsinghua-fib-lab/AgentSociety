@@ -2,7 +2,6 @@ import os
 import pickle
 from typing import Any, Literal, overload
 
-import numpy as np
 import pyproj
 import shapely
 from pycityproto.city.map.v2 import map_pb2
@@ -165,22 +164,17 @@ class MapData:
         # 处理Aoi的Geos
         get_logger().info("Start process aoi geos")
         for aoi in aois.values():
+            positions = aoi["positions"]
             if "area" not in aoi:
-                # 不是多边形aoi
-                aoi["shapely_xy"] = Point(
-                    aoi["positions"][0]["x"], aoi["positions"][0]["y"]
-                )
+                x, y = positions[0]["x"], positions[0]["y"]
+                aoi["shapely_xy"] = Point(x, y)
+                aoi["shapely_lnglat"] = Point(projector(x, y, inverse=True))
             else:
-                aoi["shapely_xy"] = Polygon(
-                    [(one["x"], one["y"]) for one in aoi["positions"]]
-                )
-            xys = np.array([[one["x"], one["y"]] for one in aoi["positions"]])
-            lngs, lats = projector(xys[:, 0], xys[:, 1], inverse=True)
-            lnglat_positions = list(zip(lngs, lats))
-            if "area" not in aoi:
-                aoi["shapely_lnglat"] = Point(lnglat_positions[0])
-            else:
-                aoi["shapely_lnglat"] = Polygon(lnglat_positions)
+                coords = [(point["x"], point["y"]) for point in positions]
+                aoi["shapely_xy"] = Polygon(coords)
+                xs, ys = zip(*coords)
+                lngs, lats = projector(xs, ys, inverse=True)
+                aoi["shapely_lnglat"] = Polygon(zip(lngs, lats))
         get_logger().info("Finish process aoi geos in MapData")
         # 处理Poi的Geos
         get_logger().info("Start process poi geos in MapData")

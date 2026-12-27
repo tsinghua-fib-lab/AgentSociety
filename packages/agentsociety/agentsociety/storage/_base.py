@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from decimal import Decimal
 from sqlalchemy import Text, TIMESTAMP, DECIMAL, JSON
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 
 __all__ = ["Base", "TABLE_PREFIX", "MoneyDecimal"]
 

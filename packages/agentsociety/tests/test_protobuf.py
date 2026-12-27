@@ -32,6 +32,9 @@ class ProtobufTests(IsolatedAsyncioTestCase):
         city.header.projection = "+proj=longlat +datum=WGS84"
         point = city.aois.add(id=1).positions.add(x=0, y=0)
         city.pois.add(id=2, aoi_id=1).position.CopyFrom(point)
+        polygon = city.aois.add(id=3, area=0.5)
+        for x, y in [(0, 0), (1, 0), (0, 1)]:
+            polygon.positions.add(x=x, y=y)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "city.pb"
             path.write_bytes(city.SerializeToString())
@@ -39,3 +42,5 @@ class ProtobufTests(IsolatedAsyncioTestCase):
         self.assertEqual(data.header["north"], 0)
         self.assertEqual(data.get_aoi(1)["shapely_xy"].x, 0)
         self.assertEqual(data.get_poi(2)["position"]["y"], 0)
+        self.assertEqual(data.get_aoi(1)["shapely_lnglat"].x, 0)
+        self.assertAlmostEqual(data.get_aoi(3)["shapely_lnglat"].area, 0.5)

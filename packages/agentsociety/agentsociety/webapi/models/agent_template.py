@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 from enum import Enum
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -63,9 +63,7 @@ class AgentTemplateDB(Base):
 class AgentParams(BaseModel):
     """Agent parameters model with dynamic fields"""
 
-    class Config:
-        extra = "allow"  # 允许额外的字段
-        arbitrary_types_allowed = True  # 允许任意类型
+    model_config = ConfigDict(extra="allow", arbitrary_types_allowed=True)
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -99,9 +97,9 @@ class ApiAgentTemplate(BaseModel):
     created_at: Optional[AwareDatetime] = None
     updated_at: Optional[AwareDatetime] = None
 
-    class Config:
-        from_attributes = True
-        json_schema_extra = {
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_schema_extra={
             "example": {
                 "name": "Example Template",
                 "description": "A template example",
@@ -129,4 +127,5 @@ class ApiAgentTemplate(BaseModel):
                     "MobilityBlock": {"search_limit": 50, "radius_prompt": "xxx"}
                 },
             }
-        }
+        },
+    )

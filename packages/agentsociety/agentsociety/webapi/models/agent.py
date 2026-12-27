@@ -2,7 +2,7 @@ import enum
 import uuid
 from typing import Any, Optional
 
-from pydantic import BaseModel, AwareDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from ...storage import (
     agent_dialog,
@@ -51,8 +51,7 @@ class ApiAgentProfile(BaseModel):
     profile: Any
     """Agent profile (any JSON object)"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApiAgentStatus(BaseModel):
@@ -77,8 +76,7 @@ class ApiAgentStatus(BaseModel):
     created_at: AwareDatetime
     """Created time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApiAgentSurvey(BaseModel):
@@ -97,8 +95,7 @@ class ApiAgentSurvey(BaseModel):
     created_at: AwareDatetime
     """Created time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApiAgentDialog(BaseModel):
@@ -119,8 +116,7 @@ class ApiAgentDialog(BaseModel):
     created_at: AwareDatetime
     """Created time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApiGlobalPrompt(BaseModel):
@@ -135,5 +131,4 @@ class ApiGlobalPrompt(BaseModel):
     created_at: AwareDatetime
     """Created time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import DateTime
 from sqlalchemy.sql import func
@@ -57,5 +57,4 @@ class ApiAgentProfile(BaseModel):
     updated_at: Optional[AwareDatetime] = None
     """Updated time"""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
