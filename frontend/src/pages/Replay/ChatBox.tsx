@@ -1,4 +1,4 @@
-import { Avatar, Button, Flex, GetProp, message, Modal, Row, Select, Tabs } from 'antd';
+import { Avatar, Button, Flex, GetProp, message, Modal, Spin, Row, Select, Tabs } from 'antd';
 import { AndroidOutlined, ArrowUpOutlined, CommentOutlined, ProfileOutlined, SmileOutlined, UpOutlined, UserOutlined, LineChartOutlined } from '@ant-design/icons';
 import { AgentDialog } from './components/type';
 import { Bubble, Sender } from '@ant-design/x';
@@ -40,6 +40,7 @@ export const RightPanel = observer(() => {
     const agentDialogs = store.clickedAgentDialogs;
     const agentSurveys = store.clickedAgentSurveys;
 
+    const [sending, setSending] = useState(false);
     const [content, setContent] = useState<string>('');
     const [openPreview, setOpenPreview] = useState(false);
     const [previewSurvey, setPreviousSurvey] = useState<string>();
@@ -59,24 +60,28 @@ export const RightPanel = observer(() => {
     };
 
     // 提交操作
+    const [sendingSurvey, setSendingSurvey] = useState(false);
     const handleSelectSubmit = async () => {
-        console.log('Selected UUID:', selectedSurveyID);
-        // 进行其他操作
-        const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent?.id}/survey`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                survey_id: selectedSurveyID,
-                day: store.currentTime?.day ?? 0,
-                t: store.currentTime?.t ?? 0,
-            }),
-        });
-        if (res.status !== 200) {
-            console.error('Failed to send survey:', res);
-        } else {
+        if (!agent || !selectedSurveyID || sendingSurvey) return;
+        setSendingSurvey(true);
+        try {
+            const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent.id}/survey`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    survey_id: selectedSurveyID,
+                    day: store.currentTime?.day ?? 0,
+                    t: store.currentTime?.t ?? 0,
+                }),
+            });
+            if (!res.ok) throw new Error(String(res.status));
             message.success(t('replay.chatbox.survey.surveySent'));
+            setSelectedSurveyID(current => current === selectedSurveyID ? undefined : current);
+        } catch {
+            message.error(t('replay.chatbox.survey.sendFailed'));
+        } finally {
+            setSendingSurvey(false);
         }
-        setSelectedSurveyID(undefined);
     };
 
     const getRoleByChatMessage = (m: AgentDialog) => {
@@ -90,7 +95,7 @@ export const RightPanel = observer(() => {
                 const otherId = parseInt(m.speaker);
                 const otherAgent = store.agents.get(otherId);
                 if (otherAgent === undefined) {
-                    return { role: "otherAgent", name: "Unknown" };
+                    return { role: "otherAgent", name: t('replay.infoPanel.unknown') };
                 }
                 return { role: "otherAgent", name: otherAgent.name };
             }
@@ -99,7 +104,7 @@ export const RightPanel = observer(() => {
             if (m.speaker === "") {
                 return { role: "self", name: agent?.name };
             } else {
-                return { role: "user", name: "User" };
+                return { role: "user", name: t('replay.chatbox.tabs.user') };
             }
         }
     };
@@ -135,23 +140,26 @@ export const RightPanel = observer(() => {
         {type === 2 && <>
             <Sender
                 value={content}
+                loading={sending}
                 onChange={setContent}
                 disabled={store.experiment?.status !== 1 || agent === undefined}
                 onSubmit={async (content: string) => {
-                    if (agent === undefined) {
-                        return;
-                    }
-                    const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent.id}/dialog`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ content: content, day: store.currentTime?.day ?? 0, t: store.currentTime?.t ?? 0 }),
-                    });
-                    if (res.status !== 200) {
-                        console.error('Failed to send message:', res);
-                    } else {
+                    if (!agent || sending || !content.trim()) return;
+                    setSending(true);
+                    try {
+                        const res = await fetchCustom(`/api/experiments/${store.expID}/agents/${agent.id}/dialog`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ content, day: store.currentTime?.day ?? 0, t: store.currentTime?.t ?? 0 }),
+                        });
+                        if (!res.ok) throw new Error(String(res.status));
                         message.success(t('replay.chatbox.dialog.sendSuccess'));
+                        setContent(draft => draft === content ? '' : draft);
+                    } catch {
+                        message.error(t('replay.chatbox.dialog.sendFailed'));
+                    } finally {
+                        setSending(false);
                     }
-                    setContent('');
                 }}
             /></>
         }
@@ -221,6 +229,7 @@ export const RightPanel = observer(() => {
                 showSearch
                 placement='topLeft'
                 suffixIcon={<UpOutlined />}
+                aria-label={t('replay.chatbox.survey.surveyName')}
                 value={selectedSurveyID}
                 onChange={handleSelectChange}
                 filterOption={(input, option) =>
@@ -234,6 +243,8 @@ export const RightPanel = observer(() => {
                 size='large'
                 shape='circle'
                 type="primary"
+                aria-label={t('replay.chatbox.survey.send')}
+                loading={sendingSurvey}
                 onClick={handleSelectSubmit}
                 icon={<ArrowUpOutlined />}
                 disabled={selectedSurveyID === undefined || store.experiment?.status !== 1 || agent === undefined}
@@ -242,90 +253,63 @@ export const RightPanel = observer(() => {
     </>);
 
     const renderMetrics = () => {
-        const metrics = store.metrics;
-        if (metrics.size === 0) {
-            return <div>{t('replay.chatbox.metrics.noMetrics')}</div>;
-        }
+        const step = t('replay.chatbox.metrics.step');
+        const value = t('replay.chatbox.metrics.value');
+        if (!store.metrics.size) return <p>{t('replay.chatbox.metrics.noMetrics')}</p>;
 
         return (
-            <div style={{ overflow: 'auto', height: '70vh', width: '100%' }}>
-                {Array.from(metrics.entries()).map(([key, values]) => {
-                    const x = values.map(v => v.step);
-                    const y = values.map(v => v.value);
-
+            <div className="metric-list">
+                {Array.from(store.metrics.entries()).map(([key, points]) => {
+                    const sorted = points.slice().sort((a, b) => a.step - b.step);
+                    const latest = sorted[sorted.length - 1];
+                    const range = sorted.reduce(([low, high], point) =>
+                        [Math.min(low, point.value), Math.max(high, point.value)], [Infinity, -Infinity]);
                     return (
-                        <div key={key}>
-                            <Suspense fallback={null}>
+                        <figure key={key}>
+                            <figcaption>
+                                <strong>{key}</strong>
+                                {latest && <span>{step} {latest.step}</span>}
+                            </figcaption>
+                            {latest && <dl className="metric-summary">
+                                <div><dt>{t('replay.chatbox.metrics.latest')}</dt><dd>{latest.value}</dd></div>
+                                <div><dt>{t('replay.chatbox.metrics.minimum')}</dt><dd>{range[0]}</dd></div>
+                                <div><dt>{t('replay.chatbox.metrics.maximum')}</dt><dd>{range[1]}</dd></div>
+                            </dl>}
+                            <Suspense fallback={<Spin />}>
                                 <Plot
-                                    data={[
-                                        {
-                                            x: x,
-                                            y: y,
-                                            type: 'scatter',
-                                            mode: 'lines+markers',
-                                            name: key,
-                                            line: {
-                                                width: 2,
-                                                color: '#1890ff'
-                                            },
-                                            marker: {
-                                                size: 6,
-                                                color: '#1890ff'
-                                            }
-                                        }
-                                    ]}
+                                    data={[{
+                                        x: sorted.map(point => point.step),
+                                        y: sorted.map(point => point.value),
+                                        type: 'scatter',
+                                        mode: 'lines+markers',
+                                        name: key,
+                                        line: { width: 2.5, color: '#1754ac' },
+                                        marker: { size: 7, color: '#1754ac', line: { color: 'white', width: 1.5 } },
+                                        hovertemplate: step + ' %{x}<br>' + value + ' %{y}<extra></extra>',
+                                    }]}
                                     layout={{
-                                        title: {
-                                            text: key,
-                                            font: {
-                                                size: 16,
-                                                family: 'Arial'
-                                            }
-                                        },
                                         autosize: true,
-                                        width: null,
-                                        height: 200,
-                                        margin: {
-                                            l: 30,
-                                            r: 10,
-                                            t: 30,
-                                            b: 30
-                                        },
-                                        xaxis: {
-                                            title: {
-                                                text: t('replay.chatbox.metrics.step'),
-                                                font: {
-                                                    size: 12
-                                                }
-                                            },
-                                            showgrid: true,
-                                            gridcolor: '#f0f0f0'
-                                        },
-                                        yaxis: {
-                                            title: {
-                                                text: t('replay.chatbox.metrics.value'),
-                                                font: {
-                                                    size: 12
-                                                }
-                                            },
-                                            showgrid: true,
-                                            gridcolor: '#f0f0f0'
-                                        },
-                                        paper_bgcolor: 'rgba(0,0,0,0)',
-                                        plot_bgcolor: 'rgba(0,0,0,0)'
+                                        height: 224,
+                                        font: { color: '#526883', size: 12 },
+                                        margin: { l: 48, r: 14, t: 14, b: 46 },
+                                        xaxis: { title: { text: step, standoff: 8 }, automargin: true, nticks: 6, showgrid: false, zeroline: false },
+                                        yaxis: { title: { text: value, standoff: 8 }, automargin: true, gridcolor: '#dfe8f4', zerolinecolor: '#bdccdf' },
                                     }}
-                                    config={{
-                                        responsive: true,
-                                        displaylogo: false,
-                                        modeBarButtonsToRemove: ['lasso2d', 'select2d']
-                                    }}
-                                    style={{
-                                        width: '100%',
-                                        height: '100%'
-                                    }}
+                                    config={{ responsive: true, displayModeBar: false }}
+                                    style={{ width: '100%' }}
+                                    useResizeHandler
                                 />
                             </Suspense>
-                        </div>
+                            <details>
+                                <summary>{t('replay.chatbox.metrics.data')}</summary>
+                                <table aria-label={key}>
+                                    <thead><tr><th>{step}</th><th>{value}</th></tr></thead>
+                                    <tbody>{sorted.map((point, i) => (
+                                        <tr key={i}><td>{point.step}</td><td>{point.value}</td></tr>
+                                    ))}</tbody>
+                                </table>
+                            </details>
+                        </figure>
                     );
                 })}
             </div>

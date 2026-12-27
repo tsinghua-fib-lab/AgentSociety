@@ -1,8 +1,10 @@
 export default {
     table: {
+        simulationTime: "Simulation time",
+        records: "Experiment runs",
         id: "ID",
         name: "Name",
-        numDay: "Num Day",
+        numDay: "Days",
         status: "Status",
         currentDay: "Current Day",
         currentTime: "Current Time",
@@ -18,11 +20,11 @@ export default {
         "0": "Not Started",
         "1": "Running",
         "2": "Completed",
-        "3": "Error Interrupted",
+        "3": "Failed",
         "4": "Stopped"
     },
     buttons: {
-        goto: "Goto",
+        goto: "Replay",
         stop: "Stop",
         detail: "Detail",
         viewLog: "View Log",
@@ -45,13 +47,13 @@ export default {
         }
     },
     confirmations: {
-        stopExperiment: "Are you sure to stop this experiment?",
-        deleteExperiment: "Are you sure to delete this experiment?"
+        stopExperiment: "Stop this experiment?",
+        deleteExperiment: "Delete this experiment?"
     },
     messages: {
-        stopSuccess: "Stop experiment successfully",
+        stopSuccess: "Experiment stopped",
         stopFailed: "Failed to stop experiment:",
-        deleteSuccess: "Delete experiment successfully",
+        deleteSuccess: "Experiment deleted",
         deleteFailed: "Failed to delete experiment:",
         noToken: "No token found, please login"
     }

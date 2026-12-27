@@ -37,7 +37,11 @@ for (const path of ['/agents', '/profiles', '/agent-templates', '/llms', '/workf
         page.on('pageerror', error => errors.push(error.message));
         await mockApi(page);
         await page.goto(path);
-        await expect(page.locator('.ant-table')).toBeVisible();
+        await expect(page.locator('.ant-table').first()).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        await page.setViewportSize({ width: 375, height: 812 });
+        await expect(page.getByRole('button', { name: 'Navigation' })).toBeInViewport();
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
         await expect(page.getByText('Unexpected Application Error!')).toHaveCount(0);
         expect(errors).toEqual([]);
     });
@@ -219,12 +223,14 @@ test('console filters experiments by name and displays their status', async ({ p
     await mockApi(page);
     await page.route('**/api/experiments', route => route.fulfill({ json: {
         data: [
+            { id: 'e0', name: 'Queued walk', status: 0, cur_t: 0 },
             { id: 'e1', name: 'Morning walk', status: 1, cur_t: 60 },
             { id: 'e2', name: 'Evening walk', status: 2, cur_t: 120 },
         ],
     } }));
     await page.goto('/console');
     const rows = page.getByRole('row');
+    await expect(rows.filter({ hasText: 'Queued walk' })).toContainText('Not Started');
     await expect(rows.filter({ hasText: 'Morning walk' })).toContainText('Running');
     await expect(rows.filter({ hasText: 'Evening walk' })).toContainText('Completed');
     await page.getByLabel('Name', { exact: true }).fill('Evening');
@@ -235,3 +241,238 @@ test('console filters experiments by name and displays their status', async ({ p
     await expect(rows.filter({ hasText: 'Morning walk' })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'Evening walk' })).toBeVisible();
 });
+
+test('mobile navigation opens with the keyboard and keeps native link actions', async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(page.getByRole('link', { name: /Open experiments/ })).toHaveAttribute('href', '/console');
+    const menu = page.getByRole('button', { name: 'Navigation' });
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await menu.click();
+    const link = drawer.getByRole('link', { name: 'Agent Templates' });
+    await link.click({ button: 'right' });
+    await expect(page).toHaveURL(/\/$/);
+    await link.click();
+    await expect(page).toHaveTitle(/Agent Templates/);
+    await expect(drawer).toBeHidden();
+    await page.getByRole('button', { name: '中文', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
+    await expect(page.getByRole('button', { name: '导航' })).toBeInViewport();
+});
+
+test('list retry recovers without losing the active search', async ({ page }) => {
+    await mockApi(page);
+    let attempts = 0;
+    await page.route('**/api/agent-profiles', route => ++attempts === 1
+        ? route.fulfill({ status: 503, json: { detail: 'offline' } })
+        : route.fulfill({ json: { data: [{ id: 'p1', name: 'Local profile' }] } }));
+    await page.goto('/profiles');
+    const search = page.getByLabel('Search profiles');
+    await search.fill('missing');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText(/No matches/)).toBeVisible();
+    await expect(search).toHaveValue('missing');
+    await search.clear();
+    await expect(page.getByText('Local profile')).toBeVisible();
+    expect(attempts).toBe(2);
+});
+
+test('editing a template uses PUT and preserves distributions, nested blocks and custom parameters', async ({ page }) => {
+    await mockApi(page);
+    const template = {
+        id: 'a1', tenant_id: 'test', name: 'Residents', description: 'Morning commute',
+        agent_class: 'CitizenAgent', agent_type: 'citizen',
+        memory_distributions: { age: { type: 'uniform_int', min_value: 18, max_value: 60 } },
+        agent_params: { hours: 0, custom: false },
+        blocks: { MobilityBlock: { limit: 8, extra: 'preserve' } },
+    };
+    const saved: { method: string, body: unknown }[] = [];
+    await page.route('**/api/agent-templates*', route => route.fulfill({ json: { data: [template] } }));
+    await page.route('**/api/agent-templates/a1', route => {
+        if (route.request().method() !== 'GET') {
+            saved.push({ method: route.request().method(), body: route.request().postDataJSON() });
+        }
+        return route.fulfill({ json: { data: template } });
+    });
+    await page.route('**/api/agent-classes?*', route => route.fulfill({ json: { data: [{ value: 'CitizenAgent', label: 'CitizenAgent' }] } }));
+    await page.route('**/api/agent-param?*', route => route.fulfill({ json: { data: {
+        params_type: [{ name: 'hours', type: 'int', default: 6 }], context: [], status_attributes: [],
+    } } }));
+    await page.route('**/api/agent-blocks', route => route.fulfill({ json: { data: ['MobilityBlock'] } }));
+    await page.route('**/api/block-param/MobilityBlock', route => route.fulfill({ json: { data: {
+        params_type: [{ name: 'limit', type: 'int', default: 2 }], context: [],
+    } } }));
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/agent-templates');
+    const edit = page.getByRole('link', { name: 'Edit', exact: true });
+    await expect(edit).toBeInViewport();
+    await edit.click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Residents');
+    await expect(page.locator('#agent_params_hours')).toHaveValue('0');
+    const limit = page.locator('#blocks_MobilityBlock_params_limit');
+    await expect(limit).toHaveValue('8');
+    await limit.fill('11');
+    await page.getByLabel('Name', { exact: true }).fill('New residents');
+    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect(page).toHaveURL(/\/agent-templates$/);
+    expect(saved).toEqual([{ method: 'PUT', body: {
+        name: 'New residents', description: template.description,
+        agent_class: template.agent_class, agent_type: template.agent_type,
+        agent_params: template.agent_params, memory_distributions: template.memory_distributions,
+        blocks: { MobilityBlock: { limit: 11, extra: 'preserve' } },
+    } }]);
+    await page.getByRole('link', { name: /Create/ }).click();
+    await expect(page.getByRole('heading', { name: 'Create Template' })).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toBeEmpty();
+    await expect(page.locator('#agent_params_hours')).toHaveCount(0);
+});
+
+test('unavailable templates cannot be submitted as new templates', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/agent-templates/missing', route => route.fulfill({ status: 404, json: {} }));
+    await page.goto('/agent-templates/edit/missing');
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+});
+
+test('experiment creation loads independent options together and submits the selected defaults', async ({ page }) => {
+    await mockApi(page);
+    const requests = new Set<string>();
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/*-configs', async route => {
+        const name = new URL(route.request().url()).pathname.split('/').pop()!.split('-')[0];
+        requests.add(name);
+        await barrier;
+        await route.fulfill({ json: { data: [{ id: name, tenant_id: 'test', name: name + ' choice' }] } });
+    });
+    let saved: unknown;
+    await page.route('**/api/run-experiments', async route => {
+        saved = route.request().postDataJSON();
+        await route.fulfill({ json: { data: { id: 'mock-experiment' } } });
+    });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/create-experiment');
+    const start = page.getByRole('button', { name: 'Start Experiment' });
+    try {
+        await expect.poll(() => requests.size).toBe(4);
+        await expect(start).toBeDisabled();
+    } finally {
+        release();
+    }
+    await expect(start).toBeEnabled();
+    await page.getByLabel('Experiment Name').fill('Test run');
+    await start.click();
+    await expect.poll(() => saved).toEqual({
+        exp_name: 'Test run', llm: { id: 'llm', tenant_id: 'test' },
+        map: { id: 'map', tenant_id: 'test' }, agents: { id: 'agent', tenant_id: 'test' },
+        workflow: { id: 'workflow', tenant_id: 'test' },
+    });
+});
+
+test('missing experiment inputs link to the configuration pages and prevent an invalid run', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/create-experiment');
+    await expect(page.getByText(/Create these configurations/)).toContainText('Map Configuration');
+    await expect(page.getByRole('button', { name: 'Start Experiment' })).toBeDisabled();
+    await expect(page.locator('main a[href="/maps"]')).toBeVisible();
+});
+
+test('the callback shows a safe recovery link on sign-in failure', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/signin*', route => route.fulfill({ status: 401, json: { detail: 'private response' } }));
+    await page.goto('/callback');
+    await expect(page.getByText(/Sign-in failed/)).toBeVisible();
+    await expect(page.getByText('private response')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Back to home' }).click();
+    await expect(page).toHaveURL(/\/$/);
+});
+
+test('compact replay keeps step controls visible and displays chart data in step order', async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/experiments/replay-test/metrics', route => route.fulfill({ json: { data: {
+        happiness: [{ key: 'happiness', step: 1, value: 2 }, { key: 'happiness', step: 0, value: 9 }],
+    } } }));
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/exp/replay-test');
+    const next = page.getByRole('button', { name: 'Next step' });
+    const previous = page.getByRole('button', { name: 'Previous step' });
+    await expect(next).toBeEnabled();
+    await expect(previous).toBeDisabled();
+    await expect(page.getByRole('slider', { name: 'Replay position' })).toBeInViewport();
+    await next.click();
+    await expect(next).toBeDisabled();
+    await expect(previous).toBeEnabled();
+    await previous.click();
+    await expect(previous).toBeDisabled();
+    await expect(page.locator('.metric-summary dd')).toHaveText(['2', '2', '9']);
+    await page.getByText('View data').click();
+    const rows = page.getByRole('table', { name: 'happiness' }).getByRole('row');
+    await expect(rows.nth(1).getByRole('cell')).toHaveText(['0', '9']);
+    await expect(rows.nth(2).getByRole('cell')).toHaveText(['1', '2']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});
+
+test('experiment actions support click and context menu without triggering a mutation', async ({ page }) => {
+    await mockApi(page);
+    const writes: string[] = [];
+    await page.route('**/api/experiments**', route => {
+        if (route.request().method() !== 'GET') writes.push(route.request().method());
+        return route.fulfill({ json: { data: [{ id: 'e1', name: 'Morning', status: 2, cur_t: 0 }] } });
+    });
+    await page.goto('/console');
+    const actions = page.getByRole('button', { name: /Actions · Morning/ });
+    for (const button of ['right', 'left'] as const) {
+        await actions.click({ button });
+        await expect(page.getByRole('menuitem', { name: 'Detail' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menuitem', { name: 'Detail' })).toBeHidden();
+    }
+    await expect(page.getByRole('link', { name: 'Replay' })).toHaveAttribute('href', '/exp/e1');
+    expect(writes).toEqual([]);
+});
+
+for (const [path, action, heading] of [
+    ['/agents', /Create$/, 'Create Agent'],
+    ['/llms', /Create$/, 'Create LLM Config'],
+    ['/maps', /Create$/, 'Create Map'],
+    ['/workflows', /Create$/, 'Create Workflow'],
+    ['/profiles', /Upload Profile/, 'Upload Profile'],
+    ['/survey', /Create Survey/, 'Create Survey'],
+] as const) {
+    test(`compact ${path} form opens, fits and cancels without saving`, async ({ page }) => {
+        await mockApi(page);
+        const writes: string[] = [];
+        page.on('request', request => {
+            if (request.url().includes('/api/') && request.method() !== 'GET') writes.push(request.url());
+        });
+        await page.setViewportSize({ width: 375, height: 812 });
+        await page.goto(path);
+        const open = page.getByRole('button', { name: action });
+        await open.click({ button: 'right' });
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await open.click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toContainText(heading);
+        await expect.poll(() => dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        if (path === '/llms') {
+            const add = dialog.getByRole('button', { name: /Add LLM Provider/ });
+            await add.click();
+            await add.click();
+            const remove = dialog.getByRole('button', { name: 'Delete 2', exact: true });
+            await remove.focus();
+            await page.keyboard.press('Enter');
+            await expect(remove).toHaveCount(0);
+        }
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        expect(writes).toEqual([]);
+    });
+}

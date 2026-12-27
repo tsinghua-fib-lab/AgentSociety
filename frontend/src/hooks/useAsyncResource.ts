@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** Load on mount and refresh on demand; only the latest request may update state. */
+/** Load on mount and refresh on demand. Only the latest request may update state. */
 export function useAsyncResource<T>(
     load: () => Promise<T>,
     onError: (error: unknown) => void,
@@ -8,33 +8,37 @@ export function useAsyncResource<T>(
 ) {
     const [data, setData] = useState(initialValue);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const requestId = useRef<symbol | null>(null);
 
-    useEffect(() => {
+    const request = useCallback(() => {
         const id = Symbol();
         requestId.current = id;
-        load().then(
-            value => { if (id === requestId.current) setData(value); },
-            error => { if (id === requestId.current) onError(error); },
+        return load().then(
+            value => {
+                if (id !== requestId.current) return;
+                setData(value);
+                setFailed(false);
+            },
+            error => {
+                if (id !== requestId.current) return;
+                setFailed(true);
+                onError(error);
+            },
         ).finally(() => {
             if (id === requestId.current) setLoading(false);
         });
+    }, [load, onError]);
+
+    useEffect(() => {
+        void request();
         return () => { requestId.current = null; };
-    }, [load, onError]);
+    }, [request]);
 
-    const reload = useCallback(async () => {
-        const id = Symbol();
-        requestId.current = id;
+    const reload = useCallback(() => {
         setLoading(true);
-        try {
-            const value = await load();
-            if (id === requestId.current) setData(value);
-        } catch (error) {
-            if (id === requestId.current) onError(error);
-        } finally {
-            if (id === requestId.current) setLoading(false);
-        }
-    }, [load, onError]);
+        return request();
+    }, [request]);
 
-    return { data, loading, reload };
+    return { data, loading, failed, reload };
 }

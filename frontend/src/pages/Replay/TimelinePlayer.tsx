@@ -1,10 +1,9 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Button, Flex, Select, Slider, SliderSingleProps, Space, Tooltip } from 'antd';
+import { Button, Flex, Select, Slider, SliderSingleProps, Tooltip } from 'antd';
 import { PlayCircleOutlined, PauseCircleOutlined, FastForwardOutlined, FastBackwardOutlined, UpOutlined, ReloadOutlined } from '@ant-design/icons';
 import { parseT } from '../../components/util';
 import { observer } from 'mobx-react-lite';
 import { StoreContext } from './store';
-import FlickeringDot from '../../components/FlickeringDot';
 import { useTranslation } from 'react-i18next';
 
 const TimelinePlayer = observer(({ initialInterval }: {
@@ -17,17 +16,19 @@ const TimelinePlayer = observer(({ initialInterval }: {
 
     const [sliderChanging, setSliderChanging] = useState(false);
 
-    const [currentIndex, setCurrentIndex] = useState<number>(0);
+    const [index, setCurrentIndex] = useState<number>(0);
     const [isPlaying, setIsPlaying] = useState<boolean>(false);
     const [playInterval, setPlayInterval] = useState<number>(initialInterval);
     const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
+    const last = Math.max(0, store.timeline.length - 1);
+    const currentIndex = Math.min(index, last);
     const currentTimeline = store.timeline[currentIndex] || { day: 0, t: 0 };
 
     const nextIndex = useCallback(() => {
         if (isLiveMode) {
             store.refresh().then(() => {
-                setCurrentIndex(store.timeline.length - 1);
+                setCurrentIndex(Math.max(0, store.timeline.length - 1));
             });
         } else {
             if (currentIndex < store.timeline.length - 1) {
@@ -74,7 +75,7 @@ const TimelinePlayer = observer(({ initialInterval }: {
     }
 
     useEffect(() => {
-        if (!sliderChanging) {
+        if (!sliderChanging && store.timeline.length) {
             store.fetchByTime({ day: currentTimeline.day, t: currentTimeline.t });
         }
     }, [currentTimeline.day, currentTimeline.t, sliderChanging, store]);
@@ -93,64 +94,55 @@ const TimelinePlayer = observer(({ initialInterval }: {
         modeOptions.push({ value: 'Live', label: t('replay.timelinePlayer.live') });
     }
 
-    return (<Flex align='center' justify='center' gap="small">
-        <Flex className='status'>
-            <Tooltip title={
-                <span>{store.experiment?.name}:&nbsp;
-                    {t(`console.statusEnum.${store.experiment?.status}`)}</span>}
-            >
-                <Space style={{ paddingLeft: "4px" }}>
-                    <FlickeringDot
-                        width="10px"
-                        height="10px"
-                        borderRadius="50%"
-                        intervalMs={store.experiment?.status === 1 ? 1000 : undefined}
-                        backgroundColor={store.experiment?.status === 0 ? "gray" : store.experiment?.status === 1 ? "green" : store.experiment?.status === 2 ? "green" : store.experiment?.status === 3 ? "red" : "red"}
-                    />
-                    <Button
-                        shape='circle'
-                        type="text"
-                        icon={<ReloadOutlined />}
-                        onClick={() => store.init(store.expID)}
-                    />
-                </Space>
-            </Tooltip>
-        </Flex>
+    return (<Flex className="timeline" align='center' justify='center' gap="small">
+        <Tooltip title={t('replay.timelinePlayer.reload')}>
+            <Button shape="circle" type="text" aria-label={t('replay.timelinePlayer.reload')}
+                icon={<ReloadOutlined />}
+                onClick={() => { setIsPlaying(false); setCurrentIndex(0); store.init(store.expID); }} />
+        </Tooltip>
         <Flex align='center' className='player'>
-            <Button shape="circle" size='small' type='text' onClick={prevIndex} disabled={currentIndex === 0}>
+            <Button shape="circle" type="text" aria-label={t('replay.timelinePlayer.previous')} onClick={prevIndex} disabled={currentIndex === 0}>
                 <FastBackwardOutlined />
             </Button>
-            <Button shape="circle" type='text' onClick={() => setIsPlaying(!isPlaying)}>
+            <Button shape="circle" type="primary" aria-label={t(isPlaying ? 'replay.timelinePlayer.pause' : 'replay.timelinePlayer.play')}
+                disabled={!last && !isLiveMode}
+                onClick={() => {
+                    if (!isPlaying && currentIndex === last && !isLiveMode) setCurrentIndex(0);
+                    setIsPlaying(!isPlaying);
+                }}>
                 {isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
             </Button>
-            <Button shape="circle" size='small' type='text' onClick={nextIndex} disabled={currentIndex === store.timeline.length - 1}>
+            <Button shape="circle" type="text" aria-label={t('replay.timelinePlayer.next')} onClick={nextIndex} disabled={currentIndex >= last && !isLiveMode}>
                 <FastForwardOutlined />
             </Button>
         </Flex>
-        <Flex>
+        <Flex className="scrubber">
             <Slider
+                ariaLabelForHandle={t('replay.timelinePlayer.position')}
+                disabled={!last}
                 min={0}
-                max={store.timeline.length - 1}
+                max={last || 1}
                 value={currentIndex}
                 onChange={handleSliderChange}
                 onChangeComplete={handleSliderChangeEnd}
-                style={{ width: 'calc(52vw - 500px)' }}
+                style={{ width: '100%' }}
                 tooltip={{ formatter }}
             />
         </Flex>
         <Flex>
-            <Flex vertical>
+            <Flex vertical className="timeline-time">
                 <strong>{t('replay.day', { day: currentTimeline.day })}</strong>
                 {parseT(currentTimeline.t)}
             </Flex>
         </Flex>
         <Flex className="circle-wrap">
             <Select
+                aria-label={t('replay.timelinePlayer.speed')}
                 value={playInterval}
                 onChange={value => setPlayInterval(value)}
                 placement="topLeft"
                 suffixIcon={<UpOutlined />}
-                style={{ width: '90px' }}
+                style={{ width: '106px' }}
                 options={[
                     { value: 10000, label: t('replay.timelinePlayer.stepSpeed.10s') },
                     { value: 5000, label: t('replay.timelinePlayer.stepSpeed.5s') },
@@ -164,11 +156,12 @@ const TimelinePlayer = observer(({ initialInterval }: {
         </Flex>
         <Flex className="circle-wrap">
             <Select
+                aria-label={t('replay.timelinePlayer.mode')}
                 value={isLiveMode ? "Live" : "Replay"}
                 onChange={value => setIsLiveMode(value === "Live")}
                 placement="topLeft"
                 suffixIcon={<UpOutlined />}
-                style={{ width: '85px' }}
+                style={{ width: '96px' }}
                 options={modeOptions}
             />
         </Flex>

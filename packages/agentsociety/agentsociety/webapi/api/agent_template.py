@@ -150,6 +150,26 @@ def convert_agent_template_from_db_to_api(
     return api_template
 
 
+def _template_fields(template: ApiAgentTemplate) -> dict[str, Any]:
+    """构建创建和更新模板共用的数据库字段。
+
+    :param template: 已通过接口校验的智能体模板。
+    :return: 可写入 JSON 列的配置字段，不包含租户、主键或时间戳。
+    """
+    return {
+        "name": template.name,
+        "description": template.description,
+        "agent_type": template.agent_type,
+        "agent_class": template.agent_class,
+        "profile": {
+            key: value.model_dump(mode="json")
+            for key, value in template.memory_distributions.items()
+        },
+        "agent_params": template.agent_params.model_dump(mode="json"),
+        "blocks": template.blocks,
+    }
+
+
 @router.post("/agent-templates")
 async def create_agent_template(
     request: Request,
@@ -165,25 +185,13 @@ async def create_agent_template(
         tenant_id = await request.app.state.get_tenant_id(request)
         template_id = str(uuid.uuid4())
 
-        # Convert memory_distributions to serializable dictionary format
-        profile_dict = {}
-        for key, value in template.memory_distributions.items():
-            # 如果是Config类型，直接转换为字典
-            profile_dict[key] = value.model_dump()
-
         async with request.app.state.get_db() as db:
             db = cast(AsyncSession, db)
 
             new_template = AgentTemplateDB(
                 tenant_id=tenant_id,
                 id=template_id,
-                name=template.name,
-                description=template.description,
-                agent_type=template.agent_type,
-                agent_class=template.agent_class,
-                profile=profile_dict,
-                agent_params=template.agent_params.model_dump(),
-                blocks=template.blocks,
+                **_template_fields(template),
             )
 
             db.add(new_template)
@@ -237,15 +245,7 @@ async def update_agent_template(
                 AgentTemplateDB.tenant_id == tenant_id,
                 AgentTemplateDB.id == template_id,
             )
-            .values(
-                name=template.name,
-                description=template.description,
-                agent_type=template.agent_type,
-                agent_class=template.agent_class,
-                profile=template.memory_distributions,
-                agent_params=template.agent_params.model_dump(),
-                blocks=template.blocks,
-            )
+            .values(**_template_fields(template))
         )
 
         result = await db.execute(stmt)

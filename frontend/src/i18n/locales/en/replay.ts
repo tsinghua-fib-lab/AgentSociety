@@ -9,16 +9,22 @@ export default {
             metrics: "Metrics"
         },
         survey: {
+            send: "Send survey",
             preview: "Preview",
             surveyName: "Survey Name",
-            surveySent: "Survey sent, you should wait for the agent to save the survey into database and respond",
+            surveySent: "Survey sent. Waiting for the agent’s response.",
             messageSent: "Message sent, you should wait for the agent to save the message into database and respond",
-            sendFailed: "Failed to send:"
+            sendFailed: "Could not send the survey. Try again."
         },
         dialog: {
-            sendSuccess: "Message sent, you should wait for the agent to save the message into database and respond"
+            sendFailed: "Message failed. Your draft is still here.",
+            sendSuccess: "Message sent. Waiting for the agent’s response."
         },
         metrics: {
+            latest: "Latest",
+            minimum: "Minimum",
+            maximum: "Maximum",
+            data: "View data",
             noMetrics: "No metrics data available",
             step: "Step",
             value: "Value"
@@ -43,6 +49,14 @@ export default {
         status: "Status"
     },
     timelinePlayer: {
+        reload: "Refresh replay",
+        previous: "Previous step",
+        play: "Play",
+        pause: "Pause",
+        next: "Next step",
+        position: "Replay position",
+        speed: "Playback speed",
+        mode: "Playback mode",
         replay: "Replay",
         live: "Live",
         stepSpeed: {

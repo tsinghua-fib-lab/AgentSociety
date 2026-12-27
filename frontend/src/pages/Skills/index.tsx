@@ -1,3 +1,5 @@
+import { listColumns } from '../../components/listColumns';
+import LoadError from '../../components/LoadError';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useCallback, useRef, useState } from "react";
 import {
@@ -47,7 +49,7 @@ const SkillsPage = () => {
     console.error('Failed to load skills:', error);
     message.error(t("skill.messages.operationFailed"));
   }, [t]);
-  const { data: skills, loading, reload: fetchSkills } = useAsyncResource(
+  const { data: skills, failed, loading, reload: fetchSkills } = useAsyncResource(
     loadResource, handleLoadError, [],
   );
 
@@ -227,19 +229,21 @@ const SkillsPage = () => {
   ];
 
   return (
-    <div style={{ padding: 24 }}>
+    <div className="page-row">
+      <h1>{t("skill.title")}</h1>
+      {failed && <LoadError retry={fetchSkills} loading={loading} />}
       <Paragraph type="secondary">{t("skill.description")}</Paragraph>
       <ProTable<SkillItem>
-        headerTitle={t("skill.title")}
         actionRef={actionRef}
         rowKey="skill_id"
-        columns={columns}
+        className="resource-table"
+        columns={listColumns(columns)}
         dataSource={skills}
         loading={loading}
         search={false}
         pagination={false}
         options={{ reload: fetchSkills }}
-        scroll={{ x: 1000 }}
+        scroll={skills.length ? { x: 1000 } : undefined}
         toolBarRender={() => [
           <Button key="scan" icon={<ScanOutlined />} onClick={handleScan} loading={scanning}>
             {t("skill.actions.scan")}

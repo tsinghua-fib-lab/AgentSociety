@@ -1,8 +1,6 @@
-import { Divider, Flex, Layout } from "antd";
-import { Content, Header } from "antd/es/layout/layout";
-import RootMenu from "./Menu";
+import { Layout } from "antd";
 import { Link } from "react-router";
-import React, { useEffect, useRef } from "react";
+import RootMenu from "./Menu";
 
 export default function RootLayout({
     children,
@@ -13,60 +11,15 @@ export default function RootLayout({
     selectedKey: string
     homePage?: boolean
 }) {
-    const headerRef = useRef<HTMLDivElement>(null);
-    const contentRef = useRef<HTMLDivElement>(null);
-
-    const headerStyle = {
-        background: '#000088',
-        color: 'white',
-    }
-
-    const menuStyle = {
-        background: '#000088',
-        color: 'white',
-    }
-
-    // get the height of the header to set the content height
-    useEffect(() => {
-        if (contentRef.current === null) {
-            return
-        }
-        if (headerRef.current) {
-            const headerHeight = headerRef.current.clientHeight;
-            if (contentRef.current) {
-                contentRef.current.style.minHeight = `calc(100vh - ${headerHeight}px)`;
-                return
-            }
-        }
-        contentRef.current.style.minHeight = `90vh`;
-    }, [headerRef, contentRef]);
-
-    const contentStyle: React.CSSProperties = homePage ? {
-        width: "100vw",
-        background: '#000088',
-        top: 0,
-        left: 0,
-        alignContent: "center",
-        justifyContent: "center",
-    } : {
-    }
-
     return (
-        <Layout>
-            <Header ref={headerRef} style={headerStyle}>
-                <Flex gap='small' align='center' style={{ width: '100%' }}>
-                    <Link to="/" style={{ display: 'flex', alignItems: 'center' }}>
-                        <img src="/logo.png" alt="AgentSociety" style={{ height: '24px', display: 'block' }} />
-                    </Link>
-                    <Divider type="vertical" />
-                    <div style={{ flex: 1 }}>
-                        <RootMenu selectedKey={homePage ? "" : selectedKey} style={menuStyle} />
-                    </div>
-                </Flex>
-            </Header>
-            <Content ref={contentRef} style={contentStyle}>
-                {children}
-            </Content>
+        <Layout className={homePage ? 'app home' : 'app'}>
+            <Layout.Header className="app-header">
+                <Link to="/" className="brand">
+                    <img src="/logo.png" alt="AgentSociety" />
+                </Link>
+                <RootMenu selectedKey={selectedKey} />
+            </Layout.Header>
+            <Layout.Content>{children}</Layout.Content>
         </Layout>
     )
 }

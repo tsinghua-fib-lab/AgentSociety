@@ -1,5 +1,7 @@
 export default {
     menu: {
+        navigation: "导航",
+        more: "更多",
         experiments: '实验',
         survey: '问卷',
         documentation: '文档',
@@ -22,6 +24,12 @@ export default {
         skills: 'Agent Skills',
     },
     common: {
+        retry: "重试",
+        loadFailed: "数据加载失败。",
+        noMatch: "没有匹配的记录，请更换搜索词。",
+        signInFailed: "登录失败，请重新登录。",
+        home: "返回首页",
+        signingIn: "正在登录…",
         name: "名称",
         namePlaceholder: "请输入配置名称",
         nameRequired: "请输入配置名称",

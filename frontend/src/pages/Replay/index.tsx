@@ -1,8 +1,9 @@
 import React, { useContext, useEffect } from "react";
-import {
-    Row,
-} from "antd";
 
+import { useTranslation } from "react-i18next";
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Link } from 'react-router';
+import ExperimentStatus from '../../components/ExperimentStatus';
 import InfoPanel from "./LeftPanel";
 import { RightPanel } from "./ChatBox";
 import Deck from "./Deck";
@@ -11,11 +12,8 @@ import { store, StoreContext } from "./store";
 import { observer } from 'mobx-react-lite'
 import TimelinePlayer from "./TimelinePlayer";
 
-// const IconFont = createFromIconfontCN({
-//     scriptUrl: "//at.alicdn.com/t/font_3397267_y3yy0ckhrj.js",
-// });
-
 const Replay: React.FC = observer(() => {
+    const { t } = useTranslation();
     const params = useParams();
     const expID = params.id;
 
@@ -27,28 +25,20 @@ const Replay: React.FC = observer(() => {
 
     return (
         <>
+            <div className="replay-heading">
+                <Link to="/console" aria-label={t('menu.experiments')}><ArrowLeftOutlined /></Link>
+                <h1>{store.experiment?.name || t('replay.timelinePlayer.replay')}</h1>
+                {store.experiment && <ExperimentStatus status={store.experiment.status} />}
+            </div>
             <div className="deck">
                 <Deck style={{}} />
             </div>
-
+            <div className="control-progress">
+                <TimelinePlayer initialInterval={1000} />
+            </div>
             <div className="agentsociety-left">
                 <InfoPanel />
             </div>
-            {/* {(store.globalPrompt ?? "") !== "" &&
-                < div className='global-prompt'>
-                    <p className='global-prompt-inner'>{store.globalPrompt}</p>
-                </div >
-            } */}
-
-            <div className='control-progress'>
-                <TimelinePlayer initialInterval={1000} />
-            </div>
-            <Row justify="center" align="middle" style={{
-                backgroundColor: "#FFFFFF",
-                borderRadius: "0px 0px 16px 16px",
-                boxShadow: "0px 4px 10px 0px rgba(80, 80, 80, 0.1)",
-            }}>
-            </Row>
             <div className="agentsociety-right">
                 <RightPanel />
             </div>

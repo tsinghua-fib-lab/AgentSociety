@@ -76,7 +76,8 @@ i18n
     .use(LanguageDetector)
     .use(initReactI18next)
     .init({
-        debug: true,
+        supportedLngs: ['en', 'zh'],
+        load: 'languageOnly',
         fallbackLng: 'zh',
         interpolation: {
             escapeValue: false,

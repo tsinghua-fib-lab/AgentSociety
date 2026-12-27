@@ -15,7 +15,7 @@ const Account: React.FC = () => {
     const sdk = getCasdoorSdk(sdkConfig);
     const { t } = useTranslation();
     const token = getAccessToken();
-    const userInfo = isDemo ? { name: t('demoUser'), avatar: DEFAULT_AVATAR, isDemo: true } : remoteUserInfo;
+    const userInfo = isDemo ? { name: t('menu.demoUser'), avatar: DEFAULT_AVATAR, isDemo: true } : remoteUserInfo;
 
     useEffect(() => {
         let active = true;
@@ -83,7 +83,7 @@ const Account: React.FC = () => {
 
     if (!userInfo) {
         return (
-            <div style={{ marginLeft: "16px", marginRight: "16px" }}>
+            <div className="account-buttons">
                 <Space>
                     <Button
                         type="default"
@@ -102,13 +102,13 @@ const Account: React.FC = () => {
 
     return (
         <Dropdown menu={{ items }} trigger={['click']} placement="bottom">
-            <a onClick={(e) => e.preventDefault()}>
+            <Button type="text" aria-label={t('menu.account')}>
                 <Space style={{ color: 'white' }}>
                     <Avatar src={userInfo.avatar || DEFAULT_AVATAR} />
-                    {userInfo.name}
+                    <span className="account-name">{userInfo.name}</span>
                     <DownOutlined />
                 </Space>
-            </a>
+            </Button>
         </Dropdown>
     );
 };

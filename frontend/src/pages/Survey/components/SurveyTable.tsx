@@ -1,10 +1,11 @@
-import { useAsyncResource } from '../../../hooks/useAsyncResource';
-import React, { useState, useCallback } from 'react';
-import { Table, Button, Modal, Form, Input, Space, Flex, Popconfirm, Dropdown, Tabs, App } from 'antd';
+import { listColumns } from '../../../components/listColumns';
+import { useResourceList } from '../../../hooks/useResourceList';
+import LoadError from '../../../components/LoadError';
+import React, { useState } from 'react';
+import { Table, Button, Modal, Form, Input, Space, Flex, Popconfirm, Card, Tabs, App } from 'antd';
 import dayjs from 'dayjs';
 import 'survey-core/survey-core.min.css';
 import { useForm } from 'antd/lib/form/Form';
-import { EllipsisOutlined } from '@ant-design/icons';
 import { Editor } from '../../../components/Editor';
 import { Survey } from '../../../components/type';
 import { fetchCustom } from '../../../components/fetch';
@@ -32,19 +33,7 @@ const SurveyTableInner = () => {
     const [activeTab, setActiveTab] = useState('builder');
     const [formValues, setFormValues] = useState({ name: '', data: '' });
 
-    const loadResource = useCallback(async (): Promise<Survey[]> => {
-        const response = await fetchCustom('/api/surveys');
-        if (!response.ok) throw new Error(await response.text());
-        const data = await response.json();
-        return data.data || [];
-    }, []);
-    const handleLoadError = useCallback((error: unknown) => {
-        console.error('Failed to load surveys:', error);
-        message.error(`${t('survey.fetchFailed')} ${error}`);
-    }, [message, t]);
-    const { data: surveys, reload: fetchSurveys } = useAsyncResource(
-        loadResource, handleLoadError, [],
-    );
+    const { data: surveys, loading, failed, reload: fetchSurveys } = useResourceList<Survey>('/api/surveys');
 
     const handleDelete = async (id) => {
         try {
@@ -162,11 +151,11 @@ const SurveyTableInner = () => {
 
     const tableColumns = [
         { title: t('survey.table.id'), dataIndex: 'id', width: '13%' },
-        { title: t('survey.table.name'), dataIndex: 'name', width: '7%' },
+        { title: t('survey.table.name'), dataIndex: 'name', width: '18%' },
         {
             title: t('survey.table.data'),
             dataIndex: 'data',
-            width: '55%',
+            width: '30%',
             ellipsis: true,
             render: (text) => JSON.stringify(text, null, 2),
         },
@@ -174,41 +163,25 @@ const SurveyTableInner = () => {
             title: t('survey.table.createdAt'),
             dataIndex: 'created_at',
             width: '10%',
-            render: (date) => dayjs(date).format('YYYY-MM-DD HH:mm:ss'),
+            render: (date) => date ? dayjs(date).format('YYYY-MM-DD HH:mm:ss') : '—',
         },
         {
             title: t('survey.table.updatedAt'),
             dataIndex: 'updated_at',
             width: '10%',
-            render: (date) => dayjs(date).format('YYYY-MM-DD HH:mm:ss'),
+            render: (date) => date ? dayjs(date).format('YYYY-MM-DD HH:mm:ss') : '—',
         },
         {
             title: t('survey.table.action'),
             key: 'action',
-            width: '15%',
+            width: '19%',
             render: (record) => (
                 <Space size="middle">
                     <Button type="primary" onClick={() => handleEdit(record)}
                     >{t('survey.table.edit')}</Button>
-                    <Dropdown
-                        menu={{
-                            items: [
-                                {
-                                    key: 'delete',
-                                    label: (
-                                        <Popconfirm
-                                            title={t('survey.deleteConfirm')}
-                                            onConfirm={() => handleDelete(record.id)}
-                                        >
-                                            <span style={{ color: '#ff4d4f' }}>{t('survey.table.delete')}</span>
-                                        </Popconfirm>
-                                    )
-                                }
-                            ]
-                        }}
-                    >
-                        <Button icon={<EllipsisOutlined />} />
-                    </Dropdown>
+                    <Popconfirm title={t('survey.deleteConfirm')} onConfirm={() => handleDelete(record.id)}>
+                        <Button danger>{t('survey.table.delete')}</Button>
+                    </Popconfirm>
                 </Space>
             ),
         },
@@ -216,13 +189,12 @@ const SurveyTableInner = () => {
 
     return (
         <>
-            <Flex vertical style={{ margin: "16px" }}>
-                <Flex justify='end'>
-                    <Button type="primary" onClick={handleCreate} style={{ marginBottom: 16 }}>
-                        {t('survey.createSurvey')}
-                    </Button>
-                </Flex>
-                <Table dataSource={surveys} columns={tableColumns} rowKey="id" />
+            <Card className="page-row" title={<h1>{t('menu.survey')}</h1>} extra={
+                <Button type="primary" onClick={handleCreate}>{t('survey.createSurvey')}</Button>
+            }>
+                {failed && <LoadError retry={fetchSurveys} loading={loading} />}
+                <Table className="resource-table" loading={loading} scroll={surveys.length ? { x: 900 } : undefined}
+                    dataSource={surveys} columns={listColumns(tableColumns)} rowKey="id" />
                 <Modal
                     open={open}
                     width='80vw'
@@ -345,7 +317,7 @@ const SurveyTableInner = () => {
                         ]}
                     />
                 </Modal>
-            </Flex>
+            </Card>
         </>
     );
 };

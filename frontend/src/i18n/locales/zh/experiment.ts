@@ -1,4 +1,5 @@
 export default {
+    missing: "请先创建缺少的配置（{{items}}）。",
     createTitle: "创建实验",
     startButton: "开始实验",
     nameLabel: "实验名称",

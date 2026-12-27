@@ -1,6 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { listColumns } from '../../components/listColumns';
+import { useResourceList } from '../../hooks/useResourceList';
+import LoadError from '../../components/LoadError';
+import React, { useState } from 'react';
 import { Table, Button, Card, Space, Modal, message, Tooltip, Input, Popconfirm, Form, Row, Col, Upload, Alert } from 'antd';
 import {
+    SearchOutlined,
     PlusOutlined,
     EditOutlined,
     DeleteOutlined,
@@ -19,38 +23,13 @@ const { Dragger } = Upload;
 
 const Map: React.FC = () => {
     const { t } = useTranslation();
-    const [maps, setMaps] = useState<ConfigWrapper<MapConfig>[]>([]);
-    const [loading, setLoading] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [isModalVisible, setIsModalVisible] = useState(false);
     const [currentMap, setCurrentMap] = useState<ConfigWrapper<MapConfig> | null>(null);
     const [formValues, setFormValues] = useState<Partial<MapConfig>>({});
     const [metaForm] = Form.useForm();
 
-    // Load map configurations
-    const loadMaps = useCallback(async () => {
-        setLoading(true);
-        try {
-            const res = await fetchCustom('/api/map-configs');
-            if (!res.ok) {
-                throw new Error(await res.text());
-            }
-            const data = (await res.json()).data;
-            setMaps(data);
-        } catch (error) {
-            message.error(t('map.messages.loadFailed') + ': ' + JSON.stringify(error.message), 3);
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }, [t]);
-    // Initialize data
-    useEffect(() => {
-        const init = async () => {
-            await loadMaps();
-        };
-        init();
-    }, [loadMaps]);
+    const { data: maps, loading, failed, reload: loadMaps } = useResourceList<ConfigWrapper<MapConfig>>('/api/map-configs');
 
     // Handle search
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -221,12 +200,12 @@ const Map: React.FC = () => {
                     {
                         (record.tenant_id ?? '') !== '' && (
                             <Tooltip title={t('common.edit')}>
-                                <Button icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
+                                <Button aria-label={t('common.edit')} icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
                             </Tooltip>
                         )
                     }
                     <Tooltip title={t('common.view')}>
-                        <Button icon={<EyeOutlined />} size="small" onClick={async () => {
+                        <Button aria-label={t('common.view')} icon={<EyeOutlined />} size="small" onClick={async () => {
                             // get token
                             const url = `/api/map-configs/${record.id}/temp-link`
                             try {
@@ -255,7 +234,7 @@ const Map: React.FC = () => {
                         }} />
                     </Tooltip>
                     <Tooltip title={t('common.export')}>
-                        <Button icon={<DownloadOutlined />} size="small" onClick={() => {
+                        <Button aria-label={t('common.export')} icon={<DownloadOutlined />} size="small" onClick={() => {
                             postDownloadCustom(`/api/map-configs/${record.id}/export`)
                         }} />
                     </Tooltip>
@@ -269,7 +248,7 @@ const Map: React.FC = () => {
                                     okText={t('common.submit')}
                                     cancelText={t('common.cancel')}
                                 >
-                                    <Button icon={<DeleteOutlined />} size="small" danger />
+                                    <Button aria-label={t('common.delete')} icon={<DeleteOutlined />} size="small" danger />
                                 </Popconfirm>
                             </Tooltip>
                         )
@@ -281,17 +260,24 @@ const Map: React.FC = () => {
 
     return (
         <Card
-            title={t('map.title')}
+            title={<h1>{t('map.title')}</h1>}
             extra={<Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>{t('map.createNew')}</Button>}
         >
-            <Input.Search
+            {failed && <LoadError retry={loadMaps} loading={loading} />}
+            <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                aria-label={t('map.searchPlaceholder')}
                 placeholder={t('map.searchPlaceholder')}
                 onChange={handleSearch}
                 style={{ marginBottom: 16 }}
             />
 
             <Table
-                columns={columns}
+                scroll={filteredMaps.length ? { x: 850 } : undefined}
+                locale={{ emptyText: failed || loading ? null : searchText ? t('common.noMatch') : undefined }}
+                className="resource-table"
+                columns={listColumns(columns)}
                 dataSource={filteredMaps}
                 rowKey="id"
                 loading={loading}
@@ -312,7 +298,7 @@ const Map: React.FC = () => {
                         layout="vertical"
                     >
                         <Row gutter={16}>
-                            <Col span={8}>
+                            <Col xs={24} md={8}>
                                 <Form.Item
                                     name="name"
                                     label={t('common.name')}
@@ -321,7 +307,7 @@ const Map: React.FC = () => {
                                     <Input placeholder={t('common.namePlaceholder')} />
                                 </Form.Item>
                             </Col>
-                            <Col span={16}>
+                            <Col xs={24} md={16}>
                                 <Form.Item
                                     name="description"
                                     label={t('common.description')}

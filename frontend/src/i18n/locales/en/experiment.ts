@@ -1,4 +1,5 @@
 export default {
+    missing: "Create these configurations before starting the experiment: {{items}}.",
     createTitle: "Create Experiment",
     startButton: "Start Experiment",
     nameLabel: "Experiment Name",

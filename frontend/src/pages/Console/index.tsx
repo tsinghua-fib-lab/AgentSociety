@@ -1,17 +1,31 @@
+import dayjs from 'dayjs';
+import ExperimentStatus from '../../components/ExperimentStatus';
+import { listColumns } from '../../components/listColumns';
+import LoadError from '../../components/LoadError';
 import { useEffect, useState, useRef } from "react";
 
 import { Col, Row, message, Button, Space, Popconfirm, Modal, Dropdown, Select } from 'antd';
 import { parseT } from "../../components/util";
-import { useNavigate } from "react-router";
 import { Experiment } from "../../components/type";
 import { type ActionType, type ProColumns, ProDescriptions, ProTable } from "@ant-design/pro-components";
-import { EllipsisOutlined, ReloadOutlined, PlusOutlined } from "@ant-design/icons";
+import { EllipsisOutlined, ReloadOutlined, PlusOutlined, PlayCircleOutlined, ExperimentOutlined } from "@ant-design/icons";
 import { fetchCustom, postDownloadCustom } from "../../components/fetch";
 import { useTranslation } from "react-i18next";
 
+// Legacy API responses can use either storage or SDK field names.
+type ExperimentRow = Experiment & Partial<{
+    num_day: number, cur_day: number, cur_t: number, input_tokens: number, output_tokens: number,
+    created_at: string, updated_at: string,
+}>;
+
+function timestamp(value?: string) {
+    if (!value || !dayjs(value).isValid()) return '—';
+    return <time dateTime={value}>{dayjs(value).format('YYYY-MM-DD')}<small>{dayjs(value).format('HH:mm:ss')}</small></time>;
+}
+
 const Page = () => {
     const { t } = useTranslation();
-    const navigate = useNavigate(); // 获取导航函数
+    const [failed, setFailed] = useState(false);
     const [detail, setDetail] = useState<Experiment | null>(null);
     const [logVisible, setLogVisible] = useState(false);
     const [logContent, setLogContent] = useState('');
@@ -73,46 +87,58 @@ const Page = () => {
         }
     };
 
-    const columns: ProColumns<Experiment>[] = [
-        { title: t('console.table.id'), dataIndex: 'id', width: '10%' },
-        { title: t('console.table.name'), dataIndex: 'name', width: '5%' },
-        { title: t('console.table.numDay'), dataIndex: 'num_day', width: '5%', search: false },
+    const columns: ProColumns<ExperimentRow>[] = [
+        {
+            title: t('console.table.name'), dataIndex: 'name', width: 236,
+            render: (_, row) => <div className="experiment-name">
+                <strong>{row.name}</strong><small title={row.id}>{row.id}</small>
+            </div>,
+        },
+        { title: t('console.table.id'), dataIndex: 'id', hideInTable: true },
         {
             title: t('console.table.status'),
             dataIndex: 'status',
-            width: '5%',
-            render: (status: number) => {
-                return t(`console.statusEnum.${status}`)
-            }
-        },
-        { title: t('console.table.currentDay'), dataIndex: 'cur_day', width: '5%', search: false },
-        { title: t('console.table.currentTime'), dataIndex: 'cur_t', width: '5%', render: (t: number) => parseT(t), search: false },
-        { title: t('console.table.inputTokens'), dataIndex: 'input_tokens', width: '5%', search: false },
-        { title: t('console.table.outputTokens'), dataIndex: 'output_tokens', width: '5%', search: false },
-        {
-            title: t('console.table.createdAt'),
-            dataIndex: 'created_at',
-            width: '5%',
-            valueType: "dateTime",
-            search: false
+            width: 132,
+            valueType: 'select',
+            valueEnum: Object.fromEntries([0, 1, 2, 3, 4].map(code => [code, t(`console.statusEnum.${code}`)])),
+            render: (_, row) => <ExperimentStatus status={row.status} />,
         },
         {
-            title: t('console.table.updatedAt'),
-            dataIndex: 'updated_at',
-            width: '5%',
-            valueType: "dateTime",
-            search: false,
+            title: t('console.table.simulationTime'), dataIndex: 'cur_t', width: 144, search: false,
+            render: (_, row) => <span>
+                {t('replay.day', { day: row.cur_day ?? row.curDay ?? '—' })} / {row.num_day ?? row.numDay ?? '—'}
+                <small>{(row.cur_t ?? row.curT) != null ? parseT(row.cur_t ?? row.curT) : '—'}</small>
+            </span>,
+        },
+        {
+            title: t('console.table.inputTokens'), dataIndex: 'input_tokens', width: 120, search: false, align: 'right',
+            render: (_, row) => (row.input_tokens ?? row.inputTokens)?.toLocaleString() ?? '—',
+        },
+        {
+            title: t('console.table.outputTokens'), dataIndex: 'output_tokens', width: 128, search: false, align: 'right',
+            render: (_, row) => (row.output_tokens ?? row.outputTokens)?.toLocaleString() ?? '—',
+        },
+        {
+            title: t('console.table.createdAt'), dataIndex: 'created_at', width: 124, search: false,
+            render: (_, row) => timestamp(row.created_at ?? row.createdAt),
+        },
+        {
+            title: t('console.table.updatedAt'), dataIndex: 'updated_at', width: 124, search: false,
+            render: (_, row) => timestamp(row.updated_at ?? row.updatedAt),
         },
         {
             title: t('console.table.action'),
-            width: '5%',
+            fixed: 'right',
+            width: 238,
             search: false,
             render: (_, record) => {
-                record = { ...record };
-                return <Space>
+
+                return <Space wrap>
                     <Button
-                        type="primary"
-                        onClick={() => navigate(`/exp/${record.id}`)}
+                        className="replay-link"
+                        icon={<PlayCircleOutlined />}
+                        aria-label={t('console.buttons.goto')}
+                        href={`/exp/${encodeURIComponent(record.id)}`}
                         disabled={record.status === 0}
                     >{t('console.buttons.goto')}</Button>
                     {record.status === 1 && (
@@ -135,10 +161,10 @@ const Page = () => {
                                 }
                             }}
                         >
-                            <Button danger>{t('console.buttons.stop')}</Button>
+                            <Button type="text" danger>{t('console.buttons.stop')}</Button>
                         </Popconfirm>
                     )}
-                    <Dropdown
+                    <Dropdown trigger={['click', 'contextMenu']}
                         menu={{
                             items: [
                                 {
@@ -198,7 +224,7 @@ const Page = () => {
                             ]
                         }}
                     >
-                        <Button icon={<EllipsisOutlined />} />
+                        <Button type="text" aria-label={t('common.actions') + ' · ' + record.name} icon={<EllipsisOutlined />} />
                     </Dropdown>
                 </Space>
             },
@@ -207,16 +233,28 @@ const Page = () => {
 
     return (
         <>
-            <Row>
+            <Row className="page-row experiments-page">
                 <Col span={24}>
-                    <ProTable<Experiment, { name?: string; id?: string; status?: string }>
+                    <div className="experiment-heading">
+                        <h1><ExperimentOutlined /> {t('menu.experiments')}</h1>
+                        <Button type="primary" icon={<PlusOutlined />} href="/create-experiment">
+                            {t('console.buttons.createExperiment')}
+                        </Button>
+                    </div>
+                    {failed && <LoadError retry={() => actionRef.current?.reload()} />}
+                    <ProTable<ExperimentRow, { name?: string; id?: string; status?: string }>
                         actionRef={actionRef}
-                        columns={columns}
+                        className="resource-table"
+                        columns={listColumns(columns)}
+                        scroll={{ x: 1246 }}
+                        headerTitle={t('console.table.records')}
                         request={async (params) => {
                             try {
                                 const res = await fetchCustom('/api/experiments')
-                                let data = await res.json()
-                                data = data.data;
+                                if (!res.ok) throw new Error(String(res.status));
+                                let { data } = await res.json();
+                                if (!Array.isArray(data)) throw new Error('Invalid experiment list');
+                                setFailed(false);
                                 if (params.name !== undefined && params.name !== '') {
                                     data = data.filter((d: Experiment) => d.name.includes(params.name))
                                 }
@@ -228,25 +266,14 @@ const Page = () => {
                                 }
                                 return { data, success: true };
                             } catch (err) {
+                                setFailed(true);
                                 console.error('Failed to fetch experiments:', err)
                                 return { data: [], success: false }
                             }
                         }}
                         rowKey="id"
                         columnEmptyText="-"
-                        search={{
-                            optionRender: (_searchProps, _formProps, dom) => [
-                                ...dom,
-                                <Button
-                                    key="create"
-                                    type="primary"
-                                    icon={<PlusOutlined />}
-                                    onClick={() => navigate('/create-experiment')}
-                                >
-                                    {t('console.buttons.createExperiment')}
-                                </Button>
-                            ]
-                        }}
+                        search={{ labelWidth: 'auto' }}
                     />
                 </Col>
             </Row>
