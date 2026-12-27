@@ -6,7 +6,7 @@ import { GatewayUsagePanel } from './GatewayUsagePanel';
 import { tabBodyStyle } from './configPageStyles';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
 import { countApiUpstreamsForRole, providerEligibleForRoleUpstream } from '../../aiCli/providerAuth';
-import type { ModelPricingMap } from './modelPricing';
+import type { GatewayPrices, ModelPricingMap } from './modelPricing';
 import { CodexDeviceLoginPanel, useCodexDeviceLogin } from './CodexDeviceLoginPanel';
 
 const { Text } = Typography;
@@ -28,7 +28,7 @@ export interface AiCliConfigSectionProps extends ProviderSectionCommonProps {
   usageLoading: boolean;
   onRefreshUsage: () => void;
   onClearUsage: () => void;
-  customPricing: ModelPricingMap;
+  gatewayPrices: GatewayPrices;
   onGetPricing: () => void;
   onRefreshPricing: () => void;
   onSavePricing: (pricing: ModelPricingMap) => void;
@@ -49,7 +49,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
     usageLoading,
     onRefreshUsage,
     onClearUsage,
-    customPricing,
+    gatewayPrices,
     onGetPricing,
     onRefreshPricing,
     onSavePricing,
@@ -454,7 +454,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
             loading={usageLoading}
             onRefresh={onRefreshUsage}
             onClear={onClearUsage}
-            customPricing={customPricing}
+            gatewayPrices={gatewayPrices}
             onGetPricing={onGetPricing}
             onRefreshPricing={onRefreshPricing}
             onSavePricing={onSavePricing}

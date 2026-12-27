@@ -71,42 +71,75 @@ const BUILTIN_PRICING: ModelPricingMap = {
   'Pro/deepseek-ai/DeepSeek-V4': { inputPerMillion: 0.28, outputPerMillion: 0.42 },
 };
 
-function normalizeModelId(modelId: string): string {
-  let id = modelId.trim();
-  const lastSlash = id.lastIndexOf('/');
-  if (lastSlash >= 0) {
-    id = id.slice(lastSlash + 1);
-  }
-  const colonIdx = id.indexOf(':');
-  if (colonIdx >= 0) {
-    id = id.slice(0, colonIdx);
-  }
-  return id
-    .replace(/@/g, '-')
-    .toLowerCase()
+/** Preserve the provider path and price-changing variants such as :free. */
+export function normalizePricingModelId(modelId: string): string {
+  return modelId.trim().toLowerCase()
     .replace(/\[1m\]$/, '')
-    .replace(/-(?:19|20)\d{2}-\d{2}-\d{2}$/, '')
-    .replace(/-(?:19|20)\d{6}$/, '');
+    .replace(/[-@](?:19|20)\d{2}(?:-\d{2}-\d{2}|\d{4})$/, '');
 }
 
 function isValidPrice(price: ModelPrice): boolean {
-  return [price.inputPerMillion, price.outputPerMillion, price.cacheReadPerMillion, price.cacheCreationPerMillion, price.cacheCreationLongPerMillion]
+  return Boolean(price) && Number.isFinite(price.inputPerMillion) && Number.isFinite(price.outputPerMillion) &&
+    [price.inputPerMillion, price.outputPerMillion, price.cacheReadPerMillion, price.cacheCreationPerMillion, price.cacheCreationLongPerMillion]
     .every((value) => value === undefined || (Number.isFinite(value) && value >= 0));
 }
 
-export function getModelPrice(modelId: string, customPricing?: ModelPricingMap): ModelPrice | null {
-  const normalized = normalizeModelId(modelId);
-  for (const pricing of [customPricing, BUILTIN_PRICING]) {
-    if (!pricing) {
+// Price maps are immutable snapshots from the extension host or React state.
+// Keep exact IDs separate from aliases so catalog order cannot select a vendor.
+type PriceIndex = Map<string, ModelPrice | null>;
+const indexes = new WeakMap<ModelPricingMap, PriceIndex>();
+
+function priceIndex(pricing: ModelPricingMap): PriceIndex {
+  const previous = indexes.get(pricing);
+  if (previous) {
+    return previous;
+  }
+  const index: PriceIndex = new Map();
+  const exact = new Map<string, ModelPrice>();
+  for (const [key, price] of Object.entries(pricing)) {
+    if (!isValidPrice(price)) {
       continue;
     }
-    for (const [key, price] of Object.entries(pricing)) {
-      if (normalizeModelId(key) === normalized && isValidPrice(price)) {
-        return price;
-      }
+    const id = key.trim().toLowerCase();
+    const normalized = normalizePricingModelId(id);
+    const bare = normalized.slice(normalized.lastIndexOf('/') + 1);
+    exact.set(id, price);
+    index.set(normalized, index.has(normalized) ? null : price);
+    if (bare !== normalized) {
+      index.set(bare, index.has(bare) ? null : price);
     }
   }
-  return null;
+  for (const [id, price] of exact) {
+    index.set(id, price);
+  }
+  indexes.set(pricing, index);
+  return index;
+}
+
+export function lookupPricing(modelId: string, pricing: ModelPricingMap): ModelPrice | null {
+  const index = priceIndex(pricing);
+  const id = modelId.trim().toLowerCase();
+  return index.get(id) ?? index.get(normalizePricingModelId(id)) ?? null;
+}
+
+/** Explicit overrides also win over the remote alias of a dated model. */
+export function mergeModelPricing(remote: ModelPricingMap, custom: ModelPricingMap): ModelPricingMap {
+  const merged = { ...remote, ...custom };
+  for (const id of Object.keys(remote)) {
+    merged[id] = lookupPricing(id, custom) ?? remote[id];
+  }
+  return merged;
+}
+
+export function getModelPrice(modelId: string, customPricing?: ModelPricingMap): ModelPrice | null {
+  const override = customPricing && lookupPricing(modelId, customPricing);
+  if (override) {
+    return override;
+  }
+  const id = normalizePricingModelId(modelId);
+  // Only official namespaces may fall back to their unqualified built-in rates.
+  const builtin = id.replace(/^(?:openai\/(?=gpt-|o\d)|anthropic\/(?=claude-)|google\/(?=gemini-)|deepseek\/(?=deepseek-))/, '');
+  return lookupPricing(builtin, BUILTIN_PRICING);
 }
 
 function safeTokenCount(value: number): number {
@@ -130,7 +163,7 @@ export function calculateCost(
     return { total: options.reportedCostUsd, input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
   }
   const price = getModelPrice(modelId, customPricing);
-  if (!price) {
+  if (!price || (cacheReadTokens > 0 && price.cacheReadPerMillion === undefined)) {
     return null;
   }
   const input = (safeTokenCount(inputTokens) / 1_000_000) * price.inputPerMillion;
@@ -143,18 +176,19 @@ export function calculateCost(
     safeTokenCount(options?.cacheCreationLongTokens ?? 0)
   );
   const standardCreationTokens = safeTokenCount(cacheCreationTokens) - longCreationTokens;
-  const cacheCreation = price.cacheCreationPerMillion === undefined
-    ? 0
-    : (standardCreationTokens / 1_000_000) * price.cacheCreationPerMillion +
-      (longCreationTokens / 1_000_000) *
-        (price.cacheCreationLongPerMillion ??
-          (normalizeModelId(modelId).startsWith('claude-')
-            ? price.inputPerMillion * 2
-            : price.cacheCreationPerMillion));
+  if ((standardCreationTokens > 0 && price.cacheCreationPerMillion === undefined) ||
+      (longCreationTokens > 0 && price.cacheCreationLongPerMillion === undefined)) {
+    return null;
+  }
+  const cacheCreation = (standardCreationTokens / 1_000_000) * (price.cacheCreationPerMillion ?? 0) +
+    (longCreationTokens / 1_000_000) * (price.cacheCreationLongPerMillion ?? 0);
   return { total: input + output + cacheRead + cacheCreation, input, output, cacheRead, cacheCreation };
 }
 
 export function formatCost(cost: number): string {
+  if (cost === 0) {
+    return '$0.00';
+  }
   if (cost < 0.01) {
     return '<$0.01';
   }

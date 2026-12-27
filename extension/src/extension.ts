@@ -709,6 +709,11 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
+  const showGatewayUsageCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.showGatewayUsage',
+    () => ConfigPageViewProvider.showGatewayUsage(context)
+  );
+
   const openConfigPageCommand = vscode.commands.registerCommand(
     'aiSocialScientist.openConfigPage',
     () => {
@@ -1246,6 +1251,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     copyBackendUrlCommand,
     openBackendInBrowserCommand,
     openApiDocsCommand,
+    showGatewayUsageCommand,
     openConfigPageCommand,
     openClaudeCodeConfigCommand,
     showGatewayLogCommand,

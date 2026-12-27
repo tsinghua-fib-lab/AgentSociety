@@ -91,6 +91,19 @@ export class ConfigPageViewProvider {
   private _pendingImportedGateway: WebImportGatewayProviderDraft | undefined;
   private _disposables: vscode.Disposable[] = [];
 
+  private _webviewReady = false;
+  private _pendingUsage = false;
+
+  public static showGatewayUsage(context: vscode.ExtensionContext): void {
+    ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+    const panel = ConfigPageViewProvider.currentPanel;
+    if (panel?._webviewReady) {
+      void panel._panel.webview.postMessage({ command: 'showGatewayUsage' });
+    } else if (panel) {
+      panel._pendingUsage = true;
+    }
+  }
+
   public static createOrShow(
     context: vscode.ExtensionContext,
     viewColumn: vscode.ViewColumn = vscode.ViewColumn.One
@@ -172,6 +185,11 @@ export class ConfigPageViewProvider {
       }) => {
         switch (message.command) {
           case 'requestConfig':
+            this._webviewReady = true;
+            if (this._pendingUsage) {
+              this._pendingUsage = false;
+              void this._panel.webview.postMessage({ command: 'showGatewayUsage' });
+            }
             await this._sendInitialConfig();
             await this._panel.webview.postMessage({
               command: 'configPageVisibility',
@@ -879,6 +897,7 @@ export class ConfigPageViewProvider {
     this._panel.webview.postMessage({
       command: 'gatewayUsageData',
       records,
+      prices: { custom: manager.getCustomPricing(), remote: manager.getRemotePricing() },
       gatewayStatus: manager.getPublicStatus(),
     });
   }
@@ -908,15 +927,15 @@ export class ConfigPageViewProvider {
   private async _handleGatewayGetPricing(force = false): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager) {
-      this._panel.webview.postMessage({ command: 'gatewayPricingData', builtin: {}, custom: {} });
+      this._panel.webview.postMessage({ command: 'gatewayPricingData', remote: {}, custom: {} });
       return;
     }
-    const { getBuiltinPricing } = await import('./services/gatewayModelPricing');
     await manager.refreshObservedRemotePricing(force);
     this._panel.webview.postMessage({
       command: 'gatewayPricingData',
-      builtin: getBuiltinPricing(),
-      custom: { ...manager.getRemotePricing(), ...manager.getCustomPricing() },
+      remote: manager.getRemotePricing(),
+      custom: manager.getCustomPricing(),
+      sources: manager.getPricingSources(),
     });
   }
 

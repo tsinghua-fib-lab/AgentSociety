@@ -21,7 +21,7 @@ import type {
   ProviderAvailabilityResult,
 } from './claudeCodeTypes';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
-import type { ModelPricingMap } from './modelPricing';
+import type { GatewayPrices, ModelPricingMap } from './modelPricing';
 import type { AiCliProviderRecord } from './aiCliProviderTypes';
 import { ENV_LLM_SLOT } from './envLlmSlots';
 
@@ -225,7 +225,7 @@ export type ConfigWizardStepPanelProps = {
   codexRouting: { configPath: string; routed: boolean; directUrl?: string } | null;
   failoverEnabled: boolean;
   onFailoverToggle: (enabled: boolean) => void;
-  customPricing: ModelPricingMap;
+  gatewayPrices: GatewayPrices;
   onGetPricing: () => void;
   onRefreshPricing: () => void;
   onSavePricing: (pricing: ModelPricingMap) => void;
@@ -404,7 +404,7 @@ export function ConfigWizardStepPanel(props: ConfigWizardStepPanelProps) {
         codexRouting={props.codexRouting}
         failoverEnabled={props.failoverEnabled}
         onFailoverToggle={props.onFailoverToggle}
-        customPricing={props.customPricing}
+        gatewayPrices={props.gatewayPrices}
         onGetPricing={props.onGetPricing}
         onRefreshPricing={props.onRefreshPricing}
         onSavePricing={props.onSavePricing}

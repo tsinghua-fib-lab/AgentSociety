@@ -1,5 +1,6 @@
 import * as https from 'https';
-import type { ModelPrice, ModelPricingMap } from './gatewayModelPricing';
+import { createOutboundProxyAgent, type OutboundProxyConfig } from './gatewayOutboundProxy';
+import { lookupPricing, type ModelPrice, type ModelPricingMap } from './gatewayModelPricing';
 
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const LITELLM_PRICING_URL =
@@ -12,18 +13,21 @@ function isObject(value: unknown): value is JsonObject {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function fetchJson(url: string): Promise<unknown> {
+function fetchJson(url: string, proxy?: OutboundProxyConfig | null): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    const agent = createOutboundProxyAgent(proxy);
     const req = https.get(
       url,
       {
-        timeout: FETCH_TIMEOUT_MS,
+        agent,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
           accept: 'application/json',
           'user-agent': 'AgentSociety-AI-CLI-Gateway',
         },
       },
       (res) => {
+        res.on('error', reject);
         if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
           reject(new Error(`HTTP ${res.statusCode ?? 'unknown'}`));
@@ -40,14 +44,14 @@ function fetchJson(url: string): Promise<unknown> {
         });
       }
     );
-    req.on('timeout', () => req.destroy(new Error('pricing_fetch_timeout')));
     req.on('error', reject);
+    req.on('close', () => agent?.destroy());
   });
 }
 
 function perTokenToPerMillion(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : NaN;
-  if (!Number.isFinite(n) || n < 0) {
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
     return undefined;
   }
   return Number((n * 1_000_000).toPrecision(15));
@@ -83,33 +87,7 @@ function addPrice(
   };
 }
 
-export function normalizePricingModelId(modelId: string): string {
-  let id = modelId.trim();
-  const lastSlash = id.lastIndexOf('/');
-  if (lastSlash >= 0) {
-    id = id.slice(lastSlash + 1);
-  }
-  const colonIdx = id.indexOf(':');
-  if (colonIdx >= 0) {
-    id = id.slice(0, colonIdx);
-  }
-  return id
-    .replace(/@/g, '-')
-    .toLowerCase()
-    .replace(/\[1m\]$/, '')
-    .replace(/-(?:19|20)\d{2}-\d{2}-\d{2}$/, '')
-    .replace(/-(?:19|20)\d{6}$/, '');
-}
-
-function findPriceForModel(modelId: string, pricing: ModelPricingMap): ModelPrice | undefined {
-  const normalized = normalizePricingModelId(modelId);
-  for (const [key, price] of Object.entries(pricing)) {
-    if (normalizePricingModelId(key) === normalized) {
-      return price;
-    }
-  }
-  return undefined;
-}
+export { normalizePricingModelId } from './gatewayModelPricing';
 
 export function parseOpenRouterPricing(json: unknown): ModelPricingMap {
   const map: ModelPricingMap = {};
@@ -129,10 +107,6 @@ export function parseOpenRouterPricing(json: unknown): ModelPricingMap {
     });
   }
   return map;
-}
-
-async function fetchOpenRouterPricing(): Promise<ModelPricingMap> {
-  return parseOpenRouterPricing(await fetchJson(OPENROUTER_MODELS_URL));
 }
 
 export function parseLiteLlmPricing(json: unknown): ModelPricingMap {
@@ -166,17 +140,13 @@ export function parseLiteLlmPricing(json: unknown): ModelPricingMap {
   return map;
 }
 
-async function fetchLiteLlmPricing(): Promise<ModelPricingMap> {
-  return parseLiteLlmPricing(await fetchJson(LITELLM_PRICING_URL));
-}
-
-export async function fetchRemoteGatewayPricing(): Promise<{
+export async function fetchRemoteGatewayPricing(proxy?: OutboundProxyConfig | null): Promise<{
   pricing: ModelPricingMap;
   sources: string[];
 }> {
   const settled = await Promise.allSettled([
-    fetchOpenRouterPricing().then((pricing) => ({ source: 'OpenRouter', pricing })),
-    fetchLiteLlmPricing().then((pricing) => ({ source: 'LiteLLM', pricing })),
+    fetchJson(OPENROUTER_MODELS_URL, proxy).then(parseOpenRouterPricing).then((pricing) => ({ source: 'OpenRouter', pricing })),
+    fetchJson(LITELLM_PRICING_URL, proxy).then(parseLiteLlmPricing).then((pricing) => ({ source: 'LiteLLM', pricing })),
   ]);
   const pricing: ModelPricingMap = {};
   const sources: string[] = [];
@@ -184,9 +154,21 @@ export async function fetchRemoteGatewayPricing(): Promise<{
     if (result.status !== 'fulfilled') {
       continue;
     }
-    Object.assign(pricing, result.value.pricing);
-    if (Object.keys(result.value.pricing).length > 0) {
+    const entries = Object.entries(result.value.pricing);
+    if (entries.length) {
       sources.push(result.value.source);
+    }
+    for (const [id, rate] of entries) {
+      const prior = pricing[id];
+      // Keep cache rates omitted by the second source only when both sources
+      // quote the same model ID and the same input/output rates.
+      pricing[id] = prior && prior.inputPerMillion === rate.inputPerMillion &&
+        prior.outputPerMillion === rate.outputPerMillion ? {
+          ...rate,
+          cacheReadPerMillion: rate.cacheReadPerMillion ?? prior.cacheReadPerMillion,
+          cacheCreationPerMillion: rate.cacheCreationPerMillion ?? prior.cacheCreationPerMillion,
+          cacheCreationLongPerMillion: rate.cacheCreationLongPerMillion ?? prior.cacheCreationLongPerMillion,
+        } : rate;
     }
   }
   return { pricing, sources };
@@ -196,12 +178,12 @@ export function selectObservedRemotePricing(
   remotePricing: ModelPricingMap,
   modelIds: string[]
 ): ModelPricingMap {
-  const selected: ModelPricingMap = {};
+  const selected = new Map<string, ModelPrice>();
   for (const modelId of modelIds) {
-    const price = findPriceForModel(modelId, remotePricing);
+    const price = lookupPricing(modelId, remotePricing);
     if (price) {
-      selected[modelId] = price;
+      selected.set(modelId, price);
     }
   }
-  return selected;
+  return Object.fromEntries(selected);
 }

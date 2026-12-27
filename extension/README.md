@@ -2,7 +2,7 @@
 
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.95%2B-blue)](https://code.visualstudio.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.9.0-informational)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.0-informational)](package.json)
 
 VS Code / Cursor 扩展：面向社会科学研究的 LLM 工作台，对接 [AgentSociety2](https://github.com/tsinghua-fib-lab/agentsociety) 模拟框架，并统一管理 Claude Code / Codex 的本地路由与供应商。
 
@@ -189,6 +189,14 @@ Claude / Codex 的供应商与 API Key 保存在扩展全局状态与 SecretStor
 5. **重启 CLI**：供应商、模型目录或出站代理变化后，用页内「重启」按钮刷新终端会话
 
 Gateway 关闭或扩展卸载时会恢复可用的直连配置；若路由状态仍为开启，下次扩展激活会自动启动 Gateway 并重新应用本地路由。Gateway 覆盖 Anthropic Messages、OpenAI Chat Completions、OpenAI Responses；详情见配置页「格式转换」提示。
+
+### 用量与预算
+
+打开配置首页的 **用量与预算**，或在命令面板运行 **AI Social Scientist: 查看网关用量与预算**。选择日期、应用、供应商和模型后，费用、趋势和请求日志会一起更新。趋势图支持鼠标指向和键盘左右键。记录保留最近 10,000 条，日志显示最近 200 条匹配请求。清空会影响所有筛选范围。
+
+费用优先采用上游上报的美元金额，包括零费用。未上报时按手动定价、已缓存的远程参考价和内置价格估算。打开 **模型定价**，添加模型并填写每百万 Token 的美元单价。未知的缓存费率留空，只有明确免费时才填 0。参考价来自 OpenRouter 和 LiteLLM，手动定价单独保存。
+
+计划费用按筛选结果的每次平均费用乘以计划请求数计算。缺少用量或必要价格时，只显示已知费用。订阅额度和余额请在供应商设置中单独查询，最终收费以供应商账单为准。
 
 ## 开发命令
 

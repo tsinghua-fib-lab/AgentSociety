@@ -61,6 +61,7 @@
     "onCommand:aiSocialScientist.restartBackend",
     "onCommand:aiSocialScientist.showBackendLogs",
     "onCommand:aiSocialScientist.openApiDocs",
+    "onCommand:aiSocialScientist.showGatewayUsage",
     "onCommand:aiSocialScientist.openConfigPage",
     "onCommand:aiSocialScientist.openHelpPage",
     "onCommand:aiSocialScientist.openClaudeCodeConfig",
@@ -352,6 +353,11 @@
         "command": "aiSocialScientist.openApiDocs",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openApiDocs.title%"
+      },
+      {
+        "command": "aiSocialScientist.showGatewayUsage",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.showGatewayUsage.title%"
       },
       {
         "command": "aiSocialScientist.openConfigPage",

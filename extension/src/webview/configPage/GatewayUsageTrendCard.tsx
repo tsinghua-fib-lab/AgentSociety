@@ -75,11 +75,11 @@ export function GatewayUsageTrendCard({
         }}
       >
         <div>
-          <Text strong style={{ fontSize: 13 }}>
+          <Text strong style={{ fontSize: 16 }}>
             {title}
           </Text>
           {subtitle ? (
-            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 14, marginTop: 4 }}>
               {subtitle}
             </Text>
           ) : null}
@@ -99,7 +99,7 @@ export function GatewayUsageTrendCard({
         ) : null}
       </div>
 
-      {loading ? (
+      {loading && !hasData ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '28px 0' }}>
           <Spin size="small" />
         </div>
@@ -139,11 +139,11 @@ export function GatewayUsageTrendCard({
             />
           ) : null}
           {!hasData ? (
-            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 14, marginTop: 8 }}>
               {t('configPage.dashboard.claudeUsageEmpty')}
             </Text>
           ) : !hasTrend ? (
-            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 14, marginTop: 8 }}>
               {t('claudeCodeConfig.usageTrendNeedMore')}
             </Text>
           ) : null}

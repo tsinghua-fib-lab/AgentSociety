@@ -85,28 +85,11 @@ export type UsageListener = (record: TokenUsageRecord) => void;
 
 const CROSS_SOURCE_MATCH_WINDOW_MS = 10 * 60 * 1000;
 
-function usageFingerprintMatches(
-  proxy: TokenUsageRecord,
-  session: TokenUsageRecord
-): boolean {
-  if (proxy.model !== session.model) {
-    return false;
-  }
-  const proxyTs = Date.parse(proxy.ts);
-  const sessionTs = Date.parse(session.ts);
-  if (
-    !Number.isFinite(proxyTs) ||
-    !Number.isFinite(sessionTs) ||
-    Math.abs(proxyTs - sessionTs) > CROSS_SOURCE_MATCH_WINDOW_MS
-  ) {
-    return false;
-  }
-  return (
-    proxy.inputTokens === session.inputTokens &&
-    proxy.outputTokens === session.outputTokens &&
-    proxy.cacheReadTokens === session.cacheReadTokens &&
-    proxy.cacheCreationTokens === session.cacheCreationTokens
-  );
+function usageFingerprint(record: TokenUsageRecord): string {
+  return JSON.stringify([
+    record.model, record.inputTokens, record.outputTokens,
+    record.cacheReadTokens, record.cacheCreationTokens,
+  ]);
 }
 
 function usageIsEmpty(record: TokenUsageRecord): boolean {
@@ -121,50 +104,66 @@ function usageIsEmpty(record: TokenUsageRecord): boolean {
 export function selectAccountingUsageRecords(
   records: TokenUsageRecord[]
 ): TokenUsageRecord[] {
-  const proxyClaude = records.filter(
-    (record) => record.app === 'claude' && record.source !== 'session'
-  );
-  const consumedProxy = new Set<TokenUsageRecord>();
-  const replacedProxy = new Set<TokenUsageRecord>();
-  const acceptedSession = new Set<TokenUsageRecord>();
-
-  for (const session of records.filter(
-    (record) => record.app === 'claude' && record.source === 'session'
-  )) {
-    const exact = proxyClaude.find(
-      (proxy) =>
-        !consumedProxy.has(proxy) &&
-        ((Boolean(proxy.requestId) && proxy.requestId === session.requestId) ||
-          usageFingerprintMatches(proxy, session))
-    );
-    if (exact) {
-      consumedProxy.add(exact);
-      continue;
-    }
-    const empty = proxyClaude.find(
-      (proxy) =>
-        !consumedProxy.has(proxy) &&
-        usageIsEmpty(proxy) &&
-        proxy.model === session.model &&
-        Math.abs(Date.parse(proxy.ts) - Date.parse(session.ts)) <=
-          CROSS_SOURCE_MATCH_WINDOW_MS
-    );
-    if (empty) {
-      consumedProxy.add(empty);
-      replacedProxy.add(empty);
-    }
-    acceptedSession.add(session);
+  const sessions = records.filter((r) => r.app === 'claude' && r.source === 'session');
+  if (!sessions.length) {
+    return records;
   }
 
-  return records.filter((record) => {
-    if (replacedProxy.has(record)) {
-      return false;
+  type Candidate = { record: TokenUsageRecord; index: number; time: number };
+  type Index = Map<string, Set<Candidate>>;
+  const ids: Index = new Map();
+  const fingerprints: Index = new Map();
+  const empty: Index = new Map();
+  const add = (map: Index, key: string, item: Candidate) => {
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = new Set();
+      map.set(key, bucket);
     }
-    if (record.source === 'session' && record.app === 'claude') {
-      return acceptedSession.has(record);
+    bucket.add(item);
+  };
+  records.forEach((record, index) => {
+    if (record.app !== 'claude' || record.source === 'session') {
+      return;
     }
-    return true;
+    const item = { record, index, time: Date.parse(record.ts) };
+    if (record.requestId) {
+      add(ids, record.requestId, item);
+    }
+    add(fingerprints, usageFingerprint(record), item);
+    if (usageIsEmpty(record)) {
+      add(empty, record.model, item);
+    }
   });
+
+  const nearby = (bucket: Set<Candidate> | undefined, time: number) => {
+    if (bucket) {
+      for (const item of bucket) {
+        if (Math.abs(item.time - time) <= CROSS_SOURCE_MATCH_WINDOW_MS) {
+          return item;
+        }
+      }
+    }
+    return undefined;
+  };
+  const excluded = new Set<TokenUsageRecord>();
+  for (const session of sessions) {
+    const time = Date.parse(session.ts);
+    const id = ids.get(session.requestId)?.values().next().value;
+    const match = nearby(fingerprints.get(usageFingerprint(session)), time);
+    // Preserve the original first-in-history rule even when different proxies
+    // match by ID and by token counts. Each proxy can explain just one session.
+    const exact = id && (!match || id.index < match.index) ? id : match;
+    const item = exact ?? nearby(empty.get(session.model), time);
+    if (item) {
+      const proxy = item.record;
+      ids.get(proxy.requestId)?.delete(item);
+      fingerprints.get(usageFingerprint(proxy))?.delete(item);
+      empty.get(proxy.model)?.delete(item);
+      excluded.add(exact ? session : proxy);
+    }
+  }
+  return records.filter((record) => !excluded.has(record));
 }
 
 export type SseMessage = {
@@ -470,54 +469,10 @@ export function computeCacheHitRate(
   return Math.min(100, (cacheReadTokens / cacheable) * 100);
 }
 
-function bucketKey(ts: string): string {
-  return ts.slice(0, 10);
-}
-
-function formatBucketLabel(key: string): string {
-  return key.slice(5);
-}
-
-export function buildUsageTimeSeries(
+export function aggregateUsage(
   records: TokenUsageRecord[],
-  maxPoints = 30
-): UsageTimeBucket[] {
-  if (records.length === 0) {
-    return [];
-  }
-  const sorted = [...records].sort((a, b) => a.ts.localeCompare(b.ts));
-  const map = new Map<string, UsageTimeBucket>();
-
-  for (const r of sorted) {
-    const key = bucketKey(r.ts);
-    let b = map.get(key);
-    if (!b) {
-      b = {
-        key,
-        label: formatBucketLabel(key),
-        requests: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-      };
-      map.set(key, b);
-    }
-    b.requests += 1;
-    b.inputTokens += r.inputTokens;
-    b.outputTokens += r.outputTokens;
-    b.cacheReadTokens += r.cacheReadTokens;
-    b.cacheCreationTokens += r.cacheCreationTokens;
-  }
-
-  const series = [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
-  if (series.length <= maxPoints) {
-    return series;
-  }
-  return series.slice(-maxPoints);
-}
-
-export function aggregateUsage(records: TokenUsageRecord[]): UsageAggregation {
+  dayKey: (ts: string) => string = (ts) => ts.slice(0, 10),
+): UsageAggregation {
   const usable = sanitizeUsageRecords(records);
   const agg: UsageAggregation = {
     totalInputTokens: 0,
@@ -527,8 +482,8 @@ export function aggregateUsage(records: TokenUsageRecord[]): UsageAggregation {
     totalRequests: usable.length,
     totalTokens: 0,
     cacheHitRate: 0,
-    byModel: {},
-    byDay: {},
+    byModel: Object.create(null),
+    byDay: Object.create(null),
     byApp: {
       claude: emptyModelStats(),
       codex: emptyModelStats(),
@@ -544,7 +499,7 @@ export function aggregateUsage(records: TokenUsageRecord[]): UsageAggregation {
     const m = agg.byModel[modelKey] ?? emptyModelStats();
     addRecordToStats(m, r);
     agg.byModel[modelKey] = m;
-    const day = r.ts.slice(0, 10);
+    const day = dayKey(r.ts);
     const d = agg.byDay[day] ?? emptyModelStats();
     addRecordToStats(d, r);
     agg.byDay[day] = d;
@@ -556,6 +511,13 @@ export function aggregateUsage(records: TokenUsageRecord[]): UsageAggregation {
     agg.totalCacheReadTokens +
     agg.totalCacheCreationTokens;
   agg.cacheHitRate = computeCacheHitRate(agg.totalInputTokens, agg.totalCacheReadTokens);
-  agg.timeSeries = buildUsageTimeSeries(usable);
+  agg.timeSeries = Object.keys(agg.byDay).sort().slice(-30).map((key) => {
+    const day = agg.byDay[key];
+    return {
+      key, label: key.slice(5), requests: day.requests,
+      inputTokens: day.input, outputTokens: day.output,
+      cacheReadTokens: day.cacheRead, cacheCreationTokens: day.cacheCreation,
+    };
+  });
   return agg;
 }

@@ -37,6 +37,7 @@
   "command.aiSocialScientist.exportLiteratureBibFile.title": "导出 library.bib",
   "command.aiSocialScientist.importLiteratureBib.title": "导入 BibTeX",
   "command.aiSocialScientist.openPdfPreview.title": "预览 PDF",
+  "command.aiSocialScientist.showGatewayUsage.title": "查看网关用量与预算",
   "command.aiSocialScientist.openConfigPage.title": "打开配置",
   "command.aiSocialScientist.openHelpPage.title": "使用指南",
   "command.aiSocialScientist.openClaudeCodeConfig.title": "Claude Code 配置（配置页）",

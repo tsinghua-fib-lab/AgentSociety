@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ConfigProvider,
+  Modal,
   Layout,
   Form,
   Input,
@@ -14,7 +15,8 @@ import {
   Collapse,
   Dropdown,
 } from 'antd';
-import { SaveOutlined, RocketOutlined, ReloadOutlined, SettingOutlined, MoreOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { GatewayUsagePanel } from './GatewayUsagePanel';
+import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, SettingOutlined, MoreOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type {
   AiCliGatewayStatus,
@@ -24,7 +26,7 @@ import type {
   ProviderAvailabilityResult,
 } from './claudeCodeTypes';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
-import type { ModelPricingMap } from './modelPricing';
+import type { GatewayPrices, ModelPricingMap } from './modelPricing';
 import type { VSCodeAPI, ConfigValues, WorkspaceInfo, BackendStatus, ValidationState, ImportedModelOptions, EasyPaperConfigValues } from './types';
 import { AdvancedConfigSection, type AdvancedTopTab } from './AdvancedConfigSection';
 import type { PythonEnvironmentOption } from './PythonEnvironmentPicker';
@@ -263,6 +265,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     Record<string, ProviderAvailabilityResult>
   >({});
   const [claudeProvidersLoading, setClaudeProvidersLoading] = React.useState(false);
+  const [usageOpen, setUsageOpen] = React.useState(false);
   const [gatewayUsageRecords, setGatewayUsageRecords] = React.useState<TokenUsageRecord[]>([]);
   const [gatewayUsageLoading, setGatewayUsageLoading] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(true);
@@ -274,7 +277,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const usageRequestCounter = React.useRef(0);
   const latestUsageRequest = React.useRef(new Map<string, number>());
   const [providerCheckingUrls, setProviderCheckingUrls] = React.useState<Set<string>>(() => new Set());
-  const [customPricing, setCustomPricing] = React.useState<ModelPricingMap>({});
+  const [gatewayPrices, setGatewayPrices] = React.useState<GatewayPrices>({ custom: {}, remote: {} });
   const [advancedTopTab, setAdvancedTopTab] = React.useState<AdvancedTopTab>('models');
   const [pageTab, setPageTab] = React.useState<ConfigPageTab>('cli');
   const [pythonEnvironmentOptions, setPythonEnvironmentOptions] = React.useState<PythonEnvironmentOption[]>([]);
@@ -912,8 +915,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         : pageTab === 'cli'
   );
 
+  const usageVisible = gatewayUsageVisible || (pageVisible && usageOpen);
   React.useEffect(() => {
-    if (!gatewayUsageVisible) {
+    if (!usageVisible) {
       return;
     }
     handleRefreshUsage();
@@ -921,7 +925,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       handleRefreshUsage();
     }, 10_000);
     return () => window.clearInterval(timer);
-  }, [gatewayUsageVisible, handleRefreshUsage]);
+  }, [usageVisible, handleRefreshUsage]);
 
   const handleClearUsage = React.useCallback(() => {
     vscode.postMessage({ command: 'gatewayClearUsage' });
@@ -1213,7 +1217,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     const handleMessage = (event: MessageEvent) => {
       const message = event.data as { command: string;[key: string]: any };
 
-      if (message.command === 'initialConfig') {
+      if (message.command === 'showGatewayUsage') {
+        setUsageOpen(true);
+      } else if (message.command === 'initialConfig') {
         const config = message.config || {};
         setSavedEnvConfig(config);
         setEnvDraftOverrides({});
@@ -1471,9 +1477,13 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         setGatewayUsageLoading(false);
         const usageMsg = message as {
           records?: TokenUsageRecord[];
+          prices?: GatewayPrices;
           gatewayStatus?: AiCliGatewayStatus;
         };
         setGatewayUsageRecords(usageMsg.records ?? []);
+        if (usageMsg.prices) {
+          setGatewayPrices(usageMsg.prices);
+        }
         if (usageMsg.gatewayStatus) {
           setAiCliGatewayStatus(usageMsg.gatewayStatus);
         }
@@ -1481,8 +1491,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'configPageVisibility') {
         setPageVisible((message as { visible?: boolean }).visible !== false);
       } else if (message.command === 'gatewayPricingData') {
-        const priceMsg = message as { custom?: ModelPricingMap };
-        setCustomPricing(priceMsg.custom ?? {});
+        const priceMsg = message as Partial<GatewayPrices>;
+        setGatewayPrices({ remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources });
       } else if (message.command === 'gatewayFailoverStatus') {
         const foMsg = message as { enabled?: boolean };
         setFailoverEnabled(foMsg.enabled ?? false);
@@ -1824,6 +1834,20 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           else { handleAddClaudeProvider({ ...EMPTY_PROVIDER_DRAFT, name: 'OpenAI', baseUrl: OFFICIAL_OPENAI_BASE_URL, apiKey: '', apiKind: 'openai', authMode: 'subscription', activeClaude: false, activeCodex: true }); }
         }}>
       <Layout style={{ minHeight: '100vh', background: palette.editorBackground }}>
+        <Modal
+          title={t('claudeCodeConfig.usageOpen')}
+          open={usageOpen} onCancel={() => setUsageOpen(false)}
+          width={940} footer={null} destroyOnHidden style={{ top: 24 }}
+        >
+          <GatewayUsagePanel
+            t={t} palette={palette} gatewayStatus={aiCliGatewayStatus}
+            records={gatewayUsageRecords} loading={gatewayUsageLoading}
+            onRefresh={handleRefreshUsage} onClear={handleClearUsage}
+            gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}
+            onRefreshPricing={handleRefreshPricing} onSavePricing={handleSavePricing}
+            onClearPricing={handleClearPricing}
+          />
+        </Modal>
         <Content
           className="as-page-content"
           style={{
@@ -1875,6 +1899,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
               </div>
               {!wizardMode ? (
                 <Space wrap align="center" size={8}>
+                  <Button icon={<BarChartOutlined />} onClick={() => setUsageOpen(true)}>
+                    {t('claudeCodeConfig.usageOpen')}
+                  </Button>
                   {webImportPanel('header')}
                   <Tooltip title={saveDisabledReason || ''}>
                     <Button
@@ -2055,7 +2082,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                     codexRouting={codexRouting}
                     failoverEnabled={failoverEnabled}
                     onFailoverToggle={handleFailoverToggle}
-                    customPricing={customPricing}
+                    gatewayPrices={gatewayPrices}
                     onGetPricing={handleGetPricing}
                     onRefreshPricing={handleRefreshPricing}
                     onSavePricing={handleSavePricing}
@@ -2140,7 +2167,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                                     codexRouting={codexRouting}
                                     failoverEnabled={failoverEnabled}
                                     onFailoverToggle={handleFailoverToggle}
-                                    customPricing={customPricing}
+                                    gatewayPrices={gatewayPrices}
                                     onGetPricing={handleGetPricing}
                                     onRefreshPricing={handleRefreshPricing}
                                     onSavePricing={handleSavePricing}
@@ -2373,7 +2400,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                             codexRouting={codexRouting}
                             failoverEnabled={failoverEnabled}
                             onFailoverToggle={handleFailoverToggle}
-                            customPricing={customPricing}
+                            gatewayPrices={gatewayPrices}
                             onGetPricing={handleGetPricing}
                             onRefreshPricing={handleRefreshPricing}
                             onSavePricing={handleSavePricing}

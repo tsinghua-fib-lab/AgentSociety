@@ -35,6 +35,7 @@ import {
 import {
   type ModelPricingMap,
   getBuiltinPricing,
+  mergeModelPricing,
 } from './gatewayModelPricing';
 import {
   fetchRemoteGatewayPricing,
@@ -118,6 +119,7 @@ const RECTIFIER_STATE_KEY = 'aiCliGateway.rectifier';
 const OPTIMIZER_STATE_KEY = 'aiCliGateway.optimizer';
 const MAX_USAGE_RECORDS = 10000;
 const REMOTE_PRICING_TTL_MS = 24 * 60 * 60 * 1000;
+const REMOTE_PRICING_RETRY_MS = 60_000;
 
 export type AiCliGatewayPublicStatus = AiCliGatewayStatus & {
   enabled: boolean;
@@ -178,7 +180,14 @@ export class AiCliGatewayManager {
   private sessionUsage: TokenUsageRecord[] = [];
   private usagePersistTimer: NodeJS.Timeout | undefined;
   private usageChangeListener: (() => void) | null = null;
-  private usagePersistPromise: Promise<void> = Promise.resolve();
+  private usageWriteQueue: Promise<void> = Promise.resolve();
+  private usageClearGeneration = 0;
+  private sessionRefresh?: Promise<number>;
+  private pendingSessionCursor?: ClaudeSessionUsageCursor;
+  private pricingRefresh?: Promise<ModelPricingMap>;
+  private pricingRetryAt = 0;
+  private pricingCatalog?: ModelPricingMap;
+  private pricingSources?: string[];
   private providersCache: AiCliProviderConfig[] = [];
   private storedUpstreamCache: AiCliGatewayUpstream | undefined;
   private codexLiveBackupCache: string | undefined;
@@ -1462,11 +1471,16 @@ export class AiCliGatewayManager {
 
   // ============ Usage tracking ============
 
+  // Keep a stable buffer until clear so queued writes can retry in order.
+  private trimUsage(buffer: TokenUsageRecord[]): void {
+    if (buffer.length > MAX_USAGE_RECORDS) {
+      buffer.splice(0, buffer.length - MAX_USAGE_RECORDS);
+    }
+  }
+
   private addUsageRecord(record: TokenUsageRecord): void {
     this.sessionUsage.push(record);
-    if (this.sessionUsage.length > MAX_USAGE_RECORDS) {
-      this.sessionUsage = this.sessionUsage.slice(-MAX_USAGE_RECORDS);
-    }
+    this.trimUsage(this.sessionUsage);
     if (!this.usagePersistTimer) {
       this.usagePersistTimer = setTimeout(() => {
         this.usagePersistTimer = undefined;
@@ -1477,47 +1491,62 @@ export class AiCliGatewayManager {
     }
   }
 
-  async syncClaudeSessionUsage(): Promise<number> {
+  private queueUsageWrite<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.usageWriteQueue.then(operation);
+    // Propagate failures to this caller without poisoning later operations.
+    this.usageWriteQueue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  syncClaudeSessionUsage(): Promise<number> {
+    if (!this.sessionRefresh) {
+      this.sessionRefresh = this.refreshClaudeSessionUsage(this.usageClearGeneration)
+        .finally(() => { this.sessionRefresh = undefined; });
+    }
+    return this.sessionRefresh;
+  }
+
+  private async refreshClaudeSessionUsage(generation: number): Promise<number> {
     await this.initialize();
     await this.persistUsage();
-    const stored = await this.getPersistedUsage();
-    const persisted = stored.filter((record) => record.model !== 'models-list');
-    if (persisted.length !== stored.length) {
-      await this.context.globalState.update(USAGE_STATE_KEY, persisted);
-    }
-    const cursor =
-      this.context.globalState.get<ClaudeSessionUsageCursor>(
-        CLAUDE_SESSION_CURSOR_STATE_KEY
-      ) ?? {};
-    const activeProvider = this.getActiveClaudeProvider();
-    const result = await scanClaudeSessionUsage(
-      cursor,
-      activeProvider?.name
-    );
-    if (result.records.length > 0) {
-      const merged = [...persisted];
-      for (const record of result.records) {
-        const index = merged.findIndex(
-          (existing) =>
-            existing.source === 'session' &&
-            existing.requestId === record.requestId
-        );
-        if (index >= 0) {
-          merged[index] = record;
-        } else {
-          merged.push(record);
+    const cursor = this.pendingSessionCursor ??
+      this.context.globalState.get<ClaudeSessionUsageCursor>(CLAUDE_SESSION_CURSOR_STATE_KEY) ?? {};
+    // Disk scans must not stall live writes. Read the latest state only at commit.
+    const result = await scanClaudeSessionUsage(cursor, this.getActiveClaudeProvider()?.name);
+    return this.queueUsageWrite(async () => {
+      const cleared = generation !== this.usageClearGeneration;
+      if (!cleared) {
+        const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
+        const merged = sanitizeUsageRecords(raw).filter(record => record.model !== 'models-list');
+        if (result.records.length) {
+          // Index the smaller incremental scan. Deleting a hit preserves the
+          // original first-match behavior for duplicate stored session IDs.
+          const pending = new Map(result.records.map(record => [record.requestId, record]));
+          for (let i = 0; i < merged.length && pending.size; i++) {
+            const existing = merged[i];
+            if (existing.source === 'session') {
+              const replacement = pending.get(existing.requestId);
+              if (replacement) {
+                merged[i] = replacement;
+                pending.delete(existing.requestId);
+              }
+            }
+          }
+          for (const record of pending.values()) {
+            merged.push(record);
+          }
+        }
+        if (result.records.length || merged.length !== raw.length) {
+          await this.context.globalState.update(USAGE_STATE_KEY, merged.slice(-MAX_USAGE_RECORDS));
         }
       }
-      await this.context.globalState.update(
-        USAGE_STATE_KEY,
-        merged.slice(-MAX_USAGE_RECORDS)
-      );
-    }
-    await this.context.globalState.update(
-      CLAUDE_SESSION_CURSOR_STATE_KEY,
-      result.cursor
-    );
-    return result.records.length;
+      // Consume cleared sessions too. Keep the offset across a transient
+      // cursor-write failure so a retry cannot resurrect cleared records.
+      this.pendingSessionCursor = result.cursor;
+      await this.context.globalState.update(CLAUDE_SESSION_CURSOR_STATE_KEY, result.cursor);
+      this.pendingSessionCursor = undefined;
+      return cleared ? 0 : result.records.length;
+    });
   }
 
   getSessionUsage(): TokenUsageRecord[] {
@@ -1528,42 +1557,55 @@ export class AiCliGatewayManager {
     this.sessionUsage = [];
   }
 
-  async getPersistedUsage(): Promise<TokenUsageRecord[]> {
-    const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
-    const cleaned = sanitizeUsageRecords(raw);
-    if (cleaned.length !== raw.length) {
-      await this.context.globalState.update(USAGE_STATE_KEY, cleaned);
-    }
-    return cleaned;
+  getPersistedUsage(): Promise<TokenUsageRecord[]> {
+    return this.queueUsageWrite(async () => {
+      const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
+      const cleaned = sanitizeUsageRecords(raw);
+      if (cleaned.length !== raw.length) {
+        await this.context.globalState.update(USAGE_STATE_KEY, cleaned);
+      }
+      return cleaned;
+    });
   }
 
-  async persistUsage(): Promise<void> {
-    if (this.sessionUsage.length === 0) {
-      await this.usagePersistPromise;
-      return;
-    }
-    const pending = this.sessionUsage;
-    this.sessionUsage = [];
-    this.usagePersistPromise = this.usagePersistPromise
-      .then(async () => {
-        const existing = await this.getPersistedUsage();
-        const merged = [...existing, ...pending].slice(-MAX_USAGE_RECORDS);
+  persistUsage(): Promise<void> {
+    const buffer = this.sessionUsage;
+    return this.queueUsageWrite(async () => {
+      if (!buffer.length) {
+        return;
+      }
+      const pending = buffer.splice(0);
+      try {
+        const raw = this.context.globalState.get<unknown[]>(USAGE_STATE_KEY) ?? [];
+        const merged = [...sanitizeUsageRecords(raw), ...pending].slice(-MAX_USAGE_RECORDS);
         await this.context.globalState.update(USAGE_STATE_KEY, merged);
-      })
-      .catch(() => {
-        this.sessionUsage = [...pending, ...this.sessionUsage].slice(-MAX_USAGE_RECORDS);
-      });
-    await this.usagePersistPromise;
+      } catch {
+        buffer.unshift(...pending);
+        this.trimUsage(buffer);
+      }
+    });
   }
 
-  async clearPersistedUsage(): Promise<void> {
+  clearPersistedUsage(): Promise<void> {
     if (this.usagePersistTimer) {
       clearTimeout(this.usagePersistTimer);
       this.usagePersistTimer = undefined;
     }
-    this.sessionUsage = [];
-    await this.usagePersistPromise;
-    await this.context.globalState.update(USAGE_STATE_KEY, []);
+    // Detach synchronously. Writes already queued can only restore into the old
+    // buffer, while requests arriving during clear belong to the new one.
+    const previous = this.sessionUsage;
+    const next: TokenUsageRecord[] = [];
+    this.sessionUsage = next;
+    return this.queueUsageWrite(async () => {
+      try {
+        await this.context.globalState.update(USAGE_STATE_KEY, []);
+        this.usageClearGeneration++;
+      } catch (error) {
+        next.unshift(...previous);
+        this.trimUsage(next);
+        throw error;
+      }
+    });
   }
 
   // ============ Codex routing status ============
@@ -1600,8 +1642,10 @@ export class AiCliGatewayManager {
     for (const provider of this.getProviders()) {
       for (const modelId of [
         provider.model,
+        provider.codexModel,
         provider.sonnetModel,
         provider.opusModel,
+        provider.fableModel,
         provider.haikuModel,
       ]) {
         if (modelId?.trim()) {
@@ -1625,33 +1669,67 @@ export class AiCliGatewayManager {
     return [...ids];
   }
 
+  getPricingSources(): readonly string[] | undefined {
+    return this.pricingSources;
+  }
+
   async refreshObservedRemotePricing(force = false): Promise<ModelPricingMap> {
-    const fetchedAt = this.context.globalState.get<number>(REMOTE_PRICING_FETCHED_AT_STATE_KEY, 0);
+    if (this.pricingRefresh) {
+      return this.pricingRefresh;
+    }
     const cached = this.getRemotePricing();
-    if (
-      !force &&
-      Object.keys(cached).length > 0 &&
-      Date.now() - fetchedAt < REMOTE_PRICING_TTL_MS
-    ) {
+    const now = Date.now();
+    if (!force && now < this.pricingRetryAt) {
       return cached;
     }
-    const observedModelIds = this.getObservedPricingModelIds();
-    if (observedModelIds.length === 0) {
+    const observed = this.getObservedPricingModelIds();
+    if (!observed.length && !force) {
       return cached;
     }
+    const fetchedAt = this.context.globalState.get<number>(REMOTE_PRICING_FETCHED_AT_STATE_KEY, 0);
+    const fresh = !force && fetchedAt > 0 && now - fetchedAt < REMOTE_PRICING_TTL_MS;
+    const missing = fresh ? observed.filter(id => !Object.prototype.hasOwnProperty.call(cached, id)) : observed;
+    if (!missing.length) {
+      return cached;
+    }
+    this.pricingRefresh = this.fetchObservedPricing(missing, cached, fresh ? this.pricingCatalog : undefined)
+      .finally(() => { this.pricingRefresh = undefined; });
+    return this.pricingRefresh;
+  }
+
+  private async fetchObservedPricing(
+    missing: string[], cached: ModelPricingMap, catalog?: ModelPricingMap
+  ): Promise<ModelPricingMap> {
     try {
-      const remote = await fetchRemoteGatewayPricing();
-      const selected = selectObservedRemotePricing(remote.pricing, observedModelIds);
-      const next = { ...cached, ...selected };
+      // Keep the downloaded catalog in memory for the same TTL. Newly observed
+      // models, including misses, do not require another pair of network calls.
+      if (catalog) {
+        const additional = selectObservedRemotePricing(catalog, missing);
+        if (!Object.keys(additional).length) {
+          return cached;
+        }
+        const next = { ...cached, ...additional };
+        await this.context.globalState.update(REMOTE_PRICING_STATE_KEY, next);
+        return next;
+      }
+      const remote = await fetchRemoteGatewayPricing(this.getOutboundProxy());
+      this.pricingSources = remote.sources;
+      if (!remote.sources.length) {
+        throw new Error('No remote pricing source available');
+      }
+      const selected = selectObservedRemotePricing(remote.pricing, this.getObservedPricingModelIds());
+      // A partial response cannot tell whether the missing source dropped a model.
+      const next = remote.sources.length === 2 ? selected : { ...cached, ...selected };
       await this.context.globalState.update(REMOTE_PRICING_STATE_KEY, next);
       await this.context.globalState.update(REMOTE_PRICING_FETCHED_AT_STATE_KEY, Date.now());
-      if (Object.keys(selected).length > 0) {
-        this.log(
-          `Pricing cache refreshed from ${remote.sources.join(', ') || 'remote'}: ${Object.keys(selected).length} model(s)`
-        );
-      }
+      this.pricingCatalog = remote.pricing;
+      this.pricingRetryAt = 0;
+      this.log(
+        `Pricing cache refreshed from ${remote.sources.join(', ')}: ${Object.keys(selected).length} model(s)`
+      );
       return next;
     } catch (error) {
+      this.pricingRetryAt = Date.now() + REMOTE_PRICING_RETRY_MS;
       this.log(`Pricing cache refresh skipped: ${error instanceof Error ? error.message : String(error)}`);
       return cached;
     }
@@ -1666,7 +1744,7 @@ export class AiCliGatewayManager {
   }
 
   getEffectivePricing(): ModelPricingMap {
-    return { ...getBuiltinPricing(), ...this.getRemotePricing(), ...this.getCustomPricing() };
+    return mergeModelPricing({ ...getBuiltinPricing(), ...this.getRemotePricing() }, this.getCustomPricing());
   }
 
   // ============ Failover config ============

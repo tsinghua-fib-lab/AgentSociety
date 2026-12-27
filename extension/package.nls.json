@@ -37,6 +37,7 @@
   "command.aiSocialScientist.exportLiteratureBibFile.title": "Export library.bib",
   "command.aiSocialScientist.importLiteratureBib.title": "Import BibTeX",
   "command.aiSocialScientist.openPdfPreview.title": "Preview PDF",
+  "command.aiSocialScientist.showGatewayUsage.title": "Show Gateway Usage and Budget",
   "command.aiSocialScientist.openConfigPage.title": "Open Configuration",
   "command.aiSocialScientist.openHelpPage.title": "User Guide",
   "command.aiSocialScientist.openClaudeCodeConfig.title": "Claude Code Configuration (Config Page)",
