@@ -2,17 +2,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 18px 28px;
-  margin: 24px 0;
+  gap: 14px 24px;
+  margin: 16px 0;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  color: var(--vscode-editor-foreground, inherit);
+  color: var(--as-ink);
   container-type: inline-size;
 }
 .as-usage-ring {
   display: grid;
   place-items: center;
-  width: 150px;
+  width: 124px;
   aspect-ratio: 1;
   border-radius: 50%;
   margin: auto;
@@ -26,7 +26,7 @@
   align-items: center;
   justify-content: center;
 }
-.as-usage-ring strong { font-size: 24px; }
+.as-usage-ring strong { font-size: 20px; }
 .as-usage-legend, .as-usage-metrics {
   display: grid;
   align-items: center;
@@ -48,8 +48,8 @@
 .as-usage-metrics strong, .as-usage-legend strong, .as-usage-legend .ant-typography {
   text-align: right;
 }
-.as-usage-metrics strong { font-size: 16px; }
+.as-usage-metrics strong { font-size: 14px; }
 @container (max-width: 460px) {
-  .as-usage-ring { width: 126px; }
+  .as-usage-ring { width: 106px; }
   .as-usage-ring strong { font-size: 20px; }
 }

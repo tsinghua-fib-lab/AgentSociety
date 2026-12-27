@@ -33,16 +33,6 @@ type Props = {
   onExpandDetail: (skill: AgentSkill) => void;
 };
 
-function sourceAccent(kind: AgentSkillSourceKind, palette: VscodeThemePalette): string {
-  if (kind === 'built-in') {
-    return palette.linkForeground;
-  }
-  if (kind === 'env') {
-    return palette.warningForeground ?? palette.linkForeground;
-  }
-  return palette.successForeground;
-}
-
 export function AgentSkillCard({
   skill,
   sourceKind,
@@ -57,8 +47,6 @@ export function AgentSkillCard({
 }: Props) {
   const scriptText = (detail?.script ?? skill.script ?? '').trim();
   const mdBody = (detail?.skill_md ?? '').trim();
-  const accent = sourceAccent(sourceKind, palette);
-  const isBuiltin = sourceKind === 'built-in';
 
   const menuItems: MenuProps['items'] = [
     {
@@ -76,13 +64,6 @@ export function AgentSkillCard({
     },
   ];
 
-  const kindTag =
-    sourceKind === 'built-in'
-      ? { color: 'blue' as const, label: t('skillManagement.tagAgentBackend') }
-      : sourceKind === 'env'
-        ? { color: 'gold' as const, label: t('skillManagement.tagAgentEnv') }
-        : { color: 'green' as const, label: t('skillManagement.tagAgentRegistered') };
-
   const icon =
     sourceKind === 'built-in' ? (
       <ThunderboltOutlined style={{ fontSize: 18 }} />
@@ -95,19 +76,11 @@ export function AgentSkillCard({
   return (
     <SkillEntryCard
       palette={palette}
-      accent={accent}
+      accent="var(--as-accent, var(--vscode-textLink-foreground))"
       icon={icon}
       title={skill.name}
-      tags={
+      tags={(scriptText || skill.has_skill_md) && (
         <>
-          <Tag color={kindTag.color} style={{ margin: 0 }}>
-            {kindTag.label}
-          </Tag>
-          {isBuiltin ? (
-            <Tag color="blue" style={{ margin: 0 }}>
-              {t('skillManagement.builtinAgentSkillTag')}
-            </Tag>
-          ) : null}
           {skill.has_skill_md ? (
             <Tag icon={<BookOutlined />} style={{ margin: 0 }}>
               SKILL.md
@@ -119,14 +92,13 @@ export function AgentSkillCard({
             </Tag>
           ) : null}
         </>
-      }
+      )}
       description={skill.description || t('skillManagement.noDescription')}
-      actions={
-        <Dropdown trigger={['click']} menu={{ items: menuItems }}>
-          <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t('skillManagement.moreActions')} />
+      headerAction={
+        <Dropdown autoFocus trigger={['click']} menu={{ items: menuItems }}>
+          <Button type="text" icon={<MoreOutlined />} aria-label={`${t('skillManagement.moreActions')} · ${skill.name}`} />
         </Dropdown>
       }
-      style={{ boxShadow: isBuiltin ? `0 4px 14px ${accent}12` : undefined }}
     >
       <SkillDetailCollapse
         panelLabel={t('skillManagement.skillDetails')}
@@ -143,7 +115,7 @@ export function AgentSkillCard({
               {
                 label: t('skillManagement.detailPath'),
                 value: (
-                  <Text style={{ fontSize: 12, wordBreak: 'break-all' }}>
+                  <Text style={{ fontSize: 14, wordBreak: 'break-all' }}>
                     {detail?.path ?? skill.path}
                   </Text>
                 ),

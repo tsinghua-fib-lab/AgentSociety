@@ -3,7 +3,8 @@
  */
 
 import * as React from 'react';
-import { Button, ConfigProvider } from 'antd';
+import { Button, ConfigProvider, Select } from 'antd';
+import { DatabaseOutlined, ExclamationCircleOutlined, InboxOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type { ExtensionMessage, VSCodeAPI } from './types';
 import { ReplayProvider, useReplay } from './store';
@@ -37,7 +38,17 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
     currentStep,
     timeline,
     experimentInfo,
+    agentProfiles,
+    selectedAgentId,
   } = state;
+
+  const [showEnvironment, setShowEnvironment] = React.useState(() => window.innerWidth >= 760);
+  const selectedAgent = agentProfiles.get(selectedAgentId ?? -1);
+  const environmentVisible = !selectedAgent && showEnvironment;
+  const agentOptions = React.useMemo(() => Array.from(agentProfiles.values(), agent => ({
+    label: `${agent.name} · #${agent.id}`,
+    value: agent.id,
+  })), [agentProfiles]);
 
   React.useEffect(() => {
     const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
@@ -61,9 +72,6 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
           actions.setTimeline(message.data);
           actions.setInitialized(true);
           actions.setLoading(false);
-          if (message.data.length > 0) {
-            actions.setCurrentStep(0);
-          }
           break;
 
         case 'agentProfiles':
@@ -125,6 +133,7 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
   }, [initialized, timeline.length, experimentInfo?.run_status, vscode]);
 
   const refresh = () => {
+    actions.pause();
     actions.setError(null);
     actions.setLoading(true);
     vscode.postMessage({ command: 'fetchExperimentInfo' });
@@ -136,9 +145,9 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
   if (error) {
     return (
       <div className="loading-container">
-        <div style={{ fontSize: '48px' }}>⚠️</div>
+        <ExclamationCircleOutlined style={{ fontSize: 32 }} />
         <div style={{ color: 'var(--vscode-errorForeground)' }}>{t('replay.errorTitle')}</div>
-        <div role="alert" style={{ fontSize: '12px', maxWidth: '400px', textAlign: 'center' }}>{error}</div>
+        <div role="alert" style={{ fontSize: '14px', maxWidth: '400px', textAlign: 'center' }}>{error}</div>
         <Button onClick={refresh}>{t('replay.retry')}</Button>
       </div>
     );
@@ -150,7 +159,7 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
         <div className="loading-spinner" />
         <div>{t('replay.loading')}</div>
         {initData && (
-          <div style={{ fontSize: '12px', opacity: 0.7 }}>
+          <div style={{ fontSize: '14px', color: 'var(--as-muted-text)' }}>
             {t('replay.loadingExperiment', { id: initData.experimentId })}
           </div>
         )}
@@ -175,9 +184,9 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
     }
     return (
       <div className="loading-container">
-        <div style={{ fontSize: '48px' }}>📭</div>
+        <InboxOutlined style={{ fontSize: 32 }} />
         <div>{t('replay.noData')}</div>
-        <div style={{ fontSize: '12px', opacity: 0.7, maxWidth: '420px', textAlign: 'center' }}>
+        <div style={{ fontSize: '14px', color: 'var(--as-muted-text)', maxWidth: '420px', textAlign: 'center' }}>
           {hint}
         </div>
         <Button style={{ marginTop: 12 }} onClick={refresh}>{t('replay.refreshTimeline')}</Button>
@@ -186,19 +195,39 @@ const ReplayAppInner: React.FC<ReplayAppProps> = ({ vscode }) => {
   }
 
   return (
-    <div className="replay-container">
-      <div className="deck">
-        <AgentMap />
+    <main className="replay-view">
+      <div className="replay-tools">
+        <Select<number>
+          allowClear
+          showSearch={{ optionFilterProp: 'label' }}
+          aria-label={t('replay.map.find')}
+          placeholder={t('replay.map.find')}
+          value={selectedAgent?.id}
+          options={agentOptions}
+          onChange={id => actions.selectAgent(id ?? null)}
+        />
+        <Button
+          aria-pressed={environmentVisible}
+          type={environmentVisible ? 'primary' : 'default'}
+          icon={<DatabaseOutlined />}
+          onClick={() => {
+            actions.selectAgent(null);
+            setShowEnvironment(!environmentVisible);
+          }}
+        >
+          {t('replay.map.environment')}
+        </Button>
       </div>
-      <div className="agentsociety-left">
-        <AgentDetailPanel />
+      <div className="replay-workspace">
+        <div className="replay-scene"><AgentMap /></div>
+        {selectedAgent && (
+          <aside aria-label={t('replay.left.agentInfo')}><AgentDetailPanel /></aside>
+        )}
+        {environmentVisible && (
+          <aside aria-label={t('replay.rows.environment')}><AgentRightPanel /></aside>
+        )}
       </div>
-      <div className="agentsociety-right">
-        <AgentRightPanel />
-      </div>
-      <div className="control-progress">
-        <TimelinePlayer />
-      </div>
-    </div>
+      <TimelinePlayer onRefresh={refresh} />
+    </main>
   );
 };

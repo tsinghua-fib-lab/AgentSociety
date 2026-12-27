@@ -1,10 +1,13 @@
+import { PageHeading } from '../PageHeading';
 import * as React from 'react';
+import { useSaveShortcut } from '../useSaveShortcut';
 import {
   Alert,
   Button,
   ConfigProvider,
   Empty,
   Input,
+  Modal,
   Segmented,
   Space,
   Spin,
@@ -21,7 +24,6 @@ import {
   CloseCircleOutlined,
   CodeOutlined,
   CopyOutlined,
-  DatabaseOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
   LoadingOutlined,
@@ -47,7 +49,6 @@ import { useVscodeTheme } from '../theme';
 import { PageSection, TabToolbar } from '../skillMarketplace/components';
 import {
   SKILL_UI,
-  heroShellStyle,
   iconBadgeStyle,
   sectionShellStyle,
   surfaceCardStyle,
@@ -110,31 +111,6 @@ function parseParamsJson(
 function isBackendOfflineError(text: string): boolean {
   return /未连接|not connected|ECONNREFUSED|Failed to fetch|fetch failed|NetworkError|后端服务/i.test(
     text
-  );
-}
-
-function statPill(
-  label: string,
-  value: number,
-  palette: ReturnType<typeof useVscodeTheme>['palette'],
-  accent?: string
-): React.ReactNode {
-  return (
-    <div
-      style={{
-        ...surfaceCardStyle(palette),
-        padding: '10px 12px',
-        borderRadius: SKILL_UI.radius.sm,
-        minWidth: 96,
-      }}
-    >
-      <Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 2 }}>
-        {label}
-      </Text>
-      <Text strong style={{ fontSize: 18, color: accent ?? palette.editorForeground, lineHeight: 1 }}>
-        {value}
-      </Text>
-    </div>
   );
 }
 
@@ -316,6 +292,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   }, [classes, activeTab, listFilter, searchText]);
 
   React.useEffect(() => {
+    if (editorDirty || saving) return;
     if (filteredClasses.length === 0) {
       setSelectedKey(null);
       return;
@@ -323,11 +300,11 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     if (!selectedKey || !filteredClasses.some((item) => moduleKey(item) === selectedKey)) {
       setSelectedKey(moduleKey(filteredClasses[0]));
     }
-  }, [filteredClasses, selectedKey]);
+  }, [filteredClasses, selectedKey, editorDirty, saving]);
 
   const selectedClass = React.useMemo(
-    () => filteredClasses.find((item) => moduleKey(item) === selectedKey) ?? null,
-    [filteredClasses, selectedKey]
+    () => classes.find((item) => moduleKey(item) === selectedKey) ?? null,
+    [classes, selectedKey]
   );
 
   React.useEffect(() => {
@@ -340,14 +317,25 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     setEditorDirty(false);
   }, [selectedClass?.kind, selectedClass?.type]);
 
-  const handleRefresh = () => {
+  const [modal, dialog] = Modal.useModal();
+  const discardThen = (action: () => void) => {
+    if (saving) return;
+    if (!editorDirty) return action();
+    modal.confirm({
+      title: t('prefillParams.unsavedConfirm'),
+      okText: t('initConfig.confirm'), cancelText: t('initConfig.cancel'),
+      onOk: () => { setEditorDirty(false); action(); },
+    });
+  };
+
+  const handleRefresh = () => discardThen(() => {
     setLoading(true);
     setError(null);
     setBackendOffline(false);
     setClasses([]);
     setSelectedKey(null);
     vscode.postMessage({ command: 'refresh' });
-  };
+  });
 
   const handleStartBackend = () => {
     setStartingBackend(true);
@@ -359,10 +347,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
   };
 
   const handleSelect = (item: ClassItem) => {
-    if (editorDirty && !window.confirm(t('prefillParams.unsavedConfirm'))) {
-      return;
-    }
-    setSelectedKey(moduleKey(item));
+    if (moduleKey(item) !== selectedKey) discardThen(() => setSelectedKey(moduleKey(item)));
   };
 
   const handleSave = () => {
@@ -383,19 +368,14 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
     });
   };
 
+  useSaveShortcut(editorDirty && !saving && !!selectedClass, handleSave);
+
   const handleClear = () => {
     if (!selectedClass) {
       return;
     }
     setEditorText('{}');
     setEditorDirty(true);
-    setSaving(true);
-    vscode.postMessage({
-      command: 'saveClassPrefill',
-      kind: selectedClass.kind,
-      type: selectedClass.type,
-      params: {},
-    });
   };
 
   const handleCopySnippet = async () => {
@@ -446,10 +426,6 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   const envCount = classes.filter((c) => c.kind === 'env_module').length;
   const agentCount = classes.filter((c) => c.kind === 'agent').length;
-  const prefillCount = classes.filter(
-    (c) => c.info.has_prefill || Object.keys(c.params).length > 0
-  ).length;
-  const customCount = classes.filter((c) => c.info.is_custom).length;
   const prefillInTab = classes.filter(
     (c) =>
       c.kind === activeTab &&
@@ -484,7 +460,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
               minHeight: 0,
               overflowY: mode === 'page' ? 'auto' : 'hidden',
               overflowX: 'hidden',
-              padding: `${SKILL_UI.space.lg}px ${SKILL_UI.space.md}px ${SKILL_UI.space.xl}px`,
+              padding: '20px 24px',
               display: mode === 'split' ? 'flex' : undefined,
               flexDirection: mode === 'split' ? 'column' : undefined,
             }}
@@ -514,7 +490,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   if (loading) {
     return shell(
-      <div style={{ ...heroShellStyle(palette), textAlign: 'center', padding: '48px 24px' }}>
+      <div style={{ textAlign: 'center', padding: '48px 24px' }}>
         <Spin size="large" />
         <div style={{ marginTop: 12 }}>
           <Text type="secondary">{t('prefillParams.loading')}</Text>
@@ -525,7 +501,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   if (error) {
     return shell(
-      <div style={heroShellStyle(palette)}>
+      <div style={{ paddingBlock: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: SKILL_UI.space.lg }}>
           <span style={iconBadgeStyle(backendOffline ? palette.warningForeground : palette.errorForeground)}>
             <ApiOutlined style={{ fontSize: 18 }} />
@@ -536,7 +512,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                 ? t('prefillParams.backend.offlineTitle')
                 : t('prefillParams.error')}
             </Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
               {backendOffline ? t('prefillParams.backend.offlineBody') : error}
             </Text>
           </div>
@@ -570,8 +546,9 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
 
   return shell(
     <>
+      {dialog}
       <div style={{ flexShrink: 0 }}>
-        <div style={heroShellStyle(palette)}>
+        <div>
           <div
             style={{
               display: 'flex',
@@ -583,17 +560,9 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-              <span style={iconBadgeStyle(palette.linkForeground)}>
-                <DatabaseOutlined style={{ fontSize: 18 }} />
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <Title level={4} style={{ margin: 0 }}>{t('prefillParams.groupTitle')}</Title>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('prefillParams.introHintBody')}
-                </Text>
-              </div>
+              <PageHeading title={t('prefillParams.groupTitle')} description={t('prefillParams.introHintBody')} />
             </div>
-            <Space wrap size={8}>
+            <Space className="as-prefill-actions" wrap size={8}>
               <Button
                 size="small"
                 icon={<FileTextOutlined />}
@@ -607,12 +576,6 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
             </Space>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: SKILL_UI.space.md }}>
-            {statPill(t('prefillParams.classInfo.envModule'), envCount, palette, palette.linkForeground)}
-            {statPill(t('prefillParams.classInfo.agent'), agentCount, palette, palette.successForeground)}
-            {statPill(t('prefillParams.filter.prefill'), prefillCount, palette)}
-            {statPill(t('prefillParams.classInfo.custom'), customCount, palette)}
-          </div>
         </div>
 
         <TabToolbar
@@ -620,20 +583,17 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
             <Space wrap size={SKILL_UI.space.sm}>
               <Segmented
                 value={activeTab}
-                onChange={(value) => {
-                  if (editorDirty && !window.confirm(t('prefillParams.unsavedConfirm'))) {
-                    return;
-                  }
+                onChange={(value) => discardThen(() => {
                   setActiveTab(value as ClassKind);
                   setSelectedKey(null);
-                }}
+                })}
                 options={[
                   {
                     value: 'env_module',
                     label: (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <AppstoreOutlined />
-                        {t('prefillParams.classInfo.envModule')}
+                        {t('prefillParams.classInfo.envModule')} ({envCount})
                       </span>
                     ),
                   },
@@ -642,7 +602,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                     label: (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <TeamOutlined />
-                        {t('prefillParams.classInfo.agent')}
+                        {t('prefillParams.classInfo.agent')} ({agentCount})
                       </span>
                     ),
                   },
@@ -663,6 +623,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
             <Input
               allowClear
               prefix={<SearchOutlined style={{ color: palette.descriptionForeground }} />}
+              aria-label={t('prefillParams.searchPlaceholder')}
               placeholder={t('prefillParams.searchPlaceholder')}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -715,6 +676,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => handleSelect(item)}
                       style={{
                         ...surfaceCardStyle(palette, {
@@ -748,7 +710,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                           </Tag>
                         ) : null}
                       </div>
-                      <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.45 }}>
+                      <Text type="secondary" style={{ fontSize: 13, lineHeight: 1.45 }}>
                         {shortDescription(item.info.description || item.info.class_name)}
                       </Text>
                     </button>
@@ -824,7 +786,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                 }
                 style={{ marginBottom: 0 }}
               >
-                <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+                <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
                   {t('prefillParams.classInfo.description')}
                 </Text>
                 <div
@@ -859,6 +821,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                       size="small"
                       icon={<SaveOutlined />}
                       loading={saving}
+                      aria-keyshortcuts="Control+S Meta+S"
                       disabled={!editorDirty}
                       onClick={handleSave}
                     >
@@ -869,6 +832,8 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                 style={{ marginBottom: 0 }}
               >
                 <TextArea
+                  readOnly={saving}
+                  aria-label={t('initConfig.parameters')}
                   value={editorText}
                   onChange={(e) => {
                     setEditorText(e.target.value);
@@ -879,7 +844,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                   style={{
                     fontFamily:
                       'var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace)',
-                    fontSize: 12,
+                    fontSize: 13,
                     lineHeight: 1.5,
                     background: palette.inputBackground,
                     color: palette.inputForeground,
@@ -902,7 +867,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                     borderRadius: SKILL_UI.radius.sm,
                     background: palette.codeBlockBackground,
                     border: `1px solid ${palette.panelBorder}`,
-                    fontSize: 11,
+                    fontSize: 13,
                     lineHeight: 1.45,
                     overflow: 'auto',
                     maxHeight: 200,
@@ -930,7 +895,7 @@ export const PrefillParamsApp: React.FC<PrefillParamsAppProps> = ({ vscode }) =>
                       : t('prefillParams.test.failed')
                   }
                   description={
-                    <Text style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>{selectedTestResult}</Text>
+                    <Text style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>{selectedTestResult}</Text>
                   }
                 />
               ) : null}

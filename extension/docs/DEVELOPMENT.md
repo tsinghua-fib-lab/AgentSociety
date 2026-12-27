@@ -256,18 +256,17 @@ extension/
 
 | 区域             | 说明                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------- |
-| **配置向导**     | 仿真 LLM → 保存 `.env` → 启动后端 →（可选）文献 MCP / CLI 网关；可随时切到「全部设置」 |
+| **配置向导**     | 选择连接方式 → 验证模型 → 保存 `.env` → 启动服务。缺少 `TOPIC.md` 时可先初始化项目。 |
 | **全部设置 Tab** | 专用模型、Python、文献 MCP、Claude / Codex 供应商与网关路由                            |
 | **概览卡片**     | 后端状态、配置验证汇总、Claude / Codex 状态；点击可跳转并触发验证                      |
-| **底部操作**     | 恢复默认、保存、保存并启动后端、同步 Codex 配置                                        |
+| **页头操作**     | 用量与预算、从 Web 导入、保存、打开向导和恢复默认                                        |
 
 Webview 主要组件：
 
 ```
 webview/configPage/             # 关键组件（完整清单见目录）
 ├── ConfigPageApp.tsx           # 主页面与向导步骤
-├── ConfigSetupWizard.tsx       # 配置向导（步骤定义与持久化）
-├── ConfigWizardStepPanel.tsx   # 向导步骤面板
+├── ConfigSetupWizard.tsx       # 配置向导与分步提示
 ├── ConfigStatusDashboard.tsx   # 配置状态面板
 ├── ConfigReadinessOverview.tsx # 配置就绪度概览
 ├── DefaultLlmConfigCard.tsx    # 默认仿真 LLM 配置卡片

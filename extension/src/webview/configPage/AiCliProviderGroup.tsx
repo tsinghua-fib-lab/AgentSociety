@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Button, Card, Space, Radio, Tag, Tooltip, Typography } from 'antd';
+import { Button, Card, Pagination, Space, Radio, Tag, Tooltip, Typography } from 'antd';
 import { EditOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
@@ -57,6 +57,9 @@ export function AiCliProviderGroup({
   modelsErrorByProvider,
   onFetchModels,
 }: AiCliProviderGroupProps) {
+  const [page, setPage] = React.useState(1);
+  const pageSize = 4;
+  const current = Math.min(page, Math.max(1, Math.ceil(providers.length / pageSize)));
   const NEW_ID = `__new__`;
   const [showNew, setShowNew] = React.useState(false);
   const [editingIds, setEditingIds] = React.useState<Set<string>>(() => new Set());
@@ -68,14 +71,14 @@ export function AiCliProviderGroup({
     const roleChoice = (label: 'Claude' | 'Codex', active: boolean, isApplicable: boolean) => {
       if (!isApplicable) {
         return (
-          <Text type="secondary" style={{ fontSize: 11, width: 130 }}>
+          <Text type="secondary" style={{ fontSize: 13, width: 130 }}>
             {t('claudeCodeConfig.providerRoleNotSupported', { tool: label })}
           </Text>
         );
       }
       return (
         <Tooltip title={!canActivate ? t('claudeCodeConfig.providerNeedCredentialsHint') : undefined}>
-          <Space size={4}>
+          <Space size={4} className="as-provider-role">
             <Radio
               name={`provider-primary-${label.toLowerCase()}`}
               aria-label={t(label === 'Claude' ? 'claudeCodeConfig.providerUseForClaude' : 'claudeCodeConfig.providerUseForCodex')}
@@ -88,7 +91,7 @@ export function AiCliProviderGroup({
               </Text>
             </Radio>
             {active ? (
-              <Tag color="blue" style={{ margin: 0, fontSize: 11, lineHeight: '16px' }}>
+              <Tag className="as-selected-tag" style={{ margin: 0, fontSize: 13, lineHeight: '16px' }}>
                 {t('claudeCodeConfig.providerRolePrimary')}
               </Tag>
             ) : null}
@@ -98,7 +101,7 @@ export function AiCliProviderGroup({
     };
 
     return (
-      <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 24px', alignItems: 'center' }}>
         {roleChoice('Claude', provider.activeClaude, providerSupportsRole(provider, 'claude'))}
         {roleChoice('Codex', provider.activeCodex, providerSupportsRole(provider, 'codex'))}
       </div>
@@ -119,13 +122,13 @@ export function AiCliProviderGroup({
   const renderProtocolTag = (provider: AiCliProviderRecord) => {
     if (!provider.apiKind) {
       return (
-        <Tag style={{ margin: 0, fontSize: 11 }}>
+        <Tag style={{ margin: 0, fontSize: 13 }}>
           {t('claudeCodeConfig.providerProtocolAuto')}
         </Tag>
       );
     }
     return (
-      <Tag color={provider.apiKind === 'openai' ? 'blue' : 'purple'} style={{ margin: 0, fontSize: 11 }}>
+      <Tag style={{ margin: 0, fontSize: 13 }}>
         {provider.apiKind === 'openai'
           ? t('claudeCodeConfig.providerProtocolOpenAiDetected')
           : t('claudeCodeConfig.providerProtocolAnthropicDetected')}
@@ -134,7 +137,7 @@ export function AiCliProviderGroup({
   };
 
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div data-guide="provider" className="as-providers">
       <Space size={5} style={{ marginBottom: 8 }}>
         <Text strong style={{ fontSize: 13 }}>
           {t('claudeCodeConfig.providersDivider')}
@@ -146,9 +149,16 @@ export function AiCliProviderGroup({
       <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
         {t('claudeCodeConfig.providerSelectionHint')}
       </Text>
-      <Space direction="vertical" style={{ width: '100%' }} size={10}>
-        {providers.map((p) => {
+      {providers.length > pageSize && (
+        <Pagination className="as-pager" current={current} pageSize={pageSize} total={providers.length}
+          onChange={setPage} size="small" showSizeChanger={false} showLessItems />
+      )}
+      <div className="as-provider-list">
+        {providers.map((p, index) => {
           const editing = editingIds.has(p.id);
+          // Keep open editors mounted across pages so their local drafts survive.
+          const visible = Math.floor(index / pageSize) + 1 === current;
+          if (!visible && !editing) { return null; }
           const hasAnyActive = p.activeClaude || p.activeCodex;
           const toggleEditing = () => {
             setEditingIds((current) => {
@@ -165,22 +175,25 @@ export function AiCliProviderGroup({
           return (
             <Card
               key={p.id}
+              hidden={!visible}
               size="small"
               style={{
                 borderRadius: 12,
-                borderColor: hasAnyActive ? palette.focusBorder : undefined,
-                background: hasAnyActive ? palette.codeBlockBackground : undefined,
+                borderColor: hasAnyActive ? 'color-mix(in srgb, var(--as-accent) 45%, var(--as-line))' : undefined,
+                background: palette.surfaceBackground,
               }}
               title={
-                <Space size={6} wrap>
-                  <Text strong style={{ fontSize: 13 }}>{p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}</Text>
+                <div className="as-provider-title">
+                  <Text strong className="as-provider-name" title={p.name || p.baseUrl}>
+                    {p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}
+                  </Text>
                   {renderProtocolTag(p)}
                   {hasAnyActive ? (
-                    <Tag color="green" style={{ margin: 0, fontSize: 11 }}>
+                    <Tag className="as-selected-tag" style={{ margin: 0, fontSize: 13 }}>
                       {t('claudeCodeConfig.providerSelected')}
                     </Tag>
                   ) : null}
-                </Space>
+                </div>
               }
               extra={
                 <Button size="small" icon={<EditOutlined />} onClick={toggleEditing}>
@@ -308,7 +321,7 @@ export function AiCliProviderGroup({
             {t('claudeCodeConfig.providerAdd')}
           </Button>
         )}
-      </Space>
+      </div>
     </div>
   );
 }

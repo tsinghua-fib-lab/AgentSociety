@@ -12,6 +12,7 @@ import mapboxgl from 'mapbox-gl';
 // @ts-ignore
 import MapboxWorker from 'mapbox-gl/dist/mapbox-gl-csp-worker';
 import { useReplay } from '../store';
+import { TeamOutlined } from '@ant-design/icons';
 import { getAgentIconUrl } from '../icons';
 import 'mapbox-gl/dist/mapbox-gl.css';
 
@@ -47,17 +48,8 @@ const INITIAL_ORTHO_VIEW_STATE = {
   zoom: 1,
 };
 
-function getAgentColor(profile: Record<string, any> | undefined): [number, number, number, number] {
-  if (!profile) return [22, 119, 255, 255];
-  const gender = String(profile.gender ?? '').toLowerCase();
-  if (gender === 'male') return [66, 165, 245, 255];
-  if (gender === 'female') return [239, 154, 154, 255];
-  return [22, 119, 255, 255];
-}
-
 const RANDOM_LAYOUT_ASPECT_RATIO = 1.6;
 const RANDOM_LAYOUT_WIDTH = 240;
-const RANDOM_LAYOUT_HEIGHT = RANDOM_LAYOUT_WIDTH / RANDOM_LAYOUT_ASPECT_RATIO;
 const RANDOM_LAYOUT_PADDING = 16;
 const RANDOM_LAYOUT_JITTER = 0.32;
 
@@ -74,7 +66,7 @@ function hashToUnit(value: number): number {
   return hashInt(value) / 0x100000000;
 }
 
-function getRandomLayout(ids: number[]): Map<number, [number, number]> {
+function getRandomLayout(ids: number[], aspect: number): Map<number, [number, number]> {
   const positions = new Map<number, [number, number]>();
   if (ids.length === 0) {
     return positions;
@@ -91,10 +83,10 @@ function getRandomLayout(ids: number[]): Map<number, [number, number]> {
     return leftHash - rightHash;
   });
 
-  const columns = Math.max(1, Math.ceil(Math.sqrt(ids.length * RANDOM_LAYOUT_ASPECT_RATIO)));
+  const columns = Math.max(1, Math.ceil(Math.sqrt(ids.length * aspect)));
   const rows = Math.max(1, Math.ceil(ids.length / columns));
   const usableWidth = RANDOM_LAYOUT_WIDTH - RANDOM_LAYOUT_PADDING * 2;
-  const usableHeight = RANDOM_LAYOUT_HEIGHT - RANDOM_LAYOUT_PADDING * 2;
+  const usableHeight = RANDOM_LAYOUT_WIDTH / aspect - RANDOM_LAYOUT_PADDING * 2;
   const cellWidth = usableWidth / columns;
   const cellHeight = usableHeight / rows;
 
@@ -132,13 +124,34 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
     return Array.from(agentProfiles.keys()).sort((a, b) => a - b);
   }, [agentProfiles, positionsAtStep]);
 
-  const randomLayout = React.useMemo(() => getRandomLayout(visibleIds), [visibleIds]);
+  const scene = React.useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = React.useState(RANDOM_LAYOUT_ASPECT_RATIO);
+  const hasAgents = visibleIds.length > 0;
+  React.useLayoutEffect(() => {
+    if (layoutMode === 'map' || !scene.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      const ratio = Math.min(RANDOM_LAYOUT_ASPECT_RATIO, Math.max(0.7, width / height));
+      const scale = Math.max(0.25, Math.min(width - 40, (height - 72) * ratio) / RANDOM_LAYOUT_WIDTH);
+      setAspect(ratio);
+      setOrthoViewState({ ...INITIAL_ORTHO_VIEW_STATE, zoom: Math.log2(scale) });
+    });
+    observer.observe(scene.current);
+    return () => observer.disconnect();
+  }, [layoutMode, hasAgents]);
+
+  const randomLayout = React.useMemo(
+    () => layoutMode === 'map' ? null : getRandomLayout(visibleIds, aspect),
+    [visibleIds, aspect, layoutMode]
+  );
 
   const agentList = React.useMemo(() => {
-    return visibleIds.map((agentId) => {
+    return visibleIds.map((agentId, index) => {
       const profile = agentProfiles.get(agentId);
-      const point = positionsAtStep.find((position) => position.agent_id === agentId);
-      const randomPoint = randomLayout.get(agentId) ?? [0, 0];
+      // visibleIds follows the position bundle order whenever positions are present.
+      const point = positionsAtStep[index];
+      const randomPoint = randomLayout?.get(agentId) ?? [0, 0];
       const hasGeo = point?.lng != null && point?.lat != null;
       const coordinate = layoutMode === 'map' && hasGeo
         ? [point!.lng!, point!.lat!]
@@ -187,7 +200,9 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
     const result: any[] = [];
     const isCartesian = layoutMode !== 'map';
     const currentZoom = isCartesian ? orthoViewState.zoom : geoViewState.zoom;
-    const showIcons = isCartesian ? currentZoom > 0.5 : currentZoom > 10;
+    // Switch dense grids to points until zooming makes labels legible.
+    const cellWidth = RANDOM_LAYOUT_WIDTH * 2 ** currentZoom / Math.ceil(Math.sqrt(agentList.length * aspect));
+    const showIcons = isCartesian ? cellWidth >= 60 : currentZoom > 10;
 
     if (showIcons) {
       result.push(new IconLayer({
@@ -224,11 +239,12 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         })),
         getText: (item: any) => item.text,
         getPosition: (item: any) => item.coordinate,
-        getSize: 12,
+        getSize: 14,
+        characterSet: 'auto',
         sizeUnits: 'pixels',
         background: true,
         backgroundPadding: [4, 4, 4, 4],
-        getBackgroundColor: [0, 0, 0, 128],
+        getBackgroundColor: [20, 28, 38, 205],
         getColor: [255, 255, 255],
         getTextAnchor: 'middle',
         getAlignmentBaseline: 'bottom',
@@ -236,6 +252,7 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         parameters: { depthTest: false },
       }));
     } else {
+      const radius = isCartesian ? Math.max(1.5, Math.min(9, cellWidth * 0.22)) : 10;
       result.push(new ScatterplotLayer({
         id: 'agent-points',
         data: agentList.map((agent) => ({
@@ -246,16 +263,17 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         pickable: true,
         radiusUnits: isCartesian ? 'pixels' : 'meters',
         radiusScale: isCartesian ? 1 : 20,
-        radiusMinPixels: 6,
+        radiusMinPixels: isCartesian ? 1.5 : 6,
         radiusMaxPixels: 24,
         getPosition: (item: any) => item.coordinate,
-        getRadius: 10,
+        getRadius: (item: { id: number }) => item.id === selectedAgentId ? Math.max(radius * 1.5, 5) : radius,
+        updateTriggers: { getRadius: [radius, selectedAgentId] },
         getFillColor: (item: any) => item.color,
       }));
     }
 
     return result;
-  }, [agentList, geoViewState.zoom, layoutMode, orthoViewState.zoom, selectedAgentId]);
+  }, [agentList, aspect, geoViewState.zoom, layoutMode, orthoViewState.zoom, selectedAgentId]);
 
   const handleClick = React.useCallback((info: any) => {
     if (!info.object) {
@@ -268,10 +286,10 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
   if (visibleIds.length === 0) {
     return (
       <div className="map-placeholder">
-        <div className="map-placeholder-icon">🗺️</div>
-        <div>No agent replay data available</div>
-        <div style={{ fontSize: '12px', marginTop: '8px' }}>
-          Replay datasets need at least one agent state table to render the scene
+        <TeamOutlined style={{ fontSize: 30 }} />
+        <div>{t('replay.map.empty')}</div>
+        <div style={{ fontSize: '14px', marginTop: '8px' }}>
+          {t('replay.map.emptyHint')}
         </div>
       </div>
     );
@@ -280,7 +298,7 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
   const isCartesian = layoutMode !== 'map';
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }} onContextMenu={(event) => event.preventDefault()}>
+    <div ref={scene} style={{ width: '100%', height: '100%', position: 'relative' }} onContextMenu={(event) => event.preventDefault()}>
       <DeckGL
         viewState={viewState}
         onViewStateChange={handleViewStateChange}
@@ -295,17 +313,13 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
           const agent = agentList.find((item) => item.id === object.id);
           if (!agent) return null;
           const positionText = layoutMode === 'map'
-            ? `Position: ${Number(agent.coordinate[0]).toFixed(4)}, ${Number(agent.coordinate[1]).toFixed(4)}`
-            : 'Layout: Random';
+            ? `${t('replay.map.coordinate')}: ${Number(agent.coordinate[0]).toFixed(4)}, ${Number(agent.coordinate[1]).toFixed(4)}`
+            : t('replay.map.random');
           return {
-            html: `
-              <div style="padding: 8px; font-size: 12px;">
-                <div style="font-weight: bold; margin-bottom: 4px;">${agent.name}</div>
-                <div>ID: ${agent.id}</div>
-                <div>${positionText}</div>
-              </div>
-            `,
+            text: `${agent.name} · #${agent.id}\n${positionText}`,
             style: {
+              fontSize: '14px',
+              whiteSpace: 'pre-line',
               backgroundColor: 'var(--as-tooltip-bg)',
               color: 'var(--as-tooltip-fg)',
               borderRadius: '4px',
@@ -327,28 +341,10 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         )}
       </DeckGL>
 
-      <div style={{
-        position: 'absolute',
-        bottom: 16,
-        left: 16,
-        padding: '12px',
-        background: 'var(--as-tooltip-bg)',
-        borderRadius: '8px',
-        fontSize: '11px',
-        color: 'var(--as-tooltip-fg)',
-      }}>
-        <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>
-          {layoutMode === 'map' ? 'Agent Positions' : 'Random Agent Layout'}
-        </div>
-        <div>{agentList.length} agents visible</div>
-        <div style={{ opacity: 0.7, marginTop: '4px' }}>
-          Zoom: {Number(viewState.zoom).toFixed(1)}
-        </div>
-        {selectedAgentId !== null && (
-          <div style={{ marginTop: '4px', color: 'var(--vscode-errorForeground)' }}>
-            Selected: Agent {selectedAgentId}
-          </div>
-        )}
+      <div className="replay-legend">
+        <strong>{t(isCartesian ? 'replay.map.random' : 'replay.map.geo')}</strong>
+        <span>{t('replay.map.visible', { total: agentList.length })}</span>
+        <span>{t('replay.map.zoom', { zoom: Number(viewState.zoom).toFixed(1) })}</span>
       </div>
 
       {layoutMode === 'map' && agentList.length === 0 && (
@@ -359,7 +355,7 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
           padding: '10px 12px',
           background: 'var(--as-panel-bg-strong)',
           borderRadius: '8px',
-          fontSize: '12px',
+          fontSize: '14px',
           color: 'var(--as-strong-text)',
         }}>
           {t('replay.noData')}
@@ -374,7 +370,7 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
           padding: '10px 12px',
           background: 'var(--as-panel-bg-strong)',
           borderRadius: '8px',
-          fontSize: '12px',
+          fontSize: '14px',
           color: 'var(--vscode-errorForeground)',
           maxWidth: '360px',
           boxShadow: 'var(--as-shadow)',

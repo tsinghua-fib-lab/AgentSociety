@@ -19,6 +19,7 @@
  */
 
 import * as vscode from 'vscode';
+import { registerColorTheme } from './webviewTheme';
 import * as path from 'path';
 import * as fs from 'fs';
 import { registerReplicationCommands } from './replicationCommands';
@@ -117,10 +118,10 @@ function activateExtension(context: vscode.ExtensionContext) {
   const hasCompletedInitialSetup = context.globalState.get<boolean>(ONBOARDING_KEYS.hasCompletedInitialSetup);
   const hasLlmApiKey = hasConfiguredLlmApiKey();
   const needsFirstSetup = !hasCompletedInitialSetup || !hasLlmApiKey;
-  const hasWorkspace = (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   const firstSetupGuideKey = ONBOARDING_KEYS.firstSetupGuideShown;
 
-  if (!hasWorkspace) {
+  if (!workspaceFolder) {
     if (!context.globalState.get<boolean>(firstSetupGuideKey)) {
       void vscode.window
         .showInformationMessage(
@@ -141,23 +142,11 @@ function activateExtension(context: vscode.ExtensionContext) {
           }
         });
     }
-  } else if (needsFirstSetup) {
+  } else if (needsFirstSetup && !fs.existsSync(path.join(workspaceFolder.uri.fsPath, 'TOPIC.md'))) {
     setTimeout(() => {
       ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.One);
     }, 500);
-    if (!context.globalState.get<boolean>(firstSetupGuideKey)) {
-      void vscode.window
-        .showInformationMessage(
-          localize('extension.onboarding.setupSteps'),
-          localize('extension.onboarding.dismiss')
-        )
-        .then((choice) => {
-          if (choice !== undefined) {
-            void context.globalState.update(firstSetupGuideKey, true);
-          }
-        });
-    }
-  } else if (autoStart) {
+  } else if (!needsFirstSetup && autoStart) {
     backendManager.start({ silent: true }).catch((error) => {
       if (!(error instanceof BackendAccessError)) {
         console.error('Failed to auto-start backend:', error);
@@ -200,7 +189,7 @@ function activateExtension(context: vscode.ExtensionContext) {
   const configEntryTitleBarHintKey = ONBOARDING_KEYS.configEntryTitleBarHintShown;
   // 已完成密钥配置后的轻量提示；首次未完成配置时改用上面的分步引导，避免重复弹窗
   if (
-    hasWorkspace &&
+    workspaceFolder &&
     !needsFirstSetup &&
     !context.globalState.get<boolean>(configEntryTitleBarHintKey)
   ) {
@@ -230,10 +219,11 @@ function activateExtension(context: vscode.ExtensionContext) {
     async () => {
       const topic = await vscode.window.showInputBox({
         prompt: localize('extension.initProject.prompt'),
-        placeHolder: localize('extension.initProject.placeholder')
+        placeHolder: localize('extension.initProject.placeholder'),
+        validateInput: value => value.trim() ? undefined : localize('extension.initProject.empty')
       });
-      if (topic) {
-        await projectStructureProvider.initProject(topic);
+      if (topic?.trim()) {
+        return projectStructureProvider.initProject(topic.trim());
       }
     }
   );
@@ -320,6 +310,7 @@ function activateExtension(context: vscode.ExtensionContext) {
               fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
             } catch (error) {
               console.error('Failed to update literature index:', error);
+              void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
             }
           }
         }
@@ -385,6 +376,7 @@ function activateExtension(context: vscode.ExtensionContext) {
               }
             } catch (error) {
               console.error('Failed to update literature index:', error);
+              void vscode.window.showWarningMessage(localize('extension.literature.indexUpdateFailed'));
             }
           }
         }
@@ -406,6 +398,7 @@ function activateExtension(context: vscode.ExtensionContext) {
         uri = vscode.Uri.file(uriOrItem.filePath);
       }
       if (!uri) {
+        vscode.window.showErrorMessage(localize('extension.noFilePath'));
         return;
       }
       try {
@@ -648,45 +641,27 @@ function activateExtension(context: vscode.ExtensionContext) {
       const currentStatus = backendManager?.getCurrentStatus() ?? 'stopped';
       const items: BackendStatusMenuPick[] = [];
 
-      // 根据运行状态动态构建菜单
+      const hasFolder = Boolean(vscode.workspace.workspaceFolders?.length);
       if (currentStatus === 'running') {
-        // 运行中：显示复制URL、打开浏览器等选项
         const url = backendManager?.getBackendUrl() ?? '';
         items.push(
           { label: `$(link) ${localize('backendManager.statusBar.copyUrl')}`, description: url, commandId: 'aiSocialScientist.copyBackendUrl' },
-          { label: `$(browser) ${localize('backendManager.statusBar.openInBrowser')}`, description: url, commandId: 'aiSocialScientist.openBackendInBrowser' },
-          { label: `$(book) ${localize('backendManager.statusBar.openApiDocs')}`, description: `${url}/docs`, commandId: 'aiSocialScientist.openApiDocs' },
-          { label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' },
-          { label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' }
-        );
-      } else if (currentStatus === 'starting') {
-        // 启动中：只显示日志和状态
-        items.push(
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' },
-          { label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' }
-        );
-      } else if (currentStatus === 'error') {
-        // 错误状态：显示重启、日志、配置
-        items.push(
-          { label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' },
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
-        );
-      } else {
-        // 已停止：显示启动、配置选项
-        items.push(
-          { label: `$(play) ${localize('backendManager.statusBar.start')}`, commandId: 'aiSocialScientist.startBackend' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
+          { label: `$(browser) ${localize('backendManager.statusBar.openInBrowser')}`, commandId: 'aiSocialScientist.openBackendInBrowser' },
+          { label: `$(book) ${localize('backendManager.statusBar.openApiDocs')}`, description: `${url}/docs`, commandId: 'aiSocialScientist.openApiDocs' }
         );
       }
-
-      // 所有状态都显示日志和配置（除了上面已经添加的情况）
-      if (currentStatus === 'running') {
-        items.push(
-          { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
-          { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
-        );
+      if (hasFolder && currentStatus === 'stopped') {
+        items.push({ label: `$(play) ${localize('backendManager.statusBar.start')}`, commandId: 'aiSocialScientist.startBackend' });
+      }
+      items.push(
+        { label: `$(output) ${localize('backendManager.statusBar.logs')}`, commandId: 'aiSocialScientist.showBackendLogs' },
+        { label: `$(settings) ${localize('backendManager.statusBar.config')}`, commandId: 'aiSocialScientist.openConfigPage' }
+      );
+      if (hasFolder && (currentStatus === 'running' || currentStatus === 'error')) {
+        items.push({ label: `$(refresh) ${localize('backendManager.statusBar.restart')}`, commandId: 'aiSocialScientist.restartBackend' });
+      }
+      if (currentStatus === 'running' || currentStatus === 'starting') {
+        items.push({ label: `$(stop) ${localize('backendManager.statusBar.stop')}`, commandId: 'aiSocialScientist.stopBackend' });
       }
 
       const selected = await vscode.window.showQuickPick(items, {
@@ -714,6 +689,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     () => ConfigPageViewProvider.showGatewayUsage(context)
   );
 
+  registerColorTheme(context);
   const openConfigPageCommand = vscode.commands.registerCommand(
     'aiSocialScientist.openConfigPage',
     () => {
@@ -741,7 +717,6 @@ function activateExtension(context: vscode.ExtensionContext) {
     vscode.StatusBarAlignment.Right,
     99
   );
-  gatewayStatusBar.command = 'aiSocialScientist.openClaudeCodeConfig';
   context.subscriptions.push(gatewayStatusBar);
   context.subscriptions.push(showGatewayLogCommand);
 
@@ -752,6 +727,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
     const s = aiCliGatewayManager.getPublicStatus();
     if (s.enabled && s.running) {
+      gatewayStatusBar.command = 'aiSocialScientist.showGatewayUsage';
       const port = s.port ?? '';
       const uptime =
         s.stats?.uptimeMs !== undefined ? formatDurationMs(s.stats.uptimeMs) : '';
@@ -766,6 +742,7 @@ function activateExtension(context: vscode.ExtensionContext) {
       gatewayStatusBar.backgroundColor = undefined;
       gatewayStatusBar.show();
     } else if (s.enabled) {
+      gatewayStatusBar.command = 'aiSocialScientist.openClaudeCodeConfig';
       gatewayStatusBar.text = '$(warning) GW';
       gatewayStatusBar.tooltip = localize('aiCliGateway.statusBarStopped');
       gatewayStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');

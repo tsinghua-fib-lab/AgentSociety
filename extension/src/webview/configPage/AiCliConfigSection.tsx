@@ -1,18 +1,14 @@
 import * as React from 'react';
-import { Divider, Space, Switch, Tooltip, Typography, Button, Tag, Input, Collapse, Tabs } from 'antd';
-import { CheckCircleOutlined, LinkOutlined, QuestionCircleOutlined, ReloadOutlined, SyncOutlined, CheckOutlined } from '@ant-design/icons';
+import { Space, Switch, Tooltip, Typography, Button, Tag, Input, Collapse, Tabs } from 'antd';
+import { FileTextOutlined, BarChartOutlined, QuestionCircleOutlined, ReloadOutlined, SyncOutlined, CheckOutlined } from '@ant-design/icons';
 import { ClaudeCodeConfigSection, type ProviderSectionCommonProps } from './ClaudeCodeConfigSection';
-import { GatewayUsagePanel } from './GatewayUsagePanel';
 import { tabBodyStyle } from './configPageStyles';
-import type { TokenUsageRecord } from './gatewayUsageTypes';
 import { countApiUpstreamsForRole, providerEligibleForRoleUpstream } from '../../aiCli/providerAuth';
-import type { GatewayPrices, ModelPricingMap } from './modelPricing';
 import { CodexDeviceLoginPanel, useCodexDeviceLogin } from './CodexDeviceLoginPanel';
 
 const { Text } = Typography;
 
 export interface AiCliConfigSectionProps extends ProviderSectionCommonProps {
-  onResetClaude: () => void;
   failoverEnabled: boolean;
   onFailoverToggle: (enabled: boolean) => void;
   onToggleFailoverProvider: (id: string, role: 'claude' | 'codex') => void;
@@ -24,20 +20,11 @@ export interface AiCliConfigSectionProps extends ProviderSectionCommonProps {
   onSaveOutboundProxy?: (url: string, username?: string, password?: string) => void;
   onRectifierChange?: (settings: Record<string, boolean>) => void;
   onOptimizerChange?: (settings: Record<string, boolean>) => void;
-  usageRecords: TokenUsageRecord[];
-  usageLoading: boolean;
-  onRefreshUsage: () => void;
-  onClearUsage: () => void;
-  gatewayPrices: GatewayPrices;
-  onGetPricing: () => void;
-  onRefreshPricing: () => void;
-  onSavePricing: (pricing: ModelPricingMap) => void;
-  onClearPricing: () => void;
+  onOpenUsage: () => void;
 }
 
 export function AiCliConfigSection(props: AiCliConfigSectionProps) {
   const {
-    onResetClaude,
     gatewayStatus,
     gatewayToggling,
     onRouteClaudeToggle,
@@ -45,15 +32,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
     failoverEnabled,
     onFailoverToggle,
     onToggleFailoverProvider,
-    usageRecords,
-    usageLoading,
-    onRefreshUsage,
-    onClearUsage,
-    gatewayPrices,
-    onGetPricing,
-    onRefreshPricing,
-    onSavePricing,
-    onClearPricing,
+    onOpenUsage,
     onShowGatewayLog,
     onRestartClaude,
     onRestartCodex,
@@ -107,10 +86,6 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
   const showFailoverToggle =
     (routeClaude && claudeUpstreamCount >= 2) || (routeCodex && codexUpstreamCount >= 2);
   const anyRouteEnabled = routeClaude || routeCodex;
-  const usageEnabledApps = [
-    ...(routeClaude ? (['claude'] as const) : []),
-    ...(routeCodex ? (['codex'] as const) : []),
-  ];
   const activeClaudeProvider = providers.find((p) => p.activeClaude);
   const activeCodexProvider = providers.find((p) => p.activeCodex);
 
@@ -148,128 +123,81 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
 
   return (
     <div style={tabBodyStyle}>
-      <div style={{ marginBottom: 12 }}>
-        <Space size={6} wrap style={{ marginBottom: 8 }}>
-          <LinkOutlined />
-          <Text strong style={{ fontSize: 13 }}>{t('claudeCodeConfig.gatewayTopologyTitle')}</Text>
-          <Tooltip title={t('claudeCodeConfig.gatewayTopologyHint')}>
-            <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
-          </Tooltip>
-        </Space>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-            gap: 8,
-          }}
-        >
-          {summaryItems.map((item) => (
-            <div
-              key={item.key}
-              style={{
-                border: `1px solid ${palette.panelBorder}`,
-                borderRadius: 8,
-                padding: '9px 10px',
-                background: palette.codeBlockBackground,
-                minWidth: 0,
-              }}
-            >
-              <Space size={6} style={{ marginBottom: 4 }}>
-                <CheckCircleOutlined style={{ color: item.tone }} />
-                <Text type="secondary" style={{ fontSize: 12 }}>{item.label}</Text>
-              </Space>
-              <Text strong style={{ display: 'block', fontSize: 13, color: item.tone }}>
-                {item.value}
-              </Text>
-              <Text type="secondary" ellipsis={{ tooltip: item.detail }} style={{ display: 'block', fontSize: 12 }}>
-                {item.detail}
-              </Text>
-            </div>
-          ))}
-        </div>
-      </div>
+      <div className="as-gateway-head">
+        <details>
+          <summary>
+            <strong>{t('claudeCodeConfig.gatewayTopologyTitle')}</strong>
+            <span style={{ color: summaryItems[0].tone }}>{summaryItems[0].value}</span>
+          </summary>
+          <Text type="secondary">{t('claudeCodeConfig.gatewayTopologyHint')}</Text>
+          <dl className="as-routes">
+            {summaryItems.map(item => (
+              <div key={item.key}>
+                <dt>{item.label}</dt>
+                <dd style={{ color: item.tone }}>{item.value}</dd>
+                <dd><Text type="secondary">{item.detail}</Text></dd>
+              </div>
+            ))}
+          </dl>
 
-      {gatewayRunning && gatewayStatus.stats ? (
-        <div
-          style={{
-            marginBottom: 12,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-            gap: 8,
-          }}
-        >
-          {[
-            {
-              key: 'requests',
-              label: t('claudeCodeConfig.gatewayStatsRequests'),
-              value: String(gatewayStatus.stats.totalRequests),
-            },
-            {
-              key: 'success',
-              label: t('claudeCodeConfig.gatewayStatsSuccessRate'),
-              value: `${gatewayStatus.stats.successRate}%`,
-            },
-            {
-              key: 'active',
-              label: t('claudeCodeConfig.gatewayStatsActive'),
-              value: String(gatewayStatus.stats.activeConnections),
-            },
-            {
-              key: 'uptime',
-              label: t('claudeCodeConfig.gatewayStatsUptime'),
-              value: `${Math.floor(gatewayStatus.stats.uptimeMs / 1000)}s`,
-            },
-          ].map((item) => (
-            <div
-              key={item.key}
-              style={{
-                border: `1px solid ${palette.panelBorder}`,
-                borderRadius: 8,
-                padding: '8px 10px',
-                background: palette.codeBlockBackground,
-              }}
-            >
-              <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>{item.label}</Text>
-              <Text strong style={{ fontSize: 14 }}>{item.value}</Text>
+          {gatewayRunning && gatewayStatus.stats ? (
+            <div className="as-cli-stats">
+              {[
+                {
+                  key: 'requests',
+                  label: t('claudeCodeConfig.gatewayStatsRequests'),
+                  value: String(gatewayStatus.stats.totalRequests),
+                },
+                {
+                  key: 'success',
+                  label: t('claudeCodeConfig.gatewayStatsSuccessRate'),
+                  value: `${gatewayStatus.stats.successRate}%`,
+                },
+                {
+                  key: 'active',
+                  label: t('claudeCodeConfig.gatewayStatsActive'),
+                  value: String(gatewayStatus.stats.activeConnections),
+                },
+                {
+                  key: 'uptime',
+                  label: t('claudeCodeConfig.gatewayStatsUptime'),
+                  value: `${Math.floor(gatewayStatus.stats.uptimeMs / 1000)}s`,
+                },
+              ].map((item) => (
+                <div key={item.key}>
+                  <Text type="secondary">{item.label}</Text>
+                  <Text strong>{item.value}</Text>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div
-        style={{
-          marginBottom: 16,
-          padding: '12px 14px',
-          border: `1px solid ${palette.panelBorder}`,
-          borderRadius: 10,
-          background: palette.codeBlockBackground,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <Space size={6}>
-            <Text strong style={{ fontSize: 13 }}>{t('claudeCodeConfig.cliSettingsTitle')}</Text>
-            <Tooltip title={t('claudeCodeConfig.gatewayHint')}>
-              <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
-            </Tooltip>
-          </Space>
-          <Button size="small" icon={<ReloadOutlined />} onClick={onShowGatewayLog}>
+          ) : null}
+        </details>
+        <div className="as-gateway-actions">
+          {anyRouteEnabled && (
+            <Button type="text" icon={<BarChartOutlined />} onClick={onOpenUsage}>
+              {t('claudeCodeConfig.usageDivider')}
+            </Button>
+          )}
+          <Button icon={<FileTextOutlined />} onClick={onShowGatewayLog}>
             {t('claudeCodeConfig.showGatewayLog')}
           </Button>
         </div>
+      </div>
 
-        <Tabs size="small" activeKey={toolTab} onChange={(key) => selectToolTab(key as 'claude' | 'codex')} destroyOnHidden items={[
+      <div data-guide="client" className="as-cli-tools">
+        <Tabs aria-label={t('claudeCodeConfig.cliSettingsTitle')} size="small" activeKey={toolTab} onChange={(key) => selectToolTab(key as 'claude' | 'codex')} destroyOnHidden items={[
           { key: 'claude', label: 'Claude Code', children: (
             <div style={routeRowStyle(routeClaude, palette)}>
               <Space size={6} wrap style={{ minWidth: 0 }}>
                 <span style={dotStyle(routeClaude, gatewayRunning, palette)} />
-                <Text style={{ fontSize: 12, fontWeight: 500 }}>Claude Code</Text>
-                <Tag color={routeStatusColor(routeClaude, gatewayRunning)} style={{ margin: 0, fontSize: 11 }}>
+                <strong className="as-active-provider" title={summaryItems[1].detail}>{summaryItems[1].detail}</strong>
+                <Tag color={routeStatusColor(routeClaude, gatewayRunning)} style={{ margin: 0, fontSize: 13 }}>
                   {routeClaude
                     ? gatewayRunning ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteNotDetected')
                     : t('claudeCodeConfig.gatewayRouteDirect')}
                 </Tag>
                 <Tooltip title={t('claudeCodeConfig.modelHotSwitchClaudeHint')}>
-                  <QuestionCircleOutlined style={{ opacity: 0.5, cursor: 'help', fontSize: 12 }} />
+                  <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.5, cursor: 'help', fontSize: 13 }} />
                 </Tooltip>
               </Space>
               <div style={routeActionsStyle}>
@@ -284,8 +212,8 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
                   </Tooltip>
                 ) : null}
                 <Tooltip title={t('claudeCodeConfig.gatewayClaudeProxyEnable')}>
-                  <Switch
-                    size="small"
+                  <Switch data-guide="routing"
+                    aria-label={t('claudeCodeConfig.gatewayClaudeProxyEnable')} size="small"
                     checked={routeClaude}
                     loading={gatewayToggling}
                     disabled={!claudeProxyAvailable && !routeClaude}
@@ -300,14 +228,14 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
               <div style={routeRowStyle(routeCodex, palette)}>
                 <Space size={6} wrap style={{ minWidth: 0 }}>
                   <span style={dotStyle(routeCodex, gatewayRunning, palette)} />
-                  <Text style={{ fontSize: 12, fontWeight: 500 }}>Codex</Text>
-                  <Tag color={routeStatusColor(routeCodex, gatewayRunning)} style={{ margin: 0, fontSize: 11 }}>
+                  <strong className="as-active-provider" title={summaryItems[2].detail}>{summaryItems[2].detail}</strong>
+                  <Tag color={routeStatusColor(routeCodex, gatewayRunning)} style={{ margin: 0, fontSize: 13 }}>
                     {routeCodex
                       ? gatewayRunning ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteNotDetected')
                       : t('claudeCodeConfig.gatewayRouteDirect')}
                   </Tag>
                   <Tooltip title={t('claudeCodeConfig.modelHotSwitchCodexHint')}>
-                    <QuestionCircleOutlined style={{ opacity: 0.5, cursor: 'help', fontSize: 12 }} />
+                    <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.5, cursor: 'help', fontSize: 13 }} />
                   </Tooltip>
                 </Space>
                 <div style={routeActionsStyle}>
@@ -322,8 +250,8 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
                     </Tooltip>
                   ) : null}
                   <Tooltip title={t('claudeCodeConfig.gatewayCodexProxyEnable')}>
-                    <Switch
-                      size="small"
+                    <Switch data-guide="routing"
+                      aria-label={t('claudeCodeConfig.gatewayCodexProxyEnable')} size="small"
                       checked={routeCodex}
                       loading={gatewayToggling}
                       disabled={!codexProxyAvailable && !routeCodex}
@@ -347,32 +275,32 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
                   disabled={!showFailoverToggle}
                   onChange={onFailoverToggle}
                 />
-                <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.failoverEnable')}</Text>
-                <Tag color={failoverEnabled && showFailoverToggle ? 'blue' : 'default'} style={{ margin: 0, fontSize: 11 }}>
+                <Text style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverEnable')}</Text>
+                <Tag color={failoverEnabled && showFailoverToggle ? 'blue' : 'default'} style={{ margin: 0, fontSize: 13 }}>
                   {t(showFailoverToggle ? (failoverEnabled ? 'claudeCodeConfig.failoverReady' : 'claudeCodeConfig.failoverNeedBackup') : 'claudeCodeConfig.failoverNeedBackup')}
                 </Tag>
                 {Object.entries(failoverHealth).map(([baseUrl, health]) => (
                   <Tag
                     key={baseUrl}
                     color={health === 'healthy' ? 'green' : health === 'degraded' ? 'gold' : 'red'}
-                    style={{ margin: 0, fontSize: 11 }}
+                    style={{ margin: 0, fontSize: 13 }}
                   >
                     {t(`claudeCodeConfig.failoverHealth.${health}`)}
                   </Tag>
                 ))}
                 <Tooltip title={t('claudeCodeConfig.failoverHint')}>
-                  <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
+                  <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.65, cursor: 'help' }} />
                 </Tooltip>
               </Space>
             </div>
             {failoverEnabled && showFailoverToggle ? (
               <div style={{ marginTop: 10, padding: '10px 12px', border: `1px solid ${palette.panelBorder}`, borderRadius: 8, background: palette.codeBlockBackground }}>
-                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+                <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
                   {t('claudeCodeConfig.failoverSelectBackups')}
                 </Text>
                 {routeClaude ? (
                   <div style={{ marginBottom: 8 }}>
-                    <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                    <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>
                       {t('claudeCodeConfig.failoverBackupsFor', { role: 'Claude' })}
                     </Text>
                     {providers.filter((p) => !p.activeClaude && providerEligibleForRoleUpstream(p, 'claude')).map((p) => (
@@ -389,22 +317,22 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
                           cursor: 'pointer',
                           border: `1px solid ${p.failoverClaude ? '#fa8c16' : palette.panelBorder}`,
                           background: p.failoverClaude ? 'rgba(250, 140, 22, 0.08)' : 'transparent',
-                          fontSize: 12,
+                          fontSize: 13,
                           color: p.failoverClaude ? '#fa8c16' : palette.descriptionForeground,
                         }}
                       >
-                        {p.failoverClaude ? <CheckOutlined style={{ fontSize: 11 }} /> : null}
+                        {p.failoverClaude ? <CheckOutlined style={{ fontSize: 13 }} /> : null}
                         {p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}
                       </div>
                     ))}
                     {providers.filter((p) => !p.activeClaude && providerEligibleForRoleUpstream(p, 'claude')).length === 0 ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
+                      <Text type="secondary" style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
                     ) : null}
                   </div>
                 ) : null}
                 {routeCodex ? (
                   <div>
-                    <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                    <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>
                       {t('claudeCodeConfig.failoverBackupsFor', { role: 'Codex' })}
                     </Text>
                     {providers.filter((p) => !p.activeCodex && providerEligibleForRoleUpstream(p, 'codex')).map((p) => (
@@ -421,16 +349,16 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
                           cursor: 'pointer',
                           border: `1px solid ${p.failoverCodex ? '#fa8c16' : palette.panelBorder}`,
                           background: p.failoverCodex ? 'rgba(250, 140, 22, 0.08)' : 'transparent',
-                          fontSize: 12,
+                          fontSize: 13,
                           color: p.failoverCodex ? '#fa8c16' : palette.descriptionForeground,
                         }}
                       >
-                        {p.failoverCodex ? <CheckOutlined style={{ fontSize: 11 }} /> : null}
+                        {p.failoverCodex ? <CheckOutlined style={{ fontSize: 13 }} /> : null}
                         {p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}
                       </div>
                     ))}
                     {providers.filter((p) => !p.activeCodex && providerEligibleForRoleUpstream(p, 'codex')).length === 0 ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
+                      <Text type="secondary" style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
                     ) : null}
                   </div>
                 ) : null}
@@ -440,34 +368,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
         ) : null}
       </div>
 
-      <ClaudeCodeConfigSection {...providerSectionCommon} mode="unified" onReset={onResetClaude} gatewayStatus={gatewayStatus} gatewayToggling={gatewayToggling} onRouteClaudeToggle={onRouteClaudeToggle} onRouteCodexToggle={onRouteCodexToggle} />
-      {anyRouteEnabled ? (
-        <>
-          <Divider titlePlacement="start" plain style={{ margin: '20px 0 12px', fontSize: 12 }}>
-            {t('claudeCodeConfig.usageDivider')}
-          </Divider>
-          <GatewayUsagePanel
-            t={t}
-            palette={palette}
-            gatewayStatus={gatewayStatus}
-            records={usageRecords}
-            loading={usageLoading}
-            onRefresh={onRefreshUsage}
-            onClear={onClearUsage}
-            gatewayPrices={gatewayPrices}
-            onGetPricing={onGetPricing}
-            onRefreshPricing={onRefreshPricing}
-            onSavePricing={onSavePricing}
-            onClearPricing={onClearPricing}
-            enabledApps={usageEnabledApps}
-          />
-        </>
-      ) : (
-        <Text type="secondary" style={{ display: 'block', marginTop: 16, fontSize: 12 }}>
-          {t('claudeCodeConfig.usageEnableRouteHint')}
-        </Text>
-      )}
-
+      <ClaudeCodeConfigSection {...providerSectionCommon} mode="unified" gatewayStatus={gatewayStatus} gatewayToggling={gatewayToggling} onRouteClaudeToggle={onRouteClaudeToggle} onRouteCodexToggle={onRouteCodexToggle} />
       <div
         style={{
           marginTop: 16,
@@ -486,7 +387,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
             {
               key: 'advanced',
               label: (
-                <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.advancedSettingsTitle')}</Text>
+                <Text strong style={{ fontSize: 13 }}>{t('claudeCodeConfig.advancedSettingsTitle')}</Text>
               ),
               children: (
                 <div style={{ paddingBottom: 8 }}>
@@ -574,6 +475,7 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
 function routeRowStyle(active: boolean, palette: ProviderSectionCommonProps['palette']): React.CSSProperties {
   return {
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
@@ -611,9 +513,9 @@ function AdvancedSectionHeader(props: {
       }}
     >
       <Space size={6} wrap>
-        <Text style={{ fontSize: 12, fontWeight: 600 }}>{props.title}</Text>
+        <Text style={{ fontSize: 13, fontWeight: 600 }}>{props.title}</Text>
         <Tooltip title={props.hint}>
-          <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
+          <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.65, cursor: 'help' }} />
         </Tooltip>
       </Space>
       {props.onSwitchChange ? (
@@ -647,9 +549,9 @@ function SettingRow(props: {
       }}
     >
       <Space size={4}>
-        <Text style={{ fontSize: 12 }}>{props.label}</Text>
+        <Text style={{ fontSize: 13 }}>{props.label}</Text>
         <Tooltip title={props.hint}>
-          <QuestionCircleOutlined style={{ opacity: 0.55, cursor: 'help', fontSize: 11 }} />
+          <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.55, cursor: 'help', fontSize: 13 }} />
         </Tooltip>
       </Space>
       <Switch size="small" checked={props.checked} disabled={props.disabled} onChange={props.onChange} />

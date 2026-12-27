@@ -31,45 +31,29 @@
   },
   "simSettings": {
     "title": "模拟环境配置",
-    "description": "配置用于检验该假设的模拟环境设置",
-    "descriptionDetail": "配置将用于检验该假设的模拟实验中的智能体类和环境模块。这些设置定义了用于验证研究假设的模拟环境。",
+    "description": "选择参与实验的智能体和环境模块。",
     "custom": "自定义",
     "builtin": "内置",
     "agentClasses": {
-      "title": "智能体类",
-      "description": "选择将参与模拟以检验该假设的智能体类。",
-      "placeholder": "选择智能体类（可多选）",
-      "hint": "点击卡片查看完整描述",
-      "viewDescription": "查看描述",
-      "selected": "已选择",
-      "available": "可用"
+      "title": "智能体类"
     },
     "envModules": {
-      "title": "环境模块",
-      "description": "选择将用于创建检验该假设的模拟环境的环境模块。",
-      "placeholder": "选择环境模块（可多选）",
-      "hint": "点击卡片查看完整描述",
-      "viewDescription": "查看描述",
-      "selected": "已选择",
-      "available": "可用"
+      "title": "环境模块"
     },
     "save": "保存设置",
-    "loadDefaults": "重置为默认值",
     "saved": "设置已保存",
     "loading": "正在加载智能体类和环境模块...",
-    "note": {
-      "title": "说明：",
-      "text1": "选中的智能体类和环境模块定义了将用于检验和验证该假设的模拟环境。",
-      "text2": "这些设置决定了将参与模拟的智能体类型以及它们将交互的环境条件。",
-      "text3": "保存模拟设置时会自动写入对应配置文件。"
-    },
     "descriptionModal": {
       "title": "描述",
       "noDescription": "暂无描述"
     },
     "close": "关闭",
-    "add": "添加",
-    "remove": "移除"
+    "search": "搜索名称、类名或说明",
+    "unknown": "当前不可用",
+    "empty": "未找到匹配项",
+    "offline": "没有可用项目，请检查后端连接后重试。",
+    "details": "查看 {{name}} 说明",
+    "onlySelected": "仅看已选"
   },
   "chat": {
     "title": "AI 助手",
@@ -270,10 +254,26 @@
       "status": "实验状态",
       "refresh": "刷新",
       "step": "步骤 {{current}} / {{total}}",
-      "stepTooltip": "步骤 {{step}} - {{time}}"
+      "stepTooltip": "步骤 {{step}} - {{time}}",
+      "previous": "上一步",
+      "next": "下一步",
+      "play": "播放",
+      "pause": "暂停",
+      "seek": "选择回放步骤",
+      "speed": "播放速度"
     },
     "map": {
-      "loadFailed": "地图加载失败"
+      "loadFailed": "地图加载失败",
+      "find": "查找智能体或 ID",
+      "environment": "环境",
+      "close": "关闭智能体详情",
+      "random": "随机布局",
+      "geo": "地理位置",
+      "visible": "显示 {{total}} 个智能体",
+      "zoom": "缩放 {{zoom}}",
+      "empty": "暂无智能体数据",
+      "emptyHint": "检查实验是否记录了智能体状态。",
+      "coordinate": "坐标"
     },
     "placeholder": {
       "noLocation": "暂无位置数据",
@@ -295,12 +295,11 @@
     "loading": "加载中…",
     "envFileLoaded": "配置文件：{{path}}",
     "webImport": {
-      "button": "从 AgentSociety Web 导入",
-      "buttonSignedIn": "从 AgentSociety Web 导入（已登录）",
+      "button": "从 Web 导入",
       "cachedTooltip": "已缓存登录凭据：{{path}}。点击可重新导入或换账号。",
-      "deviceTitle": "正在通过 Casdoor 登录",
+      "deviceTitle": "登录 AgentSociety Web",
       "userCode": "验证码",
-      "openedLogin": "请复制登录地址到浏览器打开，并按页面提示完成授权。授权后插件会自动读取现有 API Key 和模型列表并填入表单。",
+      "openedLogin": "打开 Casdoor 登录页，按提示输入验证码。授权后在这里确认要导入的配置。",
       "loginUrl": "登录地址",
       "openLogin": "打开登录页",
       "copyCode": "复制验证码",
@@ -315,11 +314,9 @@
       "cachedAt": "登录凭据：{{path}}",
       "cachedShort": "已缓存登录",
       "confirmTitle": "确认导入配置",
-      "confirmDesc": "确认后：Gateway 供应商立即写入；仿真 LLM 只预填表单，需在「保存配置」步写入 .env；EasyPaper 仅填入表单，请在 EasyPaper 步保存（跳过则不会落盘）。",
+      "confirmDesc": "确认后将保存网关供应商。仿真模型和 EasyPaper 配置会预填到各自的表单，需分别保存。",
       "confirmApply": "确认导入",
       "confirmCancel": "取消",
-      "prominentTitle": "导入配置（推荐）",
-      "prominentDesc": "Fiblab 用户可直接从 AgentSociety Web 拉取 API Key、模型与文献 MCP 配置，并自动创建名为 Fiblab 的 Gateway 供应商。跳过此步可手动填写后续配置。",
       "sectionSimulation": "仿真 LLM",
       "sectionGateway": "CLI Gateway 供应商",
       "sectionEasyPaper": "EasyPaper（可选）",
@@ -329,31 +326,34 @@
       "successWithGateway": "已保存供应商「{{name}}」并应用勾选的 CLI；仿真与 EasyPaper 配置已填入表单。",
       "gatewayApplyInvalid": "Gateway 供应商未正确保存 API Key，请保留当前窗口并重试。",
       "applyTimeout": "确认导入超时。配置可能已写入——可关闭对话框继续，或重试一次。",
-      "overwriteWarningTitle": "检测到已有的 Codex / Claude Code 配置",
-      "overwriteWarningDesc": "已有配置默认保留，可分别选择要更新的工具。",
-      "applyTargets": "选择要应用的 CLI",
+      "applyTargets": "同时更新本机工具（可选）",
       "applyClaude": "应用到 Claude Code",
       "applyCodex": "应用到 Codex",
-      "inventoryHint": "供应商会保存到管理列表。未勾选的 CLI 保留原有配置和权限设置。"
+      "inventoryHint": "默认保留本机配置。勾选后会切换对应工具的模型和连接。",
+      "connecting": "正在连接 AgentSociety Web…",
+      "copyFailed": "无法访问剪贴板，请选中文字手动复制。",
+      "retry": "重新登录"
     },
     "llm": {
-      "cardTitle": "默认 LLM",
-      "requiredTag": "必填",
-      "presetLabel": "快速选择",
+      "customConnection": "自定义连接",
+      "defaultConnection": "沿用默认连接",
+      "editConnection": "编辑连接",
+      "hideConnection": "收起连接",
+      "keySaved": "已填入密钥",
+      "cardTitle": "默认模型",
+      "presetLabel": "服务商",
       "presetOpenai": "OpenAI 官方",
       "presetFiblab": "Fiblab LLM API（LiteLLM）",
-      "presetFiblabHint": "与文献 MCP 使用同一套虚拟 Key；API 地址为 https://llmapi.fiblab.net/v1，支持拉取模型列表。",
+      "presetFiblabHint": "填写 Fiblab 虚拟密钥，可与文献 MCP 共用。",
       "presetCustom": "自定义",
       "fetchModels": "获取模型",
-      "fetchModelsHint": "填写地址与 Key 后获取供应商模型列表；也可直接输入模型 ID。",
       "modelsCount": "{{count}} 个候选",
-      "apiKey": "LLM API 密钥",
-      "apiKeyRequired": "LLM API 密钥 *",
-      "apiKeyRequiredHint": "用于默认对话、分析等核心功能",
+      "apiKey": "API 密钥",
+      "apiKeyRequiredHint": "在服务商控制台创建密钥，确认它有权访问所选模型。",
       "apiKeyPlaceholder": "请输入 API 密钥",
-      "apiBase": "LLM API 基础URL",
-      "apiBasePlaceholder": "默认值：https://api.openai.com/v1",
-      "modelName": "LLM 模型名称",
+      "apiBase": "API 地址",
+      "apiBasePlaceholder": "粘贴服务商提供的 API 地址",
+      "modelName": "模型",
       "modelPlaceholder": "选择模型或输入模型 ID",
       "thinking": "推理模式",
       "thinkingHint": "跟随默认保持服务原有行为。开启或关闭时发送所选格式的控制参数。保存后重启后端，新建实验生效。",
@@ -364,7 +364,7 @@
       "presetMinimax": "MiniMax（国内）",
       "presetSiliconflow": "硅基流动",
       "presetOpenrouter": "OpenRouter",
-      "presetBailianHint": "请使用与 API Key 同地域的地址；工作区专属域名可直接在 Base URL 中填写。",
+      "presetBailianHint": "北京地址需要北京地域的密钥。其他地域或使用工作区专属域名时，请修改 API 地址。",
       "modelRequired": "请选择或输入模型 ID"
     },
     "advancedValidation": {
@@ -379,79 +379,102 @@
       "clickToValidate": "点击验证",
       "statusIdleShort": "未验证"
     },
-    "sections": {
-      "inheritHintShort": "留空则沿用上方默认 LLM 的 API Key 与地址。",
-      "specializedModels": "专用模型"
-    },
     "pageTabs": {
-      "simulation": "仿真 LLM",
-      "specialized": "专用与运行",
+      "simulation": "仿真模型",
+      "specialized": "模型与运行环境",
       "literature": "文献 MCP",
       "cli": "Claude / Codex",
       "simulationIntroTitle": "仿真后端使用的默认大模型",
-      "simulationIntroBody": "保存后写入工作区 .env，供 AgentSociety 实验与后端调用。与下方 CLI 网关配置相互独立。",
+      "simulationIntroBody": "保存后写入工作区 .env，供实验与后端使用。CLI 网关单独配置。",
       "literatureIntroTitle": "学术文献检索",
-      "literatureIntroBody": "填写文献服务地址和 LiteLLM 密钥，然后点击「验证配置」。连接成功后，即可检索论文、阅读原文和查找引用段落。"
+      "literatureIntroBody": "连接后可查找论文、阅读原文和定位引用。请使用已开通文献权限的密钥。",
+      "overview": "概览"
     },
+    "colorTheme": "切换插件配色",
     "setupGuide": {
+      "optionalSettings": "设置其他功能",
+      "importQuestion": "第一次使用，怎么选？",
+      "importHelp": "已经在 AgentSociety Web 配置过模型？选择从 Web 导入，登录后确认信息即可。手里已有服务商密钥就选手动配置。两者都没有时，先到模型服务商的控制台创建密钥，并确认账户有可用额度。",
+      "simulationQuestion": "没有找到想用的模型？",
+      "providerHelp": "选择发放密钥的服务商，保留自动填好的地址。列表中没有时选「自定义」，粘贴服务商给出的 API 地址。",
+      "keyHelp": "在服务商控制台找到 API 密钥，复制后粘贴到密钥栏。密钥可以用于消费账户额度，请勿分享。",
+      "modelHelp": "点击「获取模型」刷新列表。也可以直接输入服务商提供的模型 ID，按回车确认。密钥或地址有误时，点「上一步」修改。",
+      "models": "单独配置代码生成",
+      "embedding": "设置向量模型",
       "wizardTitle": "配置向导",
-      "wizardSubtitle": "可先导入现有配置，或逐步手动完成；可随时切换「全部设置」。",
-      "openWizard": "配置向导",
       "exitWizard": "全部设置",
-      "rerunWizard": "重新运行配置向导",
-      "exitWizardHint": "进入完整配置页，可直接改某一项",
-      "rerunWizardHint": "从「⋯」菜单进入；适合新同事或想再走一遍引导时",
-      "title": "推荐配置顺序",
-      "subtitle": "可先导入现有配置，或逐步手动完成核心配置。",
-      "stepImport": "导入配置",
-      "stepSimulation": "仿真 LLM",
-      "stepSave": "保存配置",
-      "stepBackend": "启动后端",
-      "stepLiterature": "文献 MCP",
-      "stepEasypaper": "EasyPaper",
-      "stepCli": "CLI 网关",
-      "optionalHint": "文献 MCP、EasyPaper 与 Claude/Codex 网关可在需要时再配置。",
-      "actionPrev": "上一步",
-      "actionNext": "下一步",
-      "actionSkip": "跳过",
-      "actionSave": "保存并继续",
-      "actionSaveAndStart": "保存并启动后端",
-      "actionValidate": "验证并继续",
+      "rerunWizard": "打开配置向导",
       "actionManual": "手动配置",
-      "actionFinish": "完成",
-      "actionFinishOverview": "完成并进入总览",
-      "actionSkipFinish": "跳过并完成",
-      "dontShowAgain": "下次打开配置页时不再显示向导（推荐；可随时从 ⋯ 重新运行）",
-      "saveReviewHint": "确认无误后点击「保存并继续」，配置将写入工作区 .env。",
-      "intro": {
-        "import": {
-          "title": "从 AgentSociety Web 导入配置",
-          "body": "登录后自动拉取 LiteLLM Key、默认模型与文献 MCP，并创建 Gateway 供应商 Fiblab。不需要可点「跳过」或「手动配置」逐步填写。"
+      "actionPrev": "上一步",
+      "importLabel": "选择方式",
+      "simulationLabel": "验证模型",
+      "saveLabel": "保存配置",
+      "backendLabel": "启动服务",
+      "importTitle": "你想怎么连接模型？",
+      "importHint": "实验中的智能体会用这个模型做决策。",
+      "webHint": "登录 AgentSociety Web，确认导入已有的密钥和模型。",
+      "manualHint": "使用模型服务商提供的 API Key。",
+      "simulationTitle": "选择一个对话模型",
+      "baseHint": "选择服务商自动填入地址，也可以粘贴服务商提供的 API 地址。",
+      "keyHint": "确认服务商后，粘贴从控制台复制的 API 密钥。",
+      "modelHint": "选择模型，或输入模型 ID 后按回车。",
+      "testHint": "确认模型名后再验证。插件会向服务商发送测试消息，可能产生少量费用。",
+      "retryHint": "核对服务商、密钥和模型权限后重试。重试会再次发送测试消息。",
+      "checkedHint": "这个模型已通过验证。可以继续，也可以换一个模型再试。",
+      "actionValidate": "发送测试消息",
+      "retry": "重新验证",
+      "review": "确认配置",
+      "saveTitle": "模型已连接",
+      "saveHint": "保存后，插件会把模型和密钥写入当前项目的 {{file}}。请勿分享这个文件。",
+      "actionSave": "保存并继续",
+      "topicTitle": "你想研究什么问题？",
+      "topicHint": "点击「填写研究主题」，在编辑器顶部写下研究问题。按回车创建研究目录和 TOPIC.md。",
+      "topicExample": "例如，通勤时间会影响居民的出行选择吗？",
+      "initialize": "填写研究主题",
+      "initPending": "尚未完成初始化。可以重新填写，或稍后从项目侧栏初始化。",
+      "later": "稍后填写",
+      "backendTitle": "配置已保存，启动本地服务吗？",
+      "backendHint": "启动后就可以使用技能和实验回放。只想先浏览项目，也可以稍后启动。",
+      "start": "启动后端",
+      "laterStart": "稍后启动",
+      "retryStart": "重新启动",
+      "python": "检查 Python 环境",
+      "runningTitle": "后端已在运行",
+      "runningHint": "配置已保存。如果更换了模型，请重启后端以加载新配置。",
+      "finish": "完成配置",
+      "doneTitle": "模型已验证，后端已启动",
+      "doneHint": "回到概览可以查看运行状态。用到以下功能时，再单独设置即可。",
+      "overview": "回到概览",
+      "literature": "检索文献",
+      "easypaper": "用 EasyPaper 写作",
+      "claude": "连接 Claude / Codex",
+      "credentialsLabel": "填密钥",
+      "credentialsTitle": "你的 API 密钥来自哪家服务商？",
+      "credentialsReady": "下一步会用这把密钥获取模型列表，不会发送测试消息。",
+      "credentialsQuestion": "在哪里找密钥和地址？",
+      "useCurrent": "继续使用当前连接",
+      "chooseModel": "下一步，选模型",
+      "returnWizard": "返回向导",
+      "stopHints": "关闭引导",
+      "next": "下一步",
+      "actions": {
+        "environment": "选择标有「兼容」的 Python 环境。列表为空时，可以重新扫描或填写 Python 可执行文件的路径。",
+        "reader": "填入文献服务的地址和密钥。请先确认这把密钥有检索论文的权限。",
+        "coder": "默认沿用仿真模型。要换模型，点「单独配置」并选模型。换服务商时，还需要展开连接设置。",
+        "vector": "选一个向量模型，按服务商的模型说明填写维度。如果密钥不同，先展开连接设置。",
+        "validate": {
+          "python": "点击「验证」检查 Python 和 agentsociety2 是否可用。检查通过后，向导会指向保存按钮。",
+          "literature": "点击「验证」检查文献服务。连接成功后可以看到服务返回的可检索文献数量。",
+          "models": "使用独立模型时，点击模型旁的「验证」发送测试请求，可能产生少量费用。沿用仿真模型时可以直接关闭引导。",
+          "embedding": "点击「验证」测试向量模型，可能产生少量费用。若返回维度不匹配，请对照模型说明修改。"
         },
-        "simulation": {
-          "title": "填写仿真用大模型",
-          "body": "实验与后端会读取工作区 .env 中的 API 地址、密钥和模型名。可先选预设，再点「获取模型」确认可用。"
-        },
-        "save": {
-          "title": "保存到工作区",
-          "body": "配置写入当前项目的 .env 后才会被 CLI 与后端使用。请确认上方信息无误后保存。"
-        },
-        "backend": {
-          "title": "启动本地后端",
-          "body": "后端提供 Agent 技能、实验 API 与回放等服务。可先选择/验证 Python，再启动。若后端已在运行，点「下一步」仍会保存对本步的修改（如 Python 路径）。"
-        },
-        "literature": {
-          "title": "文献检索（可选）",
-          "body": "做文献综述时可配置 Fiblab MCP 网关；Key 通常与上方 LLM 相同。不需要可点「跳过」。"
-        },
-        "easypaper": {
-          "title": "EasyPaper（可选）",
-          "body": "使用 /easypaper 生成论文时需配置 LLM 与可选 VLM，保存后写入 easypaper_config.yaml。Web 导入只会预填此处；点「跳过」不会保存。可从仿真 LLM 复制配置。"
-        },
-        "cli": {
-          "title": "Claude / Codex（可选）",
-          "body": "若使用 Claude Code 或 Codex CLI，可在此配置供应商与本地网关。仅跑实验可跳过。完成后默认进入状态总览（Gateway 优先）；勾选「不再显示向导」后下次将直接打开总览。"
-        }
+        "save": "确认验证已通过，点击页头的「保存」。若按钮不可用，请先配置仿真模型。返回向导不会自动保存。",
+        "writing": "点击复制按钮沿用仿真模型，或填写单独的服务商、密钥和写作模型。",
+        "vision": "只写文字可以跳过。需要检查 PDF 版面时，开启视觉模型并选择支持图片的模型。",
+        "savePaper": "点击本页下方的保存按钮，单独保存 EasyPaper 配置。",
+        "client": "选择要连接的 Claude Code 或 Codex。这里只配置你选中的工具。",
+        "provider": "添加或编辑供应商，填入地址和密钥。保存后，选它作为刚才那个工具的主供应商。",
+        "routing": "需要网关转发时再打开该工具的代理开关。保留直连时，工具会继续使用自己的连接。"
       }
     },
     "readiness": {
@@ -474,15 +497,15 @@
       "metricModel": "仿真模型",
       "metricModelOk": "已通过连通性验证",
       "metricGateway": "CLI 网关",
-      "gatewayOn": "运行中 :{{port}}",
+      "gatewayOn": "运行中 · 端口 {{port}}",
       "modelMissing": "未填写",
       "modelUnset": "未指定"
     },
     "overview": {
       "backend": "后端服务",
-      "backendRunning": "运行中 :{{port}}",
+      "backendRunning": "运行中 · 端口 {{port}}",
       "backendStopped": "未启动",
-      "backendStoppedHint": "点击启动"
+      "backendStoppedHint": "选择 Python 环境后即可启动。"
     },
     "backend": {
       "autoStartTitle": "启动行为",
@@ -662,19 +685,17 @@
     },
     "resetWorkspaceDefaults": "重置工作区配置",
     "dashboard": {
-      "editConfig": "修改配置",
-      "editConfigHint": "日常先看上方 Gateway / 后端状态；改供应商、密钥或 Python 时再展开（默认打开 CLI 网关）。",
       "gatewayTrend": "近 7 日 Gateway 请求",
       "requestsSeries": "请求数",
-      "claudeUsageTitle": "Claude 用量趋势",
-      "claudeUsageSubtitle": "近 7 日通过 CLI 网关记录的输入/输出 tokens",
+      "claudeUsageTitle": "近 7 天网关用量",
       "claudeInputSeries": "输入 tokens",
       "claudeOutputSeries": "输出 tokens",
       "claudeInputTotal": "输入 {{count}}",
       "claudeOutputTotal": "输出 {{count}}",
-      "claudeUsageEmpty": "暂无用量记录。通过 Claude Code 发起请求后将在此显示趋势曲线。"
+      "claudeUsageEmpty": "暂无请求。启用代理后，Claude Code 和 Codex 的用量会显示在这里。",
+      "services": "运行状态",
+      "details": "查看明细"
     },
-    "resetClaudeDefaults": "重置 Claude 配置",
     "resetPersonAgentDefaults": "恢复 PersonAgent 默认",
     "resetPersonAgentDefaultsHint": "已恢复表单默认值；点击「保存配置」后才会写入 .env 并清除相关覆盖项。",
     "saveHint": "Claude 需同时填写 API Key 与 Base URL 才会一并保存",
@@ -723,28 +744,24 @@
     "revalidate": "重新验证",
     "validating": "验证中...",
     "coder": {
+      "inherited": "沿用仿真模型",
+      "customize": "单独配置",
       "shortTitle": "代码生成",
       "title": "代码生成 LLM",
-      "hint": "用于代码生成的专用模型，可留空并沿用上方默认 LLM 配置",
-      "apiKey": "代码生成 LLM API 密钥",
-      "apiKeyPlaceholder": "可留空，沿用上方默认 LLM 密钥",
-      "apiBase": "代码生成 LLM API 基础 URL",
-      "apiBasePlaceholder": "可留空，使用上方默认 LLM API 地址",
-      "model": "代码生成 LLM 模型",
-      "modelPlaceholder": "留空则沿用上方 LLM 模型（当前：{{model}}）",
+      "hint": "选择写代码时使用的模型，留空沿用仿真模型。",
+      "apiKeyPlaceholder": "可留空，沿用默认 LLM 密钥",
+      "apiBasePlaceholder": "可留空，使用默认 LLM API 地址",
+      "modelPlaceholder": "留空则沿用默认 LLM 模型（当前：{{model}}）",
       "thinking": "推理模式",
-      "thinkingHint": "代码生成是 token 消耗的大头，关闭推理通常在这里收益最明显。留空则沿用上方默认 LLM 的取值。"
+      "thinkingHint": "留空沿用默认模型的推理设置。关闭推理可减少代码生成时的用量。"
     },
     "advanced": {
       "embedding": {
         "shortTitle": "Embedding",
         "title": "Embedding 模型",
-        "hint": "用于文本嵌入（API Key/API URL 可留空并沿用上方默认 LLM 配置）",
-        "apiKey": "Embedding API 密钥",
-        "apiKeyPlaceholder": "可留空，沿用上方默认 LLM 密钥",
-        "apiBase": "Embedding API 基础 URL",
-        "apiBasePlaceholder": "可留空，使用上方默认 LLM API 地址",
-        "model": "Embedding 模型名称",
+        "hint": "设置文本嵌入模型及其向量维度。",
+        "apiKeyPlaceholder": "可留空，沿用默认 LLM 密钥",
+        "apiBasePlaceholder": "可留空，使用默认 LLM API 地址",
         "modelPlaceholder": "默认值：text-embedding-3-large",
         "dims": "向量维度",
         "dimsPlaceholder": "1024"
@@ -773,16 +790,16 @@
       "saveSuccessNextInit": "已写入 .env。若尚未初始化，请到侧栏点击「初始化工作区」。"
     },
     "linkedPlaceholders": {
-      "apiKey": "可留空，沿用上方默认 LLM 密钥（{{status}}）",
-      "apiBase": "可留空，沿用上方默认 LLM API 地址（当前：{{base}}）",
+      "apiKey": "可留空，沿用默认 LLM 密钥（{{status}}）",
+      "apiBase": "可留空，沿用默认 LLM API 地址（当前：{{base}}）",
       "configured": "已填写",
       "notConfigured": "未填写"
     },
     "validation": {
       "failed": "验证失败，请检查 API 密钥和基础 URL",
       "emptyApiKey": "API Key 或 Base URL 为空",
-      "needsApiKey": "请先填写当前项 API Key，或在上方填写默认 LLM API Key",
-      "needsApiBase": "请先填写当前项 API URL，或在上方填写默认 LLM API URL",
+      "needsApiKey": "请先填写当前项 API Key，或在「仿真模型」中填写默认 LLM API Key",
+      "needsApiBase": "请先填写当前项 API URL，或在「仿真模型」中填写默认 LLM API URL",
       "literatureUrlRequired": "请输入 LiteLLM 文献 MCP 地址",
       "literatureValidateSuccess": "学术文献检索配置验证成功",
       "literatureValidateSuccessDesc": "已调用 {{tool}}，验证了 {{count}} 个读者工具，馆藏可检索记录 {{records}} 条。",
@@ -814,7 +831,12 @@
       "coderFormat": "代码生成控制格式",
       "formatHint": "按接口文档选择参数格式；Messages 使用原生 thinking。额外请求体中的其他字段会保留。"
     },
-    "openWorkspace": "打开文件夹"
+    "openWorkspace": "打开文件夹",
+    "more": "更多设置",
+    "resetHint": "当前表单将恢复默认值。点击保存后才会写入工作区。",
+    "openBackend": "打开服务",
+    "startBackend": "启动服务",
+    "saveWorkspace": "保存 .env"
   },
   "easyPaperConfig": {
     "infoTitle": "EasyPaper（可选功能）",
@@ -838,7 +860,6 @@
     "validationFailed": "请检查表单",
     "required": "请填写此项",
     "vlmProvider": "VLM 接口类型",
-    "visionHint": "模型列表来自供应商，可能同时包含文本、图像等模型。请选择支持图像输入的模型；模型 ID 按当前服务填写。",
     "copyLlmConnection": "复制上方 LLM 的连接信息",
     "loadFailed": "EasyPaper 配置读取失败"
   },
@@ -973,7 +994,11 @@
     "agentSkillsCount": "共 {{count}} 项",
     "claudeCodeSkillsCount": "共 {{count}} 项",
     "marketplaceSkillsCount": "共 {{count}} 个可用技能",
-    "noAgentSkills": "暂未发现可用的 Agent 技能，请稍后刷新或查看上方提示",
+    "runtimeUnavailable": "无法加载运行时技能",
+    "openConfiguration": "打开配置",
+    "retry": "重试",
+    "refreshAllShort": "刷新全部",
+    "noAgentSkills": "还没有运行时技能。可从工作区扫描、导入文件或浏览市场。",
     "noClaudeCodeSkills": "暂未发现 Claude 目录技能或内置模板，可先尝试从市场安装或同步模板",
     "noMarketplaceSkills": "当前没有可用的市场条目（请检查配置与网络提示）",
     "noMarketplaceSkillsAgent": "Agent 市场当前没有可用条目。请确认已在「Agent 市场源设置」中配置源，并查看上方加载说明或网络提示。",
@@ -1265,7 +1290,9 @@
       "mcp_invalid_tools_response": "接口返回的工具列表无效。",
       "mcp_configuration_changed": "服务配置已变化，请重新检查。"
     },
-    "mcpCommand": "启动命令"
+    "mcpCommand": "启动命令",
+    "section": "技能分类",
+    "matches": "匹配 {{total}} 项"
   },
   "claudeCodeConfig": {
     "gatewayClaudeBlockTitle": "Claude Code",
@@ -1364,7 +1391,7 @@
       "qianfanCodex": "百度千帆 Coding Plan（Codex）"
     },
     "permissionMode": "默认运行模式",
-    "permissionModePlaceholder": "选择运行模式",
+    "permissionModePlaceholder": "沿用本机设置",
     "permissionModeDefault": "默认（需要权限确认）",
     "permissionModeBypass": "跳过权限确认",
     "gatewayHint": "为 Claude Code 和 Codex 选择连接方式。官方订阅使用各自的账户登录，API 供应商可经本地网关转发。",
@@ -1607,7 +1634,7 @@
     "usageChartRequests": "请求",
     "usageChartTokens": "Token",
     "usageChartCost": "费用",
-    "usageTrendNeedMore": "累计至少两个日期后显示趋势",
+    "usageTrendNeedMore": "有两天的用量记录后，将在这里显示趋势。",
     "usageEstCost": "估算费用",
     "usageCacheRead": "缓存命中",
     "usageCacheCreation": "缓存写入",
@@ -1691,5 +1718,26 @@
       "field_divisor": "数值除数（原始值 ÷ 此数）"
     },
     "usageLocalScope": "仅统计去重后的本地对话。账户余额请到供应商设置查询。"
+  },
+  "helpPage": {
+    "title": "AI Social Scientist 使用指南",
+    "online": "在线文档",
+    "offline": "离线指南",
+    "loading": "正在加载在线文档…",
+    "failed": "在线文档不可用，已切换至离线指南。",
+    "empty": "暂无离线内容。可查看在线文档或在浏览器中打开 ReadTheDocs。",
+    "issues": "问题反馈",
+    "resources": "更多资源",
+    "browser": "在浏览器中打开",
+    "actions": "快速入口"
+  },
+  "documentEditor": {
+    "invalid": "配置文件格式有误。请用文本编辑器修正后再保存。",
+    "failed": "未能保存。草稿已保留，请重试。",
+    "changed": "文件已在其他位置修改。请复制需要保留的内容，再载入最新版本。",
+    "restore": "还原更改",
+    "reload": "载入最新版本",
+    "dirty": "未保存",
+    "remove": "删除此项"
   }
 }

@@ -158,7 +158,7 @@ test('literature library embeds valid JavaScript and safely encodes index metada
 
 test('paper and PID data are escaped in rendered HTML', () => {
   const payload = '<img src=x onerror="PWN()">';
-  const { PaperArtifactViewer } = load('paperArtifactViewer.ts');
+  const { PaperArtifactViewer } = load('paperArtifactViewer.ts', { './viewerUi': require('../out/viewerUi') });
   for (const data of [{ score: payload, dimensions: { [payload]: payload } }, { blocking_issues: [payload], summary: payload }]) {
     const html = PaperArtifactViewer.renderReview(data, 'review.json', false);
     assert.ok(!html.includes(payload)); assert.ok(html.includes('&lt;img'));
@@ -387,8 +387,7 @@ test('CLI primary selection enforces subscription and API protocol compatibility
   manager.initialize = async () => {}; manager.getProviders = () => providers.map((p) => ({ ...p }));
   manager.normalizeProvider = clampProviderRoleFlags; manager.saveProviders = async (next) => { providers = next; };
   manager.applyActiveCodexProvider = async () => ({}); manager.getPublicStatus = () => ({});
-  manager.yieldCodexRouteToOfficialLoginIfNeeded = async () => { throw new Error('Unexpected route change'); };
-  await manager.refreshCodexOfficialLogin({ preserveRoute: true });
+  await manager.refreshCodexOfficialLogin();
   await assert.rejects(() => manager.activateProvider('subscription', 'claude'), /not_eligible_for_claude/);
   await manager.activateProvider('subscription', 'codex');
   assert.equal(providers[0].activeCodex, true); assert.equal(providers[1].activeCodex, false);
@@ -789,4 +788,101 @@ test('one-click import uses the assigned reader key or derives the MCP endpoint 
   assert.equal(assigned.config.literatureSearchMcpUrl, 'https://reader.example.org/mcp/');
   assert.equal(assigned.config.literatureSearchApiKey, 'test-search');
   assert.equal(assigned.config.llmApiKey, 'test-virtual');
+});
+
+test('workspace validation cache drops legacy secrets and binds success to the tested model', async () => {
+  const { validationDigest, hasValidatedModel, ONBOARDING_KEYS } = require('../out/onboardingState');
+  const { modelValidationInput } = require('../out/shared/defaultModelConfig');
+  const config = { llmApiBase: 'https://example.invalid', llmApiKey: 'dummy-key', llmModel: 'test-model' };
+  const input = modelValidationInput(config);
+  let cached = { fingerprint: JSON.stringify(config), at: 1 };
+  const state = {
+    get: () => cached,
+    update: (key, value) => { assert.equal(key, ONBOARDING_KEYS.defaultLlmValidation); cached = value; },
+  };
+  assert.equal(await hasValidatedModel(state, input), false);
+  assert.equal(cached, undefined);
+  cached = await validationDigest(input);
+  assert.match(cached, /^[0-9a-f]{32}\.[0-9a-f]{64}$/);
+  assert.notEqual(cached, await validationDigest(input));
+  assert.equal(await hasValidatedModel(state, input), true);
+  for (const field of [...Object.keys(config), 'llmThinking', 'llmApiType', 'llmTemperature', 'llmThinkingFormat']) {
+    assert.equal(await hasValidatedModel(state, modelValidationInput({ ...config, [field]: 'changed' })), false);
+  }
+});
+
+test('Python validation replies carry the request ID used by the configuration page', async () => {
+  const { ConfigPageViewProvider } = load('configPageViewProvider.ts', {
+    vscode: { workspace: {} },
+    './services/agentsocietyPythonResolver': { resolveAgentsocietyPython: () => '/fixture/python' },
+    './services/llmValidator': { PythonValidator: class {
+      async validate({ pythonPath }) { return { success: pythonPath === '/selected/python' }; }
+    } },
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  const messages = [];
+  panel._context = { extensionPath: '/fixture' };
+  panel._panel = { webview: { postMessage: message => messages.push(message) } };
+  await panel._handleValidatePython({ pythonPath: '/selected/python' }, 42);
+  assert.equal(messages[0].requestId, 42);
+  assert.equal(messages[0].success, true);
+});
+
+test('Claude connection changes preserve local policy and reject unreadable settings', (t) => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-claude-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const claude = load('services/claudeCodeSettings.ts', { os: { homedir: () => root } });
+  const file = claude.CLAUDE_SETTINGS_PATH;
+  fs.mkdirSync(path.dirname(file));
+  const settings = { permissions: { defaultMode: 'plan', deny: ['Read(private)'] }, effortLevel: 'low',
+    skipWebFetchPreflight: false, alwaysThinkingEnabled: false, env: { MY_TOOL: 'keep' } };
+  fs.writeFileSync(file, JSON.stringify(settings));
+  claude.writeClaudeConfig({ apiKey: 'fixture', baseUrl: 'https://example.invalid', model: 'test' });
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.equal(saved.env.ANTHROPIC_MODEL, 'test');
+  assert.equal(saved.env.MY_TOOL, 'keep');
+  claude.applyClaudeOfficialSubscription();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), settings);
+  for (const invalid of ['{', '[]', '{"env":false}']) {
+    fs.writeFileSync(file, invalid);
+    assert.throws(() => claude.applyClaudeOfficialSubscription());
+    assert.equal(fs.readFileSync(file, 'utf8'), invalid);
+  }
+});
+
+test('startup, inventory removal and shutdown leave external CLI routes and local proxies alone', async () => {
+  const state = new Map([['aiCliGateway.routeClaude', true], ['aiCliGateway.routeCodex', true]]);
+  const writes = [];
+  const upstream = require('../out/services/aiCliGatewayUpstream');
+  let live = { baseUrl: 'http://localhost:8123', apiKey: 'external', model: 'local' };
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+    './aiCliGatewayUpstream': upstream,
+    '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
+    './claudeCodeSettings': {
+      readClaudeConfig: () => live, writeClaudeConfig: config => { writes.push('claude'); live = config; },
+      applyClaudeOfficialSubscription: () => writes.push('subscription'),
+    },
+    './codexSettings': { readCodexConfigText: () => 'model="user-model"',
+      isCodexGatewayTakeoverConfig: () => false, getCodexRoutingSnapshot: () => ({ routedViaGateway: false }),
+      releaseCodexGatewayTakeover: () => writes.push('codex') },
+  });
+  const manager = Object.create(AiCliGatewayManager.prototype);
+  manager.context = { globalState: { get: key => state.get(key), update: async (k,v) => state.set(k,v) },
+    secrets: { delete: async () => {}, store: async () => {} } };
+  manager.initialize = async () => {};
+  manager.getProviders = () => [{ id: 'unused', apiKind: 'openai', baseUrl: 'https://example.invalid', apiKey: '', authMode: 'api' }];
+  manager.saveProviders = async () => {};
+  manager.codexLiveBackupCache = 'model="stale"';
+  manager.enableWithClaudeConfig = async () => writes.push('restart');
+  await manager.restoreIfEnabled();
+  assert.equal(manager.isRouteClaudeViaGateway(), false);
+  assert.equal(manager.isRouteCodexViaGateway(), false);
+  await manager.removeProvider('unused');
+  manager.restoreLiveConfigsBeforeShutdown();
+  assert.deepEqual(writes, []);
+  await manager.writeClaudeGateway(15721, live);
+  assert.equal(manager.ownsClaudeGateway(), true);
+  live = { ...live, apiKey: 'another-local-proxy' };
+  manager.restoreLiveConfigsBeforeShutdown();
+  assert.deepEqual(writes, ['claude']);
 });

@@ -8,23 +8,6 @@ export interface VSCodeAPI {
 }
 
 /**
- * 扩展发送到 Webview 的消息类型
- */
-export interface ExtensionMessage {
-  command: 'update' | 'initialData';
-  text?: string;
-  config?: InitConfig;
-}
-
-/**
- * Webview 发送到扩展的消息类型
- */
-export interface WebviewMessage {
-  command: 'save' | 'requestData';
-  content?: string;
-}
-
-/**
  * 环境模块配置
  */
 export interface EnvModuleConfig {

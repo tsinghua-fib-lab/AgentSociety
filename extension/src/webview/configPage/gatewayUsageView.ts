@@ -164,7 +164,7 @@ export function buildUsageChartSeries(
         {
           id: 'cost',
           label: t('claudeCodeConfig.usageEstCost'),
-          color: '#fa541c',
+          color: 'var(--as-coral, #d45741)',
           values: costValues,
         },
       ],
@@ -174,25 +174,25 @@ export function buildUsageChartSeries(
     {
       id: 'input',
       label: t('claudeCodeConfig.usageColInput'),
-      color: '#3785df',
+      color: 'var(--as-chart-blue, #3277b8)',
       values: aggregation.timeSeries.map((bucket) => bucket.inputTokens),
     },
     {
       id: 'output',
       label: t('claudeCodeConfig.usageColOutput'),
-      color: '#129e8b',
+      color: 'var(--as-teal, #007568)',
       values: aggregation.timeSeries.map((bucket) => bucket.outputTokens),
     },
     {
       id: 'cacheRead',
       label: t('claudeCodeConfig.usageCacheRead'),
-      color: '#9670de',
+      color: 'var(--as-coral, #d45741)',
       values: aggregation.timeSeries.map((bucket) => bucket.cacheReadTokens),
     },
     {
       id: 'cacheCreate',
       label: t('claudeCodeConfig.usageCacheCreation'),
-      color: '#e99c40',
+      color: 'var(--as-plum, #95609c)',
       values: aggregation.timeSeries.map((bucket) => bucket.cacheCreationTokens),
     },
   ].filter((item) => item.values.some((value) => value > 0));

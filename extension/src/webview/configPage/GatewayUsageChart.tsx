@@ -20,6 +20,13 @@ export interface GatewayUsageChartProps {
   valueFormatter?: (n: number) => string;
 }
 
+function seriesDash(id: string): string | undefined {
+  if (id === 'output') { return '7 4'; }
+  if (id === 'cacheRead') { return '2 4'; }
+  if (id === 'cacheCreate') { return '8 3 2 3'; }
+  return undefined;
+}
+
 function smoothPath(points: Array<{ x: number; y: number }>): string {
   if (points.length === 0) {
     return '';
@@ -67,10 +74,10 @@ export function GatewayUsageChart({
     return () => observer.disconnect();
   }, []);
   const hoverIndex = selected !== null && selected < labels.length ? selected : null;
-  const padL = 70;
+  const padL = 58;
   const padR = 26;
-  const padT = 18;
-  const padB = 42;
+  const padT = 12;
+  const padB = 34;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
   const bucketCount = Math.max(labels.length, 1);
@@ -174,7 +181,7 @@ export function GatewayUsageChart({
               <g key={item.id}>
                 <defs>
                   <linearGradient id={`${chartId}-${item.id}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={item.color} stopOpacity="0.16" />
+                    <stop offset="0%" stopColor={item.color} stopOpacity="0.11" />
                     <stop offset="100%" stopColor={item.color} stopOpacity="0" />
                   </linearGradient>
                 </defs>
@@ -183,7 +190,8 @@ export function GatewayUsageChart({
                   d={path}
                   fill="none"
                   stroke={item.color}
-                  strokeWidth={2.2}
+                  strokeWidth={2}
+                  strokeDasharray={seriesDash(item.id)}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
@@ -220,7 +228,9 @@ export function GatewayUsageChart({
           {hoverIndex !== null && <Text strong>{labels[hoverIndex]}</Text>}
           {series.map((item) => (
             <Space key={item.id} size={6}>
-              <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color, display: 'inline-block' }} />
+              <svg width="25" height="10" aria-hidden>
+                <path d="M1 5H24" stroke={item.color} strokeWidth={2} strokeDasharray={seriesDash(item.id)} strokeLinecap="round" />
+              </svg>
               <Text>{item.label}</Text>
               {hoverIndex !== null && <Text strong>{valueFormatter(item.values[hoverIndex])}</Text>}
             </Space>

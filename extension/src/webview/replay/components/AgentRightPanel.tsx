@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Empty, Flex, Modal, Pagination, Spin, Table, Typography } from 'antd';
-import { DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { GlobalOutlined, DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useReplay } from '../store';
 import type { ReplayDatasetInfo } from '../types';
 
@@ -18,7 +18,7 @@ function renderValue(value: any): React.ReactNode {
   }
   if (typeof value === 'object') {
     return (
-      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '11px' }}>
+      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '13px' }}>
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -88,9 +88,12 @@ export const AgentRightPanel: React.FC = () => {
   }, [replayDatasetRows, selectedDataset]);
 
   return (
-    <Flex vertical className="right-inner" style={{ padding: '12px' }}>
+    <Flex vertical className="replay-inspector">
       <Flex align="center" justify="space-between" style={{ marginBottom: '12px' }}>
-        <Title level={4} style={{ margin: 0 }}>{t('replay.rows.environment')}</Title>
+        <Flex gap={8} align="center">
+          <GlobalOutlined className="replay-section-icon" />
+          <Title level={4} style={{ margin: 0 }}>{t('replay.rows.environment')}</Title>
+        </Flex>
         {currentStepNumber !== undefined && (
           <Text type="secondary">{t('replay.left.step', { step: currentStepNumber })}</Text>
         )}
@@ -113,7 +116,7 @@ export const AgentRightPanel: React.FC = () => {
               <div key={dataset.dataset_id} className="right-card" style={{ marginBottom: '12px' }}>
                 <Flex align="center" justify="space-between" style={{ marginBottom: '8px' }}>
                   <div>
-                    <div style={{ fontWeight: 600, color: 'var(--as-accent-text)' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--as-strong-text)' }}>
                       {dataset.title || dataset.dataset_id}
                     </div>
                     <div className="right-card-meta">
@@ -121,7 +124,6 @@ export const AgentRightPanel: React.FC = () => {
                     </div>
                   </div>
                   <Button
-                    size="small"
                     icon={<DatabaseOutlined />}
                     onClick={() => openRawDataset(dataset)}
                   >
@@ -130,7 +132,7 @@ export const AgentRightPanel: React.FC = () => {
                 </Flex>
 
                 {dataset.description ? (
-                  <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '8px' }}>
+                  <div style={{ fontSize: '14px', color: 'var(--vscode-descriptionForeground)', marginBottom: '8px' }}>
                     {dataset.description}
                   </div>
                 ) : null}
@@ -139,7 +141,7 @@ export const AgentRightPanel: React.FC = () => {
                   <div className="right-empty">{t('replay.rows.noRow')}</div>
                 ) : (
                   <Flex vertical gap={8}>
-                    <div style={{ fontSize: '11px', color: 'var(--as-muted-text)' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--as-muted-text)' }}>
                       {t('replay.left.step', { step: String(row.step ?? '-') })} · {row.t ? new Date(String(row.t)).toLocaleString() : t('replay.rows.noTimestamp')}
                     </div>
                     {entries.length === 0 ? (
@@ -147,7 +149,7 @@ export const AgentRightPanel: React.FC = () => {
                     ) : (
                       entries.map(([key, value]) => (
                         <div key={key} className="right-info-card">
-                          <div style={{ fontSize: '11px', color: 'var(--as-muted-text)', marginBottom: '4px' }}>
+                          <div style={{ fontSize: '13px', color: 'var(--as-muted-text)', marginBottom: '4px' }}>
                             {getColumnLabel(dataset, key)}
                           </div>
                           <div className="right-card-content">{renderValue(value)}</div>
@@ -182,7 +184,7 @@ export const AgentRightPanel: React.FC = () => {
                 rowKey={(_, index) => `${selectedDataset.dataset_id}-${index ?? 0}`}
                 bordered
               />
-              <Flex justify="space-between" align="center">
+              <Flex wrap gap={8} justify="space-between" align="center">
                 <Button
                   icon={<ReloadOutlined />}
                   onClick={() => openRawDataset(selectedDataset, currentPage)}

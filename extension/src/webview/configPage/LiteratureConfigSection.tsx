@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Collapse, Typography } from 'antd';
+import { Typography } from 'antd';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type { ValidationState } from './types';
@@ -14,7 +14,6 @@ type Props = {
   onValidate: () => void;
   sectionRef: React.RefObject<HTMLDivElement | null>;
   children: React.ReactNode;
-  showIntro?: boolean;
 };
 
 export function LiteratureConfigSection({
@@ -25,17 +24,13 @@ export function LiteratureConfigSection({
   onValidate,
   sectionRef,
   children,
-  showIntro = true,
 }: Props) {
   return (
     <div ref={sectionRef} style={tabBodyStyle}>
-      {showIntro ? (
-        <Collapse size="small" style={{ marginBottom: 14 }} items={[{
-          key: 'intro', label: t('configPage.pageTabs.literatureIntroTitle'), children: t('configPage.pageTabs.literatureIntroBody'),
-        }]} />
-      ) : null}
-      {children}
-      <div style={{ marginTop: 12 }}>
+      <h2 className="as-literature-title">{t('configPage.pageTabs.literatureIntroTitle')}</h2>
+      <Typography.Paragraph type="secondary">{t('configPage.pageTabs.literatureIntroBody')}</Typography.Paragraph>
+      <div data-guide="reader" className="as-model-pair as-model-credentials">{children}</div>
+      <div>
         <ValidationAction
           t={t}
           palette={palette}
@@ -43,8 +38,6 @@ export function LiteratureConfigSection({
           disabledReason={disabledReason}
           onValidate={onValidate}
           label={t('configPage.literature.validateConfig')}
-          size="small"
-          primary={false}
         />
         {validationState.readerStatus && (
           <Typography.Paragraph role="status" type="secondary" style={{ margin: '8px 0 0', overflowWrap: 'anywhere' }}>

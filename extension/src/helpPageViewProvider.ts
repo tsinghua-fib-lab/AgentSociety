@@ -6,6 +6,7 @@
  */
 
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as path from 'path';
 import { getCurrentLanguageCode } from './i18n';
 
@@ -49,6 +50,7 @@ export class HelpPageViewProvider {
     this.panel = panel;
     this.extensionUri = context.extensionUri;
 
+    syncWebviewTheme(this.panel);
     this.updateWebviewContent();
 
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
@@ -180,7 +182,7 @@ Read the full guide on [ReadTheDocs](${rtdUrl}).
         }
     </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
     <div id="root"></div>
     <script nonce="${nonce}">window.__AS_LANG__ = ${JSON.stringify(htmlLang)}; window.HELP_CONTENT = ${jsonHelpContent};</script>
     <script nonce="${nonce}">window.RTD_URL = ${jsonRtdUrl};</script>

@@ -197,11 +197,17 @@
       "aiSocialScientist": [
         {
           "id": "projectStructureView",
-          "name": "%view.aiSocialScientist.projectStructureView.name%",
-          "when": "workspaceFolderCount > 0"
+          "name": "%view.aiSocialScientist.projectStructureView.name%"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "projectStructureView",
+        "when": "workspaceFolderCount == 0",
+        "contents": "%view.aiSocialScientist.projectStructureView.welcome%"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -360,6 +366,11 @@
         "title": "%command.aiSocialScientist.showGatewayUsage.title%"
       },
       {
+        "command": "aiSocialScientist.selectColorTheme",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.selectColorTheme.title%"
+      },
+      {
         "command": "aiSocialScientist.openConfigPage",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openConfigPage.title%",
@@ -483,6 +494,30 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "aiSocialScientist.startBackend",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "aiSocialScientist.restartBackend",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "aiSocialScientist.initProject",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "agentsociety.viewPrefillParams",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "aiSocialScientist.openReplay",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "aiSocialScientist.showGatewayUsage",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
           "command": "aiSocialScientist.experimentRepeat",
           "when": "false"
         },
@@ -516,7 +551,7 @@
         },
         {
           "command": "aiSocialScientist.viewStepsYaml",
-          "when": "false"
+          "when": "workspaceFolderCount > 0"
         },
         {
           "command": "aiSocialScientist.copyFilePath",
@@ -551,12 +586,8 @@
           "when": "false"
         },
         {
-          "command": "aiSocialScientist.selectAiChat",
-          "when": "false"
-        },
-        {
           "command": "aiSocialScientist.openClaudeCodeConfig",
-          "when": "false"
+          "when": "workspaceFolderCount > 0"
         },
         {
           "command": "aiSocialScientist.openHtmlReport",
@@ -607,9 +638,19 @@
           "group": "navigation@1"
         },
         {
-          "command": "aiSocialScientist.openWalkthrough",
+          "command": "aiSocialScientist.showGatewayUsage",
           "when": "view == projectStructureView && workspaceFolderCount > 0",
+          "group": "gateway@1"
+        },
+        {
+          "command": "aiSocialScientist.openWalkthrough",
+          "when": "view == projectStructureView",
           "group": "help@1"
+        },
+        {
+          "command": "aiSocialScientist.openHelpPage",
+          "when": "view == projectStructureView",
+          "group": "help@2"
         },
         {
           "command": "aiSocialScientist.exportWorkspaceZip",
@@ -636,17 +677,32 @@
         {
           "command": "aiSocialScientist.viewReplicationPlan",
           "when": "view == projectStructureView && viewItem =~ /^replicationBatch\\b/",
-          "group": "1_actions@2"
+          "group": "1_actions@1"
         },
         {
           "command": "aiSocialScientist.runReplicationBatch",
-          "when": "isWorkspaceTrusted && view == projectStructureView && viewItem =~ /^replicationBatch\\b/",
-          "group": "1_actions@1"
+          "when": "isWorkspaceTrusted && view == projectStructureView && viewItem =~ /\\brunnableBatch\\b/",
+          "group": "1_actions@2"
         },
         {
           "command": "aiSocialScientist.selectAiChat",
           "when": "view == projectStructureView && viewItem == aiChat",
           "group": "1_actions"
+        },
+        {
+          "command": "aiSocialScientist.openSkillSourcesSettings",
+          "when": "view == projectStructureView && viewItem == skillManagement",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "aiSocialScientist.openClaudeSkillSourcesSettings",
+          "when": "view == projectStructureView && viewItem == skillManagement",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "aiSocialScientist.viewStepsYaml",
+          "when": "view == projectStructureView && viewItem =~ /\\bstepsYaml\\b/",
+          "group": "1_actions@1"
         },
         {
           "command": "aiSocialScientist.openReplay",
@@ -660,17 +716,17 @@
         },
         {
           "command": "aiSocialScientist.deleteLiterature",
-          "when": "view == projectStructureView && viewItem =~ /^literatureFile/ && !(viewItem =~ /literatureIndex/)",
-          "group": "1_modification"
+          "when": "view == projectStructureView && viewItem =~ /^literatureFile\\b/",
+          "group": "9_delete"
         },
         {
           "command": "aiSocialScientist.renameLiterature",
-          "when": "view == projectStructureView && viewItem =~ /^literatureFile/ && !(viewItem =~ /literatureIndex/) && !(viewItem =~ /literatureBib/)",
+          "when": "view == projectStructureView && viewItem =~ /^literatureFile\\b/",
           "group": "1_modification"
         },
         {
           "command": "aiSocialScientist.viewLiteratureIndex",
-          "when": "view == projectStructureView && viewItem =~ /literatureRoot/",
+          "when": "view == projectStructureView && viewItem =~ /\\b(literatureRoot|literatureIndex)\\b/",
           "group": "1_literature@1"
         },
         {
@@ -771,6 +827,13 @@
             "VS Code Chat"
           ],
           "description": "%settings.preferredAiChat.description%"
+        },
+        "aiSocialScientist.colorTheme": {
+          "type": "string",
+          "scope": "application",
+          "default": "pine",
+          "enum": ["pine", "ocean", "iris", "clay", "vscode"],
+          "description": "%settings.colorTheme.description%"
         },
         "aiSocialScientist.language": {
           "type": "string",
@@ -970,7 +1033,7 @@
     "@ant-design/icons": "^6.3.4",
     "@ant-design/x": "^2.9.0",
     "@ant-design/x-markdown": "^2.10.0",
-    "@deck.gl/core": "^9.4.1",
+    "@deck.gl/core": "^9.4.2",
     "@deck.gl/layers": "^9.4.2",
     "@deck.gl/react": "^9.4.0",
     "@deck.gl/widgets": "^9.4.0",

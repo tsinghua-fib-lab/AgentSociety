@@ -53,10 +53,11 @@ export interface ValidationState {
 
 export interface WorkspaceInfo {
   hasWorkspace: boolean;
+  hasTopic?: boolean;
   workspacePath?: string;
   /** Relative path to the loaded .env file, e.g. agentsociety/.env */
   envFilePath?: string;
-  /** True after first successful LLM save (or wizard finish). Skip forced wizard. */
+  /** True after first successful LLM save (or wizard finish). Suppress the first-connection prompt. */
   hasCompletedInitialSetup?: boolean;
 }
 

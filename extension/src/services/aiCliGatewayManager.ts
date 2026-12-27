@@ -1,19 +1,15 @@
-import * as fs from 'fs';
 import { randomBytes } from 'crypto';
 import * as vscode from 'vscode';
 import type { ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
 import {
   getOrCreateGatewayAuthToken,
   buildLocalGatewayBaseUrl,
-  isLocalGatewayBaseUrl,
   type AiCliGatewayUpstream,
 } from './aiCliGatewayUpstream';
 import { AiCliGateway, type AiCliGatewayStatus, type GatewayLogEntry } from './aiCliGateway';
 import {
-  CLAUDE_SETTINGS_PATH,
   applyClaudeOfficialSubscription,
   readClaudeConfig,
-  readClaudeSettingsFile,
   writeClaudeConfig,
 } from './claudeCodeSettings';
 import {
@@ -57,13 +53,10 @@ import {
   getCodexRoutingSnapshot,
   getCodexOfficialLoginSnapshot,
   readCodexSubscriptionSession,
-  isCodexConfiguredByUser,
   isCodexGatewayTakeoverConfig,
   readCodexConfigText,
   releaseCodexGatewayTakeover,
-  shouldEnableCodexRouteByDefault,
   snapshotCodexLiveBackup,
-  stripCodexGatewayConfig,
   type CodexProviderPatch,
 } from './codexSettings';
 import {
@@ -109,7 +102,8 @@ const REMOTE_PRICING_STATE_KEY = 'aiCliGateway.remotePricing';
 const REMOTE_PRICING_FETCHED_AT_STATE_KEY = 'aiCliGateway.remotePricingFetchedAt';
 const FAILOVER_ENABLED_STATE_KEY = 'aiCliGateway.failoverEnabled';
 const ROUTE_CLAUDE_STATE_KEY = 'aiCliGateway.routeClaude';
-// 默认开标记(maybeEnableCodexRouteByDefault 写入,区别用户显式开)。
+const CLAUDE_CONNECTION_SECRET_KEY = 'aiCliGateway.claudeConnection.secret';
+// Older versions enabled Codex automatically. Only explicit routes survive migration.
 const ROUTE_CODEX_AUTO_STATE_KEY = 'aiCliGateway.routeCodex.auto';
 const ROUTE_CODEX_STATE_KEY = 'aiCliGateway.routeCodex';
 /** Pre-takeover ~/.codex/config.toml snapshot (cc-switch live backup). */
@@ -191,6 +185,7 @@ export class AiCliGatewayManager {
   private providersCache: AiCliProviderConfig[] = [];
   private storedUpstreamCache: AiCliGatewayUpstream | undefined;
   private codexLiveBackupCache: string | undefined;
+  private claudeGatewayConnection?: string;
   private readonly providerUsageCache = new ProviderUsageCache();
   // Process-local HMAC keeps credential-dependent cache keys opaque across sessions.
   private readonly providerUsageCacheSecret = randomBytes(32);
@@ -409,15 +404,11 @@ export class AiCliGatewayManager {
    * Matches cc-switch stop_with_restore / placeholder-guard behavior.
    */
   private async releaseCodexProxyTakeover(): Promise<void> {
-    const mode = releaseCodexGatewayTakeover(this.codexLiveBackupCache, () => {
-      this.rebuildCodexLiveFromActiveProvider();
-    });
-    await this.clearCodexLiveBackup();
-    this.log(
-      mode === 'backup'
-        ? 'Codex proxy off: restored pre-takeover config.toml backup'
-        : 'Codex proxy off: rebuilt config.toml from active provider'
-    );
+    if (this.codexLiveBackupCache === undefined && !getCodexRoutingSnapshot().routedViaGateway) { return; }
+    if (isCodexGatewayTakeoverConfig(readCodexConfigText())) {
+      releaseCodexGatewayTakeover(this.codexLiveBackupCache, () => this.rebuildCodexLiveFromActiveProvider());
+    }
+    if (this.codexLiveBackupCache !== undefined) { await this.clearCodexLiveBackup(); }
   }
 
   private rebuildCodexLiveFromActiveProvider(): void {
@@ -442,19 +433,16 @@ export class AiCliGatewayManager {
    * encrypted restore snapshot so the next activation can re-establish takeover.
    */
   private restoreLiveConfigsBeforeShutdown(): void {
-    const codexRouting = getCodexRoutingSnapshot();
-    if (codexRouting.routedViaGateway || this.codexLiveBackupCache !== undefined) {
+    if (this.isRouteCodexViaGateway() && isCodexGatewayTakeoverConfig(readCodexConfigText())) {
       releaseCodexGatewayTakeover(this.codexLiveBackupCache, () => {
         this.rebuildCodexLiveFromActiveProvider();
       });
     }
 
-    if (isLocalGatewayBaseUrl(readClaudeConfig().baseUrl)) {
+    if (this.ownsClaudeGateway()) {
       const active = this.getActiveClaudeProvider();
-      if (active && isOfficialSubscriptionProvider(active)) {
-        applyClaudeOfficialSubscription(active.permissionMode);
-      } else if (active && this.isAnthropicProvider(active) && this.providerHasApiUpstream(active)) {
-        writeClaudeConfig(this.providerToClaudeConfig(active));
+      if (active && this.providerHasApiUpstream(active)) {
+        writeClaudeConfig({ ...this.providerToClaudeConfig(active), permissionMode: '' });
       } else {
         applyClaudeOfficialSubscription();
       }
@@ -473,7 +461,7 @@ export class AiCliGatewayManager {
     if (!this.isRouteClaudeViaGateway()) {
       return false;
     }
-    return isLocalGatewayBaseUrl(readClaudeConfig().baseUrl);
+    return this.ownsClaudeGateway();
   }
 
   async setGatewayRoute(target: 'claude' | 'codex', enabled: boolean): Promise<AiCliGatewayPublicStatus> {
@@ -491,16 +479,9 @@ export class AiCliGatewayManager {
       target === 'claude' ? ROUTE_CLAUDE_STATE_KEY : ROUTE_CODEX_STATE_KEY,
       enabled
     );
-    if (target === 'codex') {
-      await this.context.globalState.update(ROUTE_CODEX_AUTO_STATE_KEY, false);
-    }
 
     if (!this.isRouteClaudeViaGateway() && !this.isRouteCodexViaGateway()) {
-      const activeAnthropic = this.getActiveAnthropicProvider();
-      const config = activeAnthropic
-        ? this.providerToClaudeConfig(activeAnthropic)
-        : readClaudeConfig();
-      return this.disableAndRestoreDirect(config);
+      return this.disableAndRestoreDirect();
     }
 
     const anthropic = this.getAnthropicProviderForGateway();
@@ -530,21 +511,6 @@ export class AiCliGatewayManager {
 
   private async persistEnabled(enabled: boolean): Promise<void> {
     await this.context.globalState.update(ENABLED_STATE_KEY, enabled);
-  }
-
-  resolveUpstreamFromClaudeForm(config: ClaudeCodeConfigValues): AiCliGatewayUpstream {
-    const apiKey = config.apiKey.trim();
-    let baseUrl = config.baseUrl.trim();
-    if (isLocalGatewayBaseUrl(baseUrl)) {
-      const stored = this.getStoredUpstream();
-      if (stored?.baseUrl && stored.apiKey) {
-        return stored;
-      }
-    }
-    if (!baseUrl && apiKey) {
-      baseUrl = resolveProviderBaseUrl('', 'anthropic');
-    }
-    return { baseUrl, apiKey };
   }
 
   private normalizeProvider(provider: AiCliProviderConfig): AiCliProviderConfig {
@@ -588,6 +554,7 @@ export class AiCliGatewayManager {
 
       const secretBackup = await this.context.secrets.get(CODEX_LIVE_BACKUP_SECRET_KEY);
       this.codexLiveBackupCache = secretBackup;
+      this.claudeGatewayConnection = await this.context.secrets.get(CLAUDE_CONNECTION_SECRET_KEY);
 
       const secretProxy = await this.context.secrets.get(OUTBOUND_PROXY_SECRET_KEY);
       if (secretProxy) {
@@ -603,32 +570,13 @@ export class AiCliGatewayManager {
     if (!this.codexLoginRefreshed) {
       this.codexLoginRefreshed = true;
       this.codexLoginSnapshot = await detectCodexOfficialLogin();
-      await this.yieldCodexRouteToOfficialLoginIfNeeded();
     }
   }
 
-  /** 官方登录出现且 codex 路由是「默认开」(非用户显式)时,自动让位:
-   *  关路由、恢复官方订阅配置。用户显式开过(手动 toggle)则绝不动。 */
-  private async yieldCodexRouteToOfficialLoginIfNeeded(): Promise<void> {
-    const autoEnabled = this.context.globalState.get<boolean>(ROUTE_CODEX_AUTO_STATE_KEY, false);
-    if (!autoEnabled || !this.codexLoginSnapshot.present) {
-      return;
-    }
-    await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
-    await this.context.globalState.update(ROUTE_CODEX_AUTO_STATE_KEY, false);
-    if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-      await this.releaseCodexProxyTakeover();
-    } else {
-      applyCodexOfficialSubscription();
-    }
-    this.log('Codex official login detected; auto-enabled gateway route yielded back to subscription');
-  }
-
-  async refreshCodexOfficialLogin(options?: { preserveRoute?: boolean }): Promise<AiCliGatewayPublicStatus> {
+  async refreshCodexOfficialLogin(): Promise<AiCliGatewayPublicStatus> {
     await this.secretsReady;
     this.codexLoginSnapshot = await detectCodexOfficialLogin();
     this.codexLoginRefreshed = true;
-    if (!options?.preserveRoute) { await this.yieldCodexRouteToOfficialLoginIfNeeded(); }
     return this.getPublicStatus();
   }
 
@@ -744,11 +692,7 @@ export class AiCliGatewayManager {
       adjusted.push('claude');
     }
     if (this.isRouteCodexViaGateway() && !this.getOpenAiProviderForGateway()) {
-      // undefined = "no explicit choice" (key deleted) so the default-on probe in
-      // maybeEnableCodexRouteByDefault can still fire later. A system force-off
-      // must NOT be recorded as a user decision. Claude (:725) keeps writing
-      // false — out of scope for the codex default-on feature.
-      await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
+      await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, false);
       adjusted.push('codex');
     }
     return adjusted;
@@ -758,9 +702,6 @@ export class AiCliGatewayManager {
     const adjusted = await this.syncGatewayRoutesWithProviders();
     const routeClaude = this.isRouteClaudeViaGateway();
     const routeCodex = this.isRouteCodexViaGateway();
-    // Never auto-enable routes HERE — the Codex default-on probe runs when a
-    // Codex provider is activated (applyActiveCodexProvider), not on Claude-only
-    // enable paths. Users must flip the Claude switch themselves.
     if (!routeClaude && !routeCodex) {
       throw new Error('gateway_no_route_selected');
     }
@@ -796,7 +737,7 @@ export class AiCliGatewayManager {
       return this.providerToClaudeConfig(active);
     }
     const live = readClaudeConfig();
-    if (!isLocalGatewayBaseUrl(live.baseUrl)) {
+    if (!this.ownsClaudeGateway()) {
       return live;
     }
     const upstream = this.getStoredUpstream();
@@ -810,31 +751,23 @@ export class AiCliGatewayManager {
     };
   }
 
-  private buildClaudeLiveConfig(
-    port: number,
-    config: ClaudeCodeConfigValues
-  ): ClaudeCodeConfigValues {
-    return {
-      ...config,
-      baseUrl: buildLocalGatewayBaseUrl(port),
-      apiKey: getOrCreateGatewayAuthToken(),
-    };
+  // Other proxies use loopback too. Match the connection we installed, even
+  // after a host restart, without putting credentials in VS Code globalState.
+  private ownsClaudeGateway(): boolean {
+    if (!this.claudeGatewayConnection) { return false; }
+    const live = readClaudeConfig();
+    return this.claudeGatewayConnection === JSON.stringify([live.baseUrl, live.apiKey]);
   }
 
-  private ensureGatewayDiscoveryEnv(): void {
-    const settings = readClaudeSettingsFile();
-    const env = { ...((settings.env as Record<string, string> | undefined) ?? {}) };
-    env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = '1';
-    const updated = { ...settings, env };
-    const json = JSON.stringify(updated, null, 2);
-    const tmpPath = CLAUDE_SETTINGS_PATH + '.tmp';
-    fs.writeFileSync(tmpPath, json, 'utf-8');
-    try {
-      fs.chmodSync(tmpPath, 0o600);
-    } catch {
-      /* ignore */
+  private async writeClaudeGateway(port: number, config: ClaudeCodeConfigValues): Promise<void> {
+    const baseUrl = buildLocalGatewayBaseUrl(port);
+    const apiKey = getOrCreateGatewayAuthToken();
+    const connection = JSON.stringify([baseUrl, apiKey]);
+    if (connection !== this.claudeGatewayConnection) {
+      await this.context.secrets.store(CLAUDE_CONNECTION_SECRET_KEY, connection);
+      this.claudeGatewayConnection = connection;
     }
-    fs.renameSync(tmpPath, CLAUDE_SETTINGS_PATH);
+    writeClaudeConfig({ ...config, baseUrl, apiKey }, true);
   }
 
   async enableWithClaudeConfig(config: ClaudeCodeConfigValues): Promise<AiCliGatewayPublicStatus> {
@@ -890,20 +823,24 @@ export class AiCliGatewayManager {
       (anthropicProvider ? this.providerToClaudeConfig(anthropicProvider) : readClaudeConfig());
 
     if (routeClaude && gatewayStatus.running && gatewayStatus.port) {
-      writeClaudeConfig(this.buildClaudeLiveConfig(gatewayStatus.port, claudeConfig));
-      this.ensureGatewayDiscoveryEnv();
-    } else if (isLocalGatewayBaseUrl(readClaudeConfig().baseUrl)) {
+      await this.writeClaudeGateway(gatewayStatus.port, claudeConfig);
+    } else if (this.ownsClaudeGateway()) {
       // Only rewrite Claude when leaving gateway — never while only Codex is on.
       const activeAnthropic = this.getActiveAnthropicProvider();
       if (activeAnthropic && isOfficialSubscriptionProvider(activeAnthropic)) {
         applyClaudeOfficialSubscription(activeAnthropic.permissionMode);
-      } else if (anthropicProvider && this.isAnthropicProvider(anthropicProvider)) {
+      } else if (anthropicProvider) {
         const direct = this.providerToClaudeConfig(anthropicProvider);
-        writeClaudeConfig(direct);
+        writeClaudeConfig({ ...direct, permissionMode: '' });
         await this.persistUpstream(this.providerToGatewayUpstream(anthropicProvider));
       } else {
         applyClaudeOfficialSubscription();
       }
+    }
+
+    if (!routeClaude && this.claudeGatewayConnection) {
+      await this.context.secrets.delete(CLAUDE_CONNECTION_SECRET_KEY);
+      this.claudeGatewayConnection = undefined;
     }
 
     if (routeCodex && gatewayStatus.running && gatewayStatus.port) {
@@ -912,17 +849,11 @@ export class AiCliGatewayManager {
         await this.projectCodexProviderLive(openaiActive, gatewayStatus.port);
         this.log(`Codex gateway config applied on port ${gatewayStatus.port}`);
       } else {
-        // undefined = "no explicit choice" — see syncGatewayRoutesWithProviders.
-        await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
+        await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, false);
         await this.releaseCodexProxyTakeover();
         this.log('Codex gateway route disabled: active provider has no resolvable model');
       }
-    } else if (
-      getCodexRoutingSnapshot().routedViaGateway ||
-      this.codexLiveBackupCache !== undefined
-    ) {
-      // Only release when live is still takeover or a pre-takeover backup exists.
-      // Avoid repeatedly rebuilding from the active API provider on every sync.
+    } else {
       await this.releaseCodexProxyTakeover();
     }
 
@@ -932,22 +863,10 @@ export class AiCliGatewayManager {
     this.syncFailoverToGateway();
   }
 
-  async disableAndRestoreDirect(config: ClaudeCodeConfigValues): Promise<AiCliGatewayPublicStatus> {
-    const upstream = this.resolveUpstreamFromClaudeForm(config);
+  private async disableAndRestoreDirect(): Promise<AiCliGatewayPublicStatus> {
     await this.gateway.stop();
-    await this.releaseCodexProxyTakeover();
-    if (upstream.baseUrl && upstream.apiKey) {
-      writeClaudeConfig({
-        ...config,
-        // Keep the raw /v1 upstream in storage, but write Claude a base it can
-        // actually append /v1/messages to (see claudeSettingsBaseUrl).
-        baseUrl: claudeSettingsBaseUrl(upstream.baseUrl),
-        apiKey: upstream.apiKey,
-      });
-      await this.persistUpstream(upstream);
-    }
+    await this.applyGatewayRoutes();
     await this.persistEnabled(false);
-    this.log('Gateway disabled; Claude restored to upstream; Codex released from proxy takeover');
     return this.getPublicStatus();
   }
 
@@ -961,12 +880,32 @@ export class AiCliGatewayManager {
 
   async restoreIfEnabled(): Promise<void> {
     await this.initialize();
+    // A user can change either CLI while the extension is closed. Resume only
+    // our own gateway or the direct settings we left on a clean shutdown.
+    const state = this.context.globalState;
+    if (state.get(ROUTE_CODEX_AUTO_STATE_KEY)) {
+      await state.update(ROUTE_CODEX_STATE_KEY, false);
+      await state.update(ROUTE_CODEX_AUTO_STATE_KEY, undefined);
+    }
+    if (this.isRouteCodexViaGateway()) {
+      const text = readCodexConfigText();
+      if (!isCodexGatewayTakeoverConfig(text) && text !== this.codexLiveBackupCache) {
+        await state.update(ROUTE_CODEX_STATE_KEY, false);
+      }
+    }
+    if (this.isRouteClaudeViaGateway() && !this.ownsClaudeGateway()) {
+      const live = readClaudeConfig();
+      const active = this.getActiveClaudeProvider();
+      const direct = active && this.providerToClaudeConfig(active);
+      if (!direct || !live.apiKey || live.apiKey !== direct.apiKey || live.baseUrl !== direct.baseUrl ||
+          live.model !== direct.model) {
+        await state.update(ROUTE_CLAUDE_STATE_KEY, false);
+      }
+    }
     const routeClaude = this.isRouteClaudeViaGateway();
     const routeCodex = this.isRouteCodexViaGateway();
     if (!routeClaude && !routeCodex) {
-      if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-        await this.releaseCodexProxyTakeover();
-      }
+      await this.releaseCodexProxyTakeover();
       await this.persistEnabled(false);
       return;
     }
@@ -977,16 +916,14 @@ export class AiCliGatewayManager {
     try {
       await this.enableWithClaudeConfig(config);
     } catch (error) {
-      if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-        await this.releaseCodexProxyTakeover();
-      }
+      await this.releaseCodexProxyTakeover();
       // Start failed: never leave Claude pointed at a dead local gateway URL.
-      if (isLocalGatewayBaseUrl(readClaudeConfig().baseUrl)) {
+      if (this.ownsClaudeGateway()) {
         await this.applyGatewayRoutes();
       }
       // Keep UI/state aligned with direct configs after a failed restart.
       await this.context.globalState.update(ROUTE_CLAUDE_STATE_KEY, false);
-      await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
+      await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, false);
       await this.persistEnabled(false);
       throw error;
     }
@@ -1036,7 +973,7 @@ export class AiCliGatewayManager {
   async addProvider(
     provider: Omit<AiCliProviderConfig, 'id' | 'activeClaude' | 'activeCodex' | 'failoverClaude' | 'failoverCodex'> &
       Partial<Pick<AiCliProviderConfig, 'activeClaude' | 'activeCodex' | 'failoverClaude' | 'failoverCodex'>>,
-    options?: { liveApply?: 'full' | 'inventory' | 'none' }
+    options?: { inventoryOnly: boolean }
   ): Promise<AiCliProviderConfig> {
     await this.initialize();
     const providers = this.getProviders();
@@ -1066,44 +1003,22 @@ export class AiCliGatewayManager {
       }
     }
     await this.saveProviders(providers);
-    await this.applyProviderAfterSave(entry, options?.liveApply ?? 'full');
+    if (!options?.inventoryOnly) { await this.applyProviderAfterSave(entry); }
     return entry;
   }
 
   async removeProvider(id: string): Promise<void> {
     await this.initialize();
-    let providers = this.getProviders().filter((p) => p.id !== id);
-    const claudeProviders = providers.filter((p) => this.providerHasCredentials(p));
-    const codexProviders = providers.filter((p) => providerEligibleForRoleUpstream(p, 'codex'));
-    if (claudeProviders.length > 0 && !claudeProviders.some((p) => p.activeClaude)) {
-      providers = providers.map((p) =>
-        p.id === claudeProviders[0].id ? { ...p, activeClaude: true } : p
-      );
-    }
-    if (codexProviders.length > 0 && !codexProviders.some((p) => p.activeCodex)) {
-      providers = providers.map((p) =>
-        p.id === codexProviders[0].id ? { ...p, activeCodex: true } : p
-      );
-    }
-    await this.saveProviders(providers);
-    const activeClaude = providers.find((p) => p.activeClaude);
-    if (activeClaude) {
-      await this.applyActiveClaudeProvider(activeClaude);
-    } else {
-      applyClaudeOfficialSubscription();
-    }
-    const activeCodex = providers.find((p) => p.activeCodex);
-    if (activeCodex) {
-      await this.applyActiveCodexProvider(activeCodex);
-    } else {
-      applyCodexOfficialSubscription();
-    }
-    if (!this.isRouteClaudeViaGateway() && !this.isRouteCodexViaGateway()) {
-      await this.gateway.stop();
-      await this.persistEnabled(false);
-    } else if (this.gateway.getStatus().running) {
-      await this.applyGatewayRoutes();
-    }
+    const providers = this.getProviders();
+    const removed = providers.find((p) => p.id === id);
+    if (!removed) { return; }
+    const routedClaude = removed.activeClaude && this.isRouteClaudeViaGateway();
+    const routedCodex = removed.activeCodex && this.isRouteCodexViaGateway();
+    // Deleting an inventory item must not activate a replacement or reset
+    // either client's direct connection.
+    if (routedClaude) { await this.setGatewayRoute('claude', false); }
+    if (routedCodex) { await this.setGatewayRoute('codex', false); }
+    await this.saveProviders(providers.filter((p) => p.id !== id));
   }
 
   async upsertImportedGatewayProvider(
@@ -1145,19 +1060,19 @@ export class AiCliGatewayManager {
       ...settings, name: existing?.name ?? draft.name,
       activeClaude: targets.claude || existing?.activeClaude || false,
       activeCodex: targets.codex || existing?.activeCodex || false,
-      permissionMode: readClaudeConfig().permissionMode,
+      permissionMode: existing?.permissionMode ?? readClaudeConfig().permissionMode,
     } as Omit<AiCliProviderConfig, 'id' | 'failoverClaude' | 'failoverCodex'>;
     const provider = existing
-      ? await this.updateProvider(existing.id, payload, { liveApply: 'none' })
-      : await this.addProvider(payload, { liveApply: 'none' });
-    await this.applyProviderInventoryOnly(provider, targets);
+      ? await this.updateProvider(existing.id, payload, { inventoryOnly: true })
+      : await this.addProvider(payload, { inventoryOnly: true });
+    await this.applyImportedClients(provider, targets);
     return provider;
   }
 
   async updateProvider(
     id: string,
     patch: Partial<AiCliProviderConfig>,
-    options?: { liveApply?: 'full' | 'inventory' | 'none' }
+    options?: { inventoryOnly: boolean }
   ): Promise<AiCliProviderConfig> {
     await this.initialize();
     const providers = this.getProviders();
@@ -1178,23 +1093,11 @@ export class AiCliGatewayManager {
       }
     }
     await this.saveProviders(providers);
-    await this.applyProviderAfterSave(next, options?.liveApply ?? 'full');
+    if (!options?.inventoryOnly) { await this.applyProviderAfterSave(next); }
     return next;
   }
 
-  /**
-   * Persist inventory + write CLI config files.
-   * `inventory` skips starting/reconciling the local gateway (used by Web import so Confirm cannot hang).
-   */
-  private async applyProviderAfterSave(
-    provider: AiCliProviderConfig,
-    liveApply: 'full' | 'inventory' | 'none'
-  ): Promise<void> {
-    if (liveApply === 'none') { return; }
-    if (liveApply === 'inventory') {
-      await this.applyProviderInventoryOnly(provider);
-      return;
-    }
+  private async applyProviderAfterSave(provider: AiCliProviderConfig): Promise<void> {
     if (provider.activeClaude) {
       await this.applyActiveClaudeProvider(provider);
     }
@@ -1203,10 +1106,11 @@ export class AiCliGatewayManager {
     }
   }
 
-  private async applyProviderInventoryOnly(provider: AiCliProviderConfig, targets = { claude: provider.activeClaude, codex: provider.activeCodex }): Promise<void> {
+  private async applyImportedClients(provider: AiCliProviderConfig, targets: { claude: boolean; codex: boolean }): Promise<void> {
+    if (!targets.claude && !targets.codex) { return; }
     const normalized = this.normalizeProvider(provider);
     if (targets.claude) {
-      writeClaudeConfig(this.providerToClaudeConfig(normalized));
+      writeClaudeConfig({ ...this.providerToClaudeConfig(normalized), permissionMode: readClaudeConfig().permissionMode });
       await this.persistUpstream(this.providerToGatewayUpstream(normalized));
     }
     if (targets.codex) {
@@ -1243,54 +1147,14 @@ export class AiCliGatewayManager {
     return this.getPublicStatus();
   }
 
-  /**
-   * One-shot default: route Codex via the local gateway when the user never made
-   * an explicit choice (state key undefined) and has no own Codex setup (no
-   * user-authored provider config, no official OAuth login, no API-key-only
-   * auth.json). An explicit toggle or a value persisted by an older build always
-   * wins. Reads are synchronous up to the final state write — do not add awaits
-   * in between (e.g. detectCodexOfficialLogin).
-   */
-  private async maybeEnableCodexRouteByDefault(provider: AiCliProviderConfig): Promise<boolean> {
-    const explicitlySet =
-      this.context.globalState.get<boolean>(ROUTE_CODEX_STATE_KEY) !== undefined
-      // 默认开的(我们写的)不算用户显式选择——官方登录出现时可让位。
-      && !this.context.globalState.get<boolean>(ROUTE_CODEX_AUTO_STATE_KEY, false);
-    const fileLogin = getCodexOfficialLoginSnapshot();
-    const shouldEnable = shouldEnableCodexRouteByDefault({
-      explicitlySet,
-      userConfigured: isCodexConfiguredByUser(),
-      officialLoginPresent:
-        fileLogin.present ||
-        fileLogin.storeHint === 'api_key_only' ||
-        this.codexLoginSnapshot.present,
-      hasEligibleProvider:
-        providerEligibleForRoleUpstream(provider, 'codex') &&
-        Boolean(this.resolveCodexProviderModel(provider)),
-    });
-    if (!shouldEnable) {
-      return false;
-    }
-    await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, true);
-    // 标记为默认开(非用户显式):后续检测到 codex 官方登录出现时,
-    // 自动让位并恢复官方订阅配置(2026-11-06:用户反馈场景——先装扩展
-    // 后 codex login,官方登录被 gateway 接管,恢复麻烦)。
-    await this.context.globalState.update(ROUTE_CODEX_AUTO_STATE_KEY, true);
-    this.log('Codex proxy enabled by default (no user-owned Codex config found)');
-    return true;
-  }
-
   private async applyActiveCodexProvider(provider: AiCliProviderConfig): Promise<AiCliGatewayPublicStatus> {
     const normalized = this.normalizeProvider(provider);
     const enabled = this.context.globalState.get<boolean>(ENABLED_STATE_KEY, false);
     if (isOfficialSubscriptionProvider(normalized) && normalized.apiKind === 'openai') {
       if (this.isRouteCodexViaGateway()) {
-        // undefined = "no explicit choice" — see syncGatewayRoutesWithProviders.
-        await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
+        await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, false);
       }
-      if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-        await this.releaseCodexProxyTakeover();
-      }
+      await this.releaseCodexProxyTakeover();
       applyCodexOfficialSubscription();
       this.log('Codex official subscription: cleared AgentSociety proxy blocks; run codex login if needed');
       if (enabled || this.gateway.getStatus().running) {
@@ -1298,35 +1162,15 @@ export class AiCliGatewayManager {
       }
       return this.getPublicStatus();
     }
-    // Default-on once when the user has no own Codex setup and made no explicit
-    // choice; an explicit toggle always wins. Direct projection when proxy off;
-    // gateway when already on.
-    const autoEnabled = await this.maybeEnableCodexRouteByDefault(normalized);
     if (this.isRouteCodexViaGateway()) {
-      try {
-        if (!this.gateway.getStatus().running) {
-          const anthropic = this.getAnthropicProviderForGateway();
-          const config = anthropic
-            ? this.providerToClaudeConfig(anthropic)
-            : readClaudeConfig();
-          return await this.enableWithClaudeConfig(config);
-        }
-        await this.applyGatewayRoutes();
-        return this.getPublicStatus();
-      } catch (error) {
-        if (!autoEnabled) {
-          throw error;
-        }
-        // An automatic default must not fail the surrounding save/import flow:
-        // revert the premature default and keep Codex on the direct projection.
-        const message = error instanceof Error ? error.message : String(error);
-        this.log(`Codex proxy default-on failed to start the gateway: ${message}`);
-        await this.context.globalState.update(ROUTE_CODEX_STATE_KEY, undefined);
+      if (!this.gateway.getStatus().running) {
+        const anthropic = this.getAnthropicProviderForGateway();
+        return this.enableWithClaudeConfig(anthropic ? this.providerToClaudeConfig(anthropic) : readClaudeConfig());
       }
+      await this.applyGatewayRoutes();
+      return this.getPublicStatus();
     }
-    if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-      await this.releaseCodexProxyTakeover();
-    }
+    await this.releaseCodexProxyTakeover();
     await this.projectCodexProviderLive(normalized, undefined);
     return this.getPublicStatus();
   }
@@ -1406,8 +1250,7 @@ export class AiCliGatewayManager {
         throw new Error('no_claude_provider');
       }
       const claudeConfig = this.providerToClaudeConfig(anthropicProvider);
-      writeClaudeConfig(this.buildClaudeLiveConfig(gatewayStatus.port, claudeConfig));
-      this.ensureGatewayDiscoveryEnv();
+      await this.writeClaudeGateway(gatewayStatus.port, claudeConfig);
     } else {
       const active = this.getActiveClaudeProvider();
       if (!active || !this.isAnthropicProvider(active)) {
@@ -1443,11 +1286,7 @@ export class AiCliGatewayManager {
       }
       await this.projectCodexProviderLive(openaiActive, gatewayStatus.port);
     } else {
-      if (getCodexRoutingSnapshot().routedViaGateway || this.codexLiveBackupCache !== undefined) {
-        await this.releaseCodexProxyTakeover();
-      } else {
-        stripCodexGatewayConfig();
-      }
+      await this.releaseCodexProxyTakeover();
       const active = this.getActiveCodexProvider();
       if (!active) {
         throw new Error('no_codex_provider');

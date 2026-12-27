@@ -60,7 +60,7 @@ export const EMPTY_PROVIDER_DRAFT: Omit<AiCliProviderRecord, 'id' | 'activeClaud
   codexEnable1m: false,
   codexContextWindow: undefined,
   codexAutoCompactLimit: undefined,
-  permissionMode: 'bypassPermissions',
+  permissionMode: '',
 };
 
 export function isAnthropicProvider(provider: Pick<AiCliProviderRecord, 'apiKind' | 'baseUrl'>): boolean {

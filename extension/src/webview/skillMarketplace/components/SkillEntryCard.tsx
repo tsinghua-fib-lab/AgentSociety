@@ -14,6 +14,7 @@ export type SkillEntryCardProps = {
   icon?: React.ReactNode;
   accent?: string;
   actions?: React.ReactNode;
+  headerAction?: React.ReactNode;
   children?: React.ReactNode;
   hoverable?: boolean;
   style?: React.CSSProperties;
@@ -26,7 +27,7 @@ export function versionTag(version?: string): React.ReactNode {
   }
   const label = raw.startsWith('v') ? raw : `v${raw}`;
   return (
-    <Tag style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>
+    <Tag style={{ margin: 0, fontSize: 13, lineHeight: '18px' }}>
       {label}
     </Tag>
   );
@@ -40,8 +41,9 @@ export function SkillEntryCard({
   icon,
   accent,
   actions,
+  headerAction,
   children,
-  hoverable = true,
+  hoverable = false,
   style,
 }: SkillEntryCardProps) {
   const badgeAccent = accent ?? palette.linkForeground;
@@ -50,8 +52,7 @@ export function SkillEntryCard({
     <ListCard
       palette={palette}
       hoverable={hoverable}
-      accent={accent}
-      style={{ minWidth: 0, alignSelf: 'start', marginBottom: 0, ...style }}
+      style={{ minWidth: 0, marginBottom: 0, boxShadow: 'none', borderColor: 'transparent', ...style }}
     >
       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
         {icon ? <span style={iconBadgeStyle(badgeAccent)}>{icon}</span> : null}
@@ -68,11 +69,11 @@ export function SkillEntryCard({
               <Title
                 level={5}
                 title={typeof title === 'string' ? title : undefined}
-                style={{ margin: 0, fontSize: 15, lineHeight: '22px', height: 22, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ margin: 0, fontSize: 15, lineHeight: '22px', overflowWrap: 'anywhere' }}
               >
                 {title}
               </Title>
-              <div style={{ height: 26, marginTop: 6 }}>
+              <div style={{ marginTop: tags ? 6 : 0 }}>
                 {tags ? <Popover classNames={{ root: 'as-skill-label-popover' }} content={<Space size={[4, 4]} wrap style={{ maxWidth: 'min(320px, calc(100vw - 64px))' }}>{tags}</Space>} trigger={['hover', 'focus']}>
                   <div className="as-skill-labels" tabIndex={0} style={{ maxHeight: 24, overflow: 'hidden' }}>
                     <Space size={[4, 4]} wrap>{tags}</Space>
@@ -80,19 +81,22 @@ export function SkillEntryCard({
                 </Popover> : null}
               </div>
             </div>
+            {headerAction}
           </div>
             <Paragraph
               type="secondary"
               ellipsis={{ rows: 3, tooltip: typeof description === 'string' ? description : undefined }}
-              style={{ margin: '10px 0 0', minHeight: 60, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}
+              style={{ margin: '10px 0 0', fontSize: 14, lineHeight: '22px', overflowWrap: 'anywhere' }}
             >
               {description}
             </Paragraph>
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minHeight: 28, marginTop: 10 }}>
-        {actions ? <Space wrap size={4} style={{ justifyContent: 'flex-end', minWidth: 0 }}>{actions}</Space> : null}
-      </div>
+      {actions && (
+        <Space wrap size={6} style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+          {actions}
+        </Space>
+      )}
       {children ? <div style={{ marginTop: 8 }}>{children}</div> : null}
     </ListCard>
   );

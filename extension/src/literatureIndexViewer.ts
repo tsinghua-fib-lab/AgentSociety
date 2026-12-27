@@ -7,6 +7,7 @@
  */
 
 import * as vscode from 'vscode';
+import { viewerStyles } from './viewerUi';
 import * as fs from 'fs';
 import * as path from 'path';
 import { filePathToAtReference } from './atReference';
@@ -46,11 +47,11 @@ interface LiteratureIndex {
   version?: string;
   created_at?: string;
   updated_at?: string;
-  entries?: LiteratureEntry[];
+  entries: LiteratureEntry[];
 }
 
 export class LiteratureIndexViewer {
-  private static currentPanel: vscode.WebviewPanel | undefined;
+  private static current?: { panel: vscode.WebviewPanel; filePath: string; entries: LiteratureEntry[] };
 
   private static safeWorkspacePath(workspaceRoot: string, filePath: string): string | undefined {
     const candidatePath = path.isAbsolute(filePath)
@@ -63,7 +64,11 @@ export class LiteratureIndexViewer {
 
   private static reloadIndex(indexPath: string): LiteratureIndex {
     const content = fs.readFileSync(indexPath, 'utf-8');
-    return JSON.parse(content) as LiteratureIndex;
+    const data = JSON.parse(content) as LiteratureIndex;
+    if (!Array.isArray(data?.entries) || data.entries.some(entry => !entry || typeof entry !== 'object')) {
+      throw new Error(isExtensionZh() ? '请检查文献索引中的 entries 列表。' : 'Check the entries list in the literature index.');
+    }
+    return data;
   }
 
   private static refreshPanel(panel: vscode.WebviewPanel, indexPath: string): void {
@@ -418,25 +423,25 @@ export class LiteratureIndexViewer {
     // 读取 JSON 文件
     let data: LiteratureIndex;
     try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      data = JSON.parse(content);
+      data = this.reloadIndex(filePath);
     } catch (error: any) {
       const isZh = isExtensionZh();
       vscode.window.showErrorMessage(isZh ? `无法读取文献索引: ${error.message}` : `Could not read literature index: ${error.message}`);
       return;
     }
 
-    // 如果已有面板，复用它
-    if (this.currentPanel) {
-      this.currentPanel.reveal(vscode.ViewColumn.One);
-      this.updateWebview(this.currentPanel, data, filePath);
+    // 消息处理函数绑定到索引路径，切换文件时不能复用旧面板。
+    if (this.current?.filePath === filePath) {
+      this.current.panel.reveal(vscode.ViewColumn.One);
+      this.updateWebview(this.current.panel, data, filePath);
       return;
     }
+    this.current?.panel.dispose();
 
     // 创建新的 webview 面板
     const panel = vscode.window.createWebviewPanel(
       'literatureIndexViewer',
-      isExtensionZh() ? '文献索引预览' : 'Literature Index',
+      isExtensionZh() ? '文献库' : 'Literature Library',
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -444,11 +449,11 @@ export class LiteratureIndexViewer {
       }
     );
 
-    this.currentPanel = panel;
+    this.current = { panel, filePath, entries: data.entries };
 
     // 处理面板关闭
     panel.onDidDispose(() => {
-      this.currentPanel = undefined;
+      if (this.current?.panel === panel) { this.current = undefined; }
     });
 
     // 处理来自 webview 的消息
@@ -561,12 +566,14 @@ export class LiteratureIndexViewer {
           const isZh = isExtensionZh();
           const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
           const entryId = typeof message.entryId === 'string' ? message.entryId : '';
-          const title = typeof message.title === 'string' && message.title ? message.title : entryId;
-          if (!workspaceFolder || !entryId) {
+          const entryIndex = Number(entryId);
+          const selected = this.current?.panel === panel ? this.current.entries[entryIndex] : undefined;
+          if (!workspaceFolder || !entryId || !selected) {
             vscode.window.showWarningMessage(isZh ? '无法定位要删除的文献记录。' : 'Could not locate the literature entry to delete.');
             return;
           }
 
+          const title = selected.title || selected.file_path || entryId;
           const confirm = await vscode.window.showWarningMessage(
             isZh
               ? `删除「${title}」？将同时移除索引记录，并尝试删除本地 Markdown/PDF 文件。`
@@ -581,11 +588,14 @@ export class LiteratureIndexViewer {
           try {
             const workspaceRoot = workspaceFolder.uri.fsPath;
             const indexPath = filePath;
-            const currentData = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as LiteratureIndex;
-            const currentEntries = Array.isArray(currentData.entries) ? currentData.entries : [];
-            const entryIndex = Number(entryId);
-            if (!Number.isInteger(entryIndex) || entryIndex < 0 || entryIndex >= currentEntries.length) {
-              throw new Error('Entry no longer exists in the literature index');
+            const currentData = this.reloadIndex(indexPath);
+            const currentEntries = currentData.entries;
+            if (JSON.stringify(selected) !== JSON.stringify(currentEntries[entryIndex])) {
+              this.updateWebview(panel, currentData, indexPath);
+              void vscode.window.showWarningMessage(isZh
+                ? '文献索引有变动，已刷新。请重新选择要删除的文献。'
+                : 'The library changed. Select the entry again after refresh.');
+              return;
             }
 
             const [removed] = currentEntries.splice(entryIndex, 1);
@@ -627,7 +637,8 @@ export class LiteratureIndexViewer {
     data: LiteratureIndex,
     _filePath: string
   ): void {
-    const rawEntries = data.entries || [];
+    const rawEntries = data.entries;
+    if (this.current?.panel === panel) { this.current.entries = rawEntries; }
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const workspaceRoot = workspaceFolder?.uri.fsPath;
     const entries: LiteratureEntry[] = rawEntries.map((e, index) => {
@@ -676,14 +687,6 @@ export class LiteratureIndexViewer {
       --lit-entry-bg: var(--vscode-editorWidget-background, var(--vscode-editor-background));
     }
 
-    body {
-      font-family: var(--vscode-font-family);
-      background-color: var(--vscode-editor-background);
-      color: var(--vscode-editor-foreground);
-      padding: 20px;
-      max-width: 1200px;
-      margin: 0 auto;
-    }
 
     .header {
       display: flex;
@@ -691,7 +694,7 @@ export class LiteratureIndexViewer {
       align-items: center;
       margin-bottom: 20px;
       padding-bottom: 15px;
-      border-bottom: 1px solid var(--vscode-panel-border);
+      border-bottom: 1px solid var(--viewer-line, var(--vscode-panel-border));
     }
 
     .subtitle {
@@ -702,7 +705,7 @@ export class LiteratureIndexViewer {
 
     .header h1 {
       margin: 0;
-      font-size: 24px;
+      font-size: 17px;
     }
 
     .stats {
@@ -748,13 +751,13 @@ export class LiteratureIndexViewer {
 
     .result-line {
       color: var(--vscode-descriptionForeground);
-      font-size: 12px;
+      font-size: 13px;
       margin-bottom: 12px;
     }
 
     .entry {
       background-color: var(--lit-entry-bg);
-      border: 1px solid var(--vscode-panel-border);
+      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
       border-radius: 8px;
       padding: 15px;
       margin-bottom: 15px;
@@ -789,7 +792,7 @@ export class LiteratureIndexViewer {
       color: var(--vscode-badge-foreground);
       padding: 2px 8px;
       border-radius: 12px;
-      font-size: 12px;
+      font-size: 13px;
       margin-left: 10px;
       white-space: nowrap;
     }
@@ -811,7 +814,7 @@ export class LiteratureIndexViewer {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .keyword {
@@ -824,17 +827,17 @@ export class LiteratureIndexViewer {
 
     .file-path {
       color: var(--vscode-textLink-foreground);
-      font-size: 12px;
+      font-size: 13px;
       margin-top: 8px;
       font-family: var(--vscode-editor-font-family);
-      word-break: break-all;
+      overflow-wrap: anywhere;
     }
 
     .empty-state {
       text-align: center;
       padding: 48px 24px;
       color: var(--vscode-descriptionForeground);
-      border: 1px dashed var(--vscode-panel-border);
+      border: 1px dashed var(--viewer-line, var(--vscode-panel-border));
       border-radius: 8px;
       background-color: var(--vscode-input-background);
     }
@@ -866,7 +869,7 @@ export class LiteratureIndexViewer {
       align-items: center;
       margin-bottom: 14px;
       padding: 12px;
-      border: 1px solid var(--vscode-panel-border);
+      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
       border-radius: 8px;
       background-color: var(--vscode-input-background);
     }
@@ -885,10 +888,6 @@ export class LiteratureIndexViewer {
 
     .ingest-bar input[type="text"]:focus {
       border-color: var(--vscode-focusBorder);
-    }
-
-    .hidden-when-empty {
-      display: block;
     }
 
     body.is-empty .hidden-when-empty {
@@ -910,7 +909,7 @@ export class LiteratureIndexViewer {
       color: var(--vscode-button-secondaryForeground);
       border-radius: 4px;
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .filter-btn:hover {
@@ -918,8 +917,8 @@ export class LiteratureIndexViewer {
     }
 
     .filter-btn.active {
-      background-color: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
+      background-color: var(--viewer-action, var(--vscode-button-background));
+      color: var(--viewer-on-action, var(--vscode-button-foreground));
     }
 
     .sort-select {
@@ -928,7 +927,7 @@ export class LiteratureIndexViewer {
       background-color: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
       border-radius: 4px;
-      font-size: 12px;
+      font-size: 13px;
       min-width: 148px;
       max-width: min(100%, 280px);
       flex: 0 0 auto;
@@ -948,7 +947,7 @@ export class LiteratureIndexViewer {
       color: var(--vscode-button-secondaryForeground);
       border-radius: 4px;
       cursor: pointer;
-      font-size: 11px;
+      font-size: 13px;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -959,15 +958,16 @@ export class LiteratureIndexViewer {
     }
 
     .action-btn.primary {
-      background-color: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
+      background-color: var(--viewer-action, var(--vscode-button-background));
+      color: var(--viewer-on-action, var(--vscode-button-foreground));
     }
 
     .action-btn.primary:hover {
-      background-color: var(--vscode-button-hoverBackground);
+      background-color: var(--viewer-hover, var(--vscode-button-hoverBackground));
     }
 
     .action-btn.danger {
+      margin-inline-start: auto;
       border-color: var(--vscode-errorForeground);
       color: var(--vscode-errorForeground);
     }
@@ -978,7 +978,7 @@ export class LiteratureIndexViewer {
 
     .entry-journal {
       color: var(--vscode-textPreformat-foreground);
-      font-size: 12px;
+      font-size: 13px;
       font-style: italic;
       margin-bottom: 6px;
     }
@@ -986,7 +986,7 @@ export class LiteratureIndexViewer {
     .abstract-toggle {
       color: var(--vscode-textLink-foreground);
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
       margin-top: 4px;
       display: inline-block;
     }
@@ -1013,7 +1013,7 @@ export class LiteratureIndexViewer {
 
     .doi-link {
       color: var(--vscode-textLink-foreground);
-      font-size: 11px;
+      font-size: 13px;
       font-family: var(--vscode-editor-font-family);
     }
 
@@ -1037,18 +1037,18 @@ export class LiteratureIndexViewer {
       border: 1px solid var(--vscode-button-border);
       border-radius: 4px;
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
     }
     .batch-btn:hover {
       background-color: var(--vscode-button-secondaryHoverBackground);
     }
     .batch-btn.primary {
-      background-color: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
+      background-color: var(--viewer-action, var(--vscode-button-background));
+      color: var(--viewer-on-action, var(--vscode-button-foreground));
       border: none;
     }
     .batch-btn.primary:hover {
-      background-color: var(--vscode-button-hoverBackground);
+      background-color: var(--viewer-hover, var(--vscode-button-hoverBackground));
     }
     .select-all-checkbox {
       margin-right: 8px;
@@ -1060,14 +1060,22 @@ export class LiteratureIndexViewer {
     button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
     button:disabled { opacity: .5; cursor: default; }
     .header { flex-wrap: wrap; gap: 16px; }
-    .entry { border-radius: 12px; }
+    .entry { border-radius: 12px; overflow-wrap: anywhere; }
     .entry-title { border: 0; background: transparent; color: var(--vscode-textLink-foreground); text-align: left; padding: 0; overflow-wrap: anywhere; }
     .abstract-toggle { border: 0; background: transparent; padding: 0; cursor: pointer; }
-    .keyword { border: 1px solid var(--vscode-panel-border); cursor: pointer; }
-    .file-path { overflow-wrap: anywhere; }
+    .keyword {
+      max-width: min(26ch, 100%);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      border-color: var(--viewer-line, #8885);
+      cursor: pointer;
+    }
+    .abstract-toggle { width: 140px; text-align: start; }
+    input::placeholder { color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); }
     .filter-group { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
     .toolbar-tools { max-width: 100%; }
-    .pagination { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 16px 0; }
+    .pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px; padding: 16px 0; }
     .pagination[hidden] { display: none; }
     body.vscode-high-contrast .entry, body.vscode-high-contrast-light .entry { border-color: var(--vscode-contrastBorder); box-shadow: none; }
     @media (max-width: 720px) {
@@ -1079,19 +1087,25 @@ export class LiteratureIndexViewer {
       .toolbar {
         display: block;
       }
+      .toolbar-tools { margin-top: 8px; }
+      .sort-select { flex: 1; }
       .stats,
       .entry-year {
         margin-top: 8px;
         margin-left: 0;
       }
     }
+    #syncBtn { width: 124px; }
+    #exportBtn { width: 158px; }
+    .toolbar-tools .sort-select { width: 166px; text-overflow: ellipsis; }
+    ${viewerStyles}
   </style>
 </head>
 <body class="${total === 0 ? 'is-empty' : ''}">
   <div class="header">
     <div>
       <h1>${isChinese ? '文献库' : 'Literature Library'}</h1>
-      <div class="subtitle">${isChinese ? '将 PDF、DOI 或 BibTeX 导入当前工作区；可从共享馆藏补全题录、阅读正文和保存 PDF。' : 'Import PDFs, DOIs or BibTeX into this workspace. Use the shared catalogue to fill metadata, read text and save PDFs.'}</div>
+      <div class="subtitle">${isChinese ? '导入本地文献，或从共享馆藏获取题录和原文。' : 'Import local files or retrieve references and full text from the shared catalogue.'}</div>
     </div>
     <div class="stats">
       ${isChinese ? `共 ${total} 篇文献` : `${total} articles`}
@@ -1100,17 +1114,17 @@ export class LiteratureIndexViewer {
   </div>
 
   <div class="ingest-bar">
-    <input type="text" id="doiInput" placeholder="${isChinese ? '粘贴 DOI 或 arXiv 编号，例如 10.1038/... 或 1706.03762' : 'Paste DOI or arXiv id, e.g. 10.1038/... or 1706.03762'}" />
-    <button class="batch-btn primary" id="addDoiBtn">${isChinese ? '用 DOI 添加' : 'Add by DOI'}</button>
-    <button class="batch-btn" id="uploadBtn">${isChinese ? '导入工作区 PDF / MD' : 'Import PDF / MD to workspace'}</button>
-    <button class="batch-btn" id="importBibBtn">${isChinese ? '导入 Bib' : 'Import Bib'}</button>
+    <input type="text" id="doiInput" aria-label="DOI / arXiv" placeholder="${isChinese ? 'DOI 或 arXiv 编号' : 'DOI or arXiv ID'}" />
+    <button class="batch-btn primary" id="addDoiBtn">${isChinese ? '添加文献' : 'Add article'}</button>
+    <button class="batch-btn" id="uploadBtn">${isChinese ? '导入 PDF / MD' : 'Import PDF / MD'}</button>
+    <button class="batch-btn" id="importBibBtn">${isChinese ? '导入 BibTeX' : 'Import BibTeX'}</button>
     <button class="batch-btn" id="syncBtn" title="${isChinese ? '补全题录并获取可用的馆藏 PDF' : 'Fill missing metadata and save available catalogue PDFs'}">${isChinese ? '同步完善' : 'Sync & Fill'}</button>
     <button class="batch-btn" id="refreshBtn">${isChinese ? '刷新' : 'Refresh'}</button>
   </div>
 
   <div class="toolbar hidden-when-empty">
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="${isChinese ? '搜索标题、作者、摘要或关键词...' : 'Search title, authors, abstract, or keywords...'}" />
+      <input type="text" id="searchInput" aria-label="${isChinese ? '搜索文献' : 'Search library'}" placeholder="${isChinese ? '搜索标题、作者、摘要或关键词...' : 'Search title, authors, abstract, or keywords...'}" />
     </div>
     <div class="toolbar-tools">
       <div class="filter-group">
@@ -1134,7 +1148,7 @@ export class LiteratureIndexViewer {
 
   <div class="batch-actions hidden-when-empty">
     <input type="checkbox" id="selectAll" class="select-all-checkbox" />
-    <label for="selectAll" style="font-size: 12px; margin-right: 12px;">${isChinese ? '全选当前页' : 'Select this page'}</label>
+    <label for="selectAll" style="font-size: 13px; margin-right: 12px;">${isChinese ? '全选当前页' : 'Select this page'}</label>
     <button class="batch-btn" id="clearSelectionBtn">${isChinese ? '清除选择' : 'Clear selection'}</button>
     <button class="batch-btn primary" id="copySelectedBtn">${isChinese ? '复制选中 @引用' : 'Copy Selected @Refs'}</button>
     <button class="batch-btn" id="downloadSelectedBtn">${isChinese ? '保存选中馆藏 PDF' : 'Download Selected PDFs'}</button>
@@ -1239,6 +1253,13 @@ export class LiteratureIndexViewer {
       selectAll.checked = checkboxes.length > 0 && checked === checkboxes.length;
       selectAll.indeterminate = checked > 0 && checked < checkboxes.length;
       selectAll.disabled = checkboxes.length === 0;
+      const sync = document.getElementById('syncBtn');
+      sync.disabled = currentEntries.length === 0;
+      sync.textContent = selectedIds.size
+        ? (isChinese ? '同步选中' : 'Sync selected')
+        : currentEntries.length === entries.length
+          ? (isChinese ? '同步全库' : 'Sync library')
+          : (isChinese ? '同步结果' : 'Sync results');
       document.getElementById('clearSelectionBtn').disabled = selectedIds.size === 0;
       document.getElementById('copySelectedBtn').disabled = selectedIds.size === 0;
       document.getElementById('downloadSelectedBtn').disabled = selectedIds.size === 0;
@@ -1285,10 +1306,10 @@ export class LiteratureIndexViewer {
             '<h2>' + (isChinese ? '还没有文献' : 'No papers yet') + '</h2>' +
             '<p>' + (isChinese
               ? '可从本地导入 PDF 或 Markdown，也可按 DOI、arXiv 编号添加文献。'
-              : 'Upload a PDF / Markdown file, or paste a DOI or arXiv id. Topic search still uses the /agentsociety-literature-search skill.') +
+              : 'Import PDF or Markdown files, or paste a DOI or arXiv ID.') +
             '</p>' +
             '<div class="empty-actions">' +
-            '<button class="batch-btn primary" id="emptyUploadBtn">' + (isChinese ? '导入工作区 PDF / MD' : 'Import PDF / MD to workspace') + '</button>' +
+            '<button class="batch-btn primary" id="emptyUploadBtn">' + (isChinese ? '导入 PDF / MD' : 'Import PDF / MD') + '</button>' +
             '<button class="batch-btn" id="emptyFocusDoiBtn">' + (isChinese ? '填写 DOI' : 'Focus DOI field') + '</button>' +
             '</div></div>';
           const emptyUpload = document.getElementById('emptyUploadBtn');
@@ -1324,17 +1345,18 @@ export class LiteratureIndexViewer {
         const extraFields = getExtraFields(entry);
         const year = getEntryYear(entry);
         const authors = getEntryAuthors(entry);
-        const abstract = entry.abstract || '';
+        const abstract = String(entry.abstract || '');
         const keywords = getEntryKeywords(entry);
         const filePath = entry.file_path || '';
         const journal = entry.journal || '';
         const doi = entry.doi || '';
-        const articleId = extraFields.article_id || '';
+        const articleId = String(extraFields.article_id || '');
         const doiTarget = doi || (articleId && articleId.includes('/') ? articleId : '');
         const doiUrl = getDoiUrl(doiTarget);
         const url = getEntryUrl(entry);
         const fullText = extraFields.full_text || {};
-        const fullTextPath = typeof fullText.file_path === 'string' ? fullText.file_path : '';
+        const fullTextPath = pdfPath(entry);
+        const notePath = filePath !== fullTextPath ? filePath : '';
         const sourceUrl = typeof fullText.source_url === 'string' && /^https?:/i.test(fullText.source_url)
           ? fullText.source_url
           : (url || doiUrl);
@@ -1363,7 +1385,7 @@ export class LiteratureIndexViewer {
             <div class="entry-abstract">
               <div class="abstract-preview" id="abstract-preview-\${index}">\${escapeHtml(abstract.substring(0, 300))}\${needsTruncate ? '...' : ''}</div>
               <div class="abstract-full" id="abstract-full-\${index}">\${escapeHtml(abstract)}</div>
-              \${needsTruncate ? \`<button type="button" class="abstract-toggle" onclick="toggleAbstract(\${index})">\${isChinese ? '展开摘要' : 'Show full abstract'}</button>\` : ''}
+              \${needsTruncate ? \`<button type="button" class="abstract-toggle" aria-expanded="false" onclick="toggleAbstract(\${index})">\${isChinese ? '展开摘要' : 'Show full abstract'}</button>\` : ''}
             </div>
           \`;
         }
@@ -1378,18 +1400,18 @@ export class LiteratureIndexViewer {
           \${authors.length > 0 ? \`<div class="entry-authors">\${escapeHtml(authors.join(', '))}</div>\` : ''}
           \${abstractHtml}
           <div class="entry-meta">
-            \${keywords.slice(0, 5).map(k => \`<button type="button" class="keyword" data-keyword="\${escapeHtml(k)}" onclick="filterKeyword(this)">\${escapeHtml(k)}</button>\`).join('')}
+            \${keywords.slice(0, 5).map(k => \`<button type="button" class="keyword" title="\${escapeHtml(k)}" data-keyword="\${escapeHtml(k)}" onclick="filterKeyword(this)">\${escapeHtml(k)}</button>\`).join('')}
           </div>
-          \${filePath ? \`<div class="file-path">📝 \${isChinese ? 'Markdown' : 'Markdown'}: \${escapeHtml(filePath)}</div>\` : ''}
+          \${notePath ? \`<div class="file-path">\${isChinese ? '笔记' : 'Note'}: \${escapeHtml(notePath)}</div>\` : ''}
           \${sourceUrl ? \`<div class="file-path">🔗 \${isChinese ? '原文链接' : 'Source'}: \${escapeHtml(sourceUrl)}</div>\` : ''}
           <div class="file-path">\${fullTextPath ? '📎' : 'ⓘ'} \${escapeHtml(fullTextLabel)}\${fullTextPath ? \`: \${escapeHtml(fullTextPath)}\` : ''}\${fullTextReason ? \` · \${escapeHtml(fullTextReason)}\` : ''}</div>
           <div class="entry-actions">
             \${originalTarget ? \`<button class="action-btn primary" data-original-target="\${escapeHtml(originalTarget)}" data-is-local-file="\${fullTextPath ? 'true' : 'false'}" onclick="handleOpenOriginal(this)">\${isChinese ? (fullTextPath ? '打开本地 PDF' : '打开来源页面') : (fullTextPath ? 'Open local PDF' : 'Open source page')}</button>\` : ''}
             \${readerId ? \`<button class="action-btn" data-paper-id="\${escapeHtml(String(readerId))}" onclick="vscodeApi.postMessage({command: 'readCatalogue', paperId: this.dataset.paperId})">\${isChinese ? '阅读馆藏正文' : 'Read catalogue text'}</button>\` : ''}
-            \${filePath && !fullTextPath ? \`<button class="action-btn" data-note="\${escapeHtml(filePath)}" onclick="vscodeApi.postMessage({command:'attachPdf',note:this.dataset.note})">\${isChinese ? '关联本地 PDF' : 'Attach local PDF'}</button>\` : ''}
+            \${notePath && !fullTextPath ? \`<button class="action-btn" data-note="\${escapeHtml(filePath)}" onclick="vscodeApi.postMessage({command:'attachPdf',note:this.dataset.note})">\${isChinese ? '关联本地 PDF' : 'Attach local PDF'}</button>\` : ''}
             \${!fullTextPath ? \`<button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleDownloadEntry(this)">\${isChinese ? '保存馆藏 PDF' : 'Save catalogue PDF'}</button>\` : ''}
-            \${filePath ? \`<button class="action-btn" data-original-target="\${escapeHtml(filePath)}" data-is-local-file="true" onclick="handleOpenOriginal(this)">\${isChinese ? '查看笔记' : 'View Note'}</button>\` : ''}
-            \${filePath ? \`<button class="action-btn" onclick="copyAtReferenceForEntry(this)">\${isChinese ? '复制 @引用' : 'Copy @Ref'}</button>\` : ''}
+            \${notePath ? \`<button class="action-btn" data-original-target="\${escapeHtml(filePath)}" data-is-local-file="true" onclick="handleOpenOriginal(this)">\${isChinese ? '查看笔记' : 'View Note'}</button>\` : ''}
+            \${entry.at_ref ? \`<button class="action-btn" onclick="copyAtReferenceForEntry(this)">\${isChinese ? '复制 @引用' : 'Copy @Ref'}</button>\` : ''}
             <button class="action-btn" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" onclick="handleCopyEntryBib(this)">\${isChinese ? '复制 BibTeX' : 'Copy BibTeX'}</button>
             \${sourceUrl ? \`<button class="action-btn" data-source-url="\${escapeHtml(sourceUrl)}" onclick="handleCopySourceUrl(this)">\${isChinese ? '复制链接' : 'Copy Link'}</button>\` : ''}
             <button class="action-btn danger" data-entry-id="\${escapeHtml(String(entry._entry_id || index))}" data-title="\${escapeHtml(title)}" onclick="handleDeleteEntry(this)">\${isChinese ? '删除' : 'Delete'}</button>
@@ -1406,6 +1428,7 @@ export class LiteratureIndexViewer {
       const full = document.getElementById('abstract-full-' + index);
       const toggle = preview.parentElement.querySelector('.abstract-toggle');
 
+      toggle.setAttribute('aria-expanded', String(!full.classList.contains('show')));
       if (full.classList.contains('show')) {
         full.classList.remove('show');
         preview.classList.remove('hide');
@@ -1540,8 +1563,10 @@ export class LiteratureIndexViewer {
     document.getElementById('attachmentFilter').value = viewState.attachment || 'all';
     keywordSelect.value = viewState.keyword || '';
 
-    function hasFullText(entry) {
-      return Boolean(getExtraFields(entry).full_text?.file_path) || /\\.pdf$/i.test(entry.file_path || '');
+    function pdfPath(entry) {
+      if (/\\.pdf$/i.test(entry.file_path)) { return entry.file_path; }
+      const path = getExtraFields(entry).full_text?.file_path;
+      return typeof path === 'string' ? path : '';
     }
     function applyFilters(reset = true) {
       if (reset) { page = 1; selectedIds.clear(); }
@@ -1550,8 +1575,8 @@ export class LiteratureIndexViewer {
       const keyword = keywordSelect.value;
       currentEntries = searchIndex.filter(({ entry, text }) => terms.every(term => text.includes(term)) &&
         (!keyword || getEntryKeywords(entry).includes(keyword)) &&
-        (attachment === 'all' || !attachment || (attachment === 'pdf' && hasFullText(entry)) ||
-          (attachment === 'missing-pdf' && !hasFullText(entry)) || (attachment === 'notes' && /\\.(md|markdown|txt)$/i.test(entry.file_path || '')))).map(row => row.entry);
+        (attachment === 'all' || !attachment || (attachment === 'pdf' && pdfPath(entry)) ||
+          (attachment === 'missing-pdf' && !pdfPath(entry)) || (attachment === 'notes' && /\\.(md|markdown|txt)$/i.test(entry.file_path || '')))).map(row => row.entry);
       const sort = document.getElementById('sortSelect').value;
       if (sort === 'year-desc' || sort === 'year-asc') {
         const direction = sort === 'year-desc' ? -1 : 1;
@@ -1571,27 +1596,32 @@ export class LiteratureIndexViewer {
     document.getElementById('sortSelect').addEventListener('change', () => { page = 1; applyFilters(false); });
     document.getElementById('attachmentFilter').addEventListener('change', () => applyFilters());
     keywordSelect.addEventListener('change', () => applyFilters());
-    document.getElementById('prevPage').addEventListener('click', () => { page--; renderEntries(currentEntries); });
-    document.getElementById('nextPage').addEventListener('click', () => { page++; renderEntries(currentEntries); });
+    function changePage(delta) {
+      page += delta;
+      renderEntries(currentEntries);
+      document.getElementById('resultLine').scrollIntoView();
+      document.querySelector('.entry-checkbox')?.focus({ preventScroll: true });
+    }
+    document.getElementById('prevPage').addEventListener('click', () => changePage(-1));
+    document.getElementById('nextPage').addEventListener('click', () => changePage(1));
     document.getElementById('clearSelectionBtn').addEventListener('click', () => { selectedIds.clear(); renderEntries(currentEntries); });
 
     function submitDoi() {
-      var input = document.getElementById('doiInput');
-      var identifier = input ? String(input.value || '').trim() : '';
+      const input = document.getElementById('doiInput');
+      const identifier = input.value.trim();
       if (!identifier) {
-        vscodeApi.postMessage({
-          command: 'copyText',
-          text: '',
-          emptyMessage: isChinese ? '请输入 DOI 或 arXiv 编号。' : 'Enter a DOI or arXiv id.'
-        });
+        input.focus();
+        input.setCustomValidity(isChinese ? '请输入 DOI 或 arXiv 编号。' : 'Enter a DOI or arXiv ID.');
+        input.reportValidity();
         return;
       }
       vscodeApi.postMessage({ command: 'addByIdentifier', identifier: identifier });
     }
 
     document.getElementById('addDoiBtn').addEventListener('click', submitDoi);
+    document.getElementById('doiInput').addEventListener('input', e => e.target.setCustomValidity(''));
     document.getElementById('doiInput').addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
         submitDoi();
       }
@@ -1603,10 +1633,10 @@ export class LiteratureIndexViewer {
       vscodeApi.postMessage({ command: 'importBib' });
     });
     document.getElementById('syncBtn').addEventListener('click', function() {
-      var ids = getCheckedEntryIds();
+      const wholeLibrary = !selectedIds.size && currentEntries.length === entries.length;
       vscodeApi.postMessage({
         command: 'syncLibrary',
-        entryIds: ids.length > 0 ? ids : undefined
+        entryIds: wholeLibrary ? undefined : getSelectedEntries().map(entry => Number(entry._entry_id))
       });
     });
     document.getElementById('refreshBtn').addEventListener('click', function() {
@@ -1724,7 +1754,7 @@ export class LiteratureIndexViewer {
       // Ctrl/Cmd + F: 聚焦搜索框
       if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
         e.preventDefault();
-        document.getElementById('searchInput').focus();
+        document.getElementById(entries.length ? 'searchInput' : 'doiInput').focus();
       }
       // Ctrl/Cmd + A: 全选
       if ((e.ctrlKey || e.metaKey) && e.key === 'a' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
@@ -1734,7 +1764,7 @@ export class LiteratureIndexViewer {
         applySelectAllToVisible();
       }
       // Escape: 清除搜索
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && e.target.id === 'searchInput' && !e.isComposing) {
         clearFilters();
       }
     });

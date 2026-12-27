@@ -4,6 +4,7 @@ import { ReplayApp } from './ReplayApp';
 import type { VSCodeAPI } from './types';
 import 'antd/dist/reset.css';
 import '../i18n';
+import './replay.css';
 
 // Declare global function acquireVsCodeApi
 declare function acquireVsCodeApi(): VSCodeAPI;

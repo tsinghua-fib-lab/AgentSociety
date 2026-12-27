@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { Button } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
 import type {
@@ -48,13 +46,11 @@ export type ProviderSectionCommonProps = {
 
 export interface ClaudeCodeConfigSectionProps extends ProviderSectionCommonProps {
   mode: 'claude' | 'codex' | 'unified';
-  onReset?: () => void;
 }
 
 export function ClaudeCodeConfigSection({
   t,
   palette,
-  onReset,
   providers,
   providersLoading,
   onSaveProvider,
@@ -97,11 +93,6 @@ export function ClaudeCodeConfigSection({
         {...providerGroupProps}
         role="unified"
       />
-      {onReset ? (
-        <Button icon={<ReloadOutlined />} onClick={onReset} style={{ marginTop: 12 }}>
-          {t('configPage.resetClaudeDefaults')}
-        </Button>
-      ) : null}
     </div>
   );
 }

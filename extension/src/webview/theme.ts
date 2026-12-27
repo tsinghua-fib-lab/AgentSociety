@@ -3,8 +3,14 @@ import { theme } from 'antd';
 import type { ThemeConfig } from 'antd';
 import './webview.css';
 
+window.addEventListener('message', ({ data }) => {
+  if (data?.type === 'extensionThemeChanged' && document.body.dataset.asTheme !== data.theme) {
+    document.body.dataset.asTheme = data.theme;
+  }
+});
+
 export const UI = {
-  radius: { control: 8, card: 12, panel: 16 },
+  radius: { control: 8, card: 12, panel: 15 },
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
 } as const;
 
@@ -52,13 +58,13 @@ const FALLBACK_LIGHT = {
   inputBackground: '#ffffff',
   inputForeground: '#1f1f1f',
   inputBorder: '#d9d9d9',
-  buttonBackground: '#1677ff',
+  buttonBackground: '#2164ad',
   buttonForeground: '#ffffff',
   buttonHoverBackground: '#4096ff',
-  linkForeground: '#1677ff',
+  linkForeground: '#2164ad',
   errorForeground: '#ff4d4f',
-  warningForeground: '#faad14',
-  successForeground: '#52c41a',
+  warningForeground: '#ac670b',
+  successForeground: '#168162',
   listHoverBackground: 'rgba(0, 0, 0, 0.04)',
   inactiveSelectionBackground: 'rgba(0, 0, 0, 0.06)',
   activeSelectionBackground: 'rgba(22, 119, 255, 0.12)',
@@ -79,7 +85,7 @@ const FALLBACK_DARK = {
   inputBackground: '#252526',
   inputForeground: '#d4d4d4',
   inputBorder: '#3c3c3c',
-  buttonBackground: '#1677ff',
+  buttonBackground: '#2164ad',
   buttonForeground: '#ffffff',
   buttonHoverBackground: '#4096ff',
   linkForeground: '#4da3ff',
@@ -126,38 +132,38 @@ const readThemeState = (): VscodeThemeState => {
   const fallbacks = isDark ? FALLBACK_DARK : FALLBACK_LIGHT;
   const styles = getComputedStyle(document.body ?? document.documentElement);
 
+  // The webviews and Ant Design share the site colors. High contrast uses the editor palette.
+  const color = (name: string, editorVar: string, fallback: string) =>
+    readCssVar(styles, '--as-' + name, readCssVar(styles, editorVar, fallback));
+
   return {
     isDark,
     isHighContrast,
     reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     palette: {
-      editorBackground: readCssVar(styles, '--vscode-editor-background', fallbacks.editorBackground),
-      editorForeground: readCssVar(styles, '--vscode-editor-foreground', fallbacks.editorForeground),
-      descriptionForeground: readCssVar(styles, '--vscode-descriptionForeground', fallbacks.descriptionForeground),
+      editorBackground: color('paper', '--vscode-editor-background', fallbacks.editorBackground),
+      editorForeground: color('ink', '--vscode-editor-foreground', fallbacks.editorForeground),
+      descriptionForeground: color('muted', '--vscode-descriptionForeground', fallbacks.descriptionForeground),
       panelBorder: isHighContrast
         ? readCssVar(styles, '--vscode-contrastBorder', fallbacks.editorForeground)
-        : readCssVar(styles, '--vscode-panel-border', fallbacks.panelBorder),
-      inputBackground: readCssVar(styles, '--vscode-input-background', fallbacks.inputBackground),
-      inputForeground: readCssVar(styles, '--vscode-input-foreground', fallbacks.inputForeground),
-      inputBorder: readCssVar(styles, '--vscode-input-border', fallbacks.inputBorder),
-      buttonBackground: readCssVar(styles, '--vscode-button-background', fallbacks.buttonBackground),
-      buttonForeground: readCssVar(styles, '--vscode-button-foreground', fallbacks.buttonForeground),
-      buttonHoverBackground: readCssVar(styles, '--vscode-button-hoverBackground', fallbacks.buttonHoverBackground),
-      linkForeground: readCssVar(styles, '--vscode-textLink-foreground', fallbacks.linkForeground),
+        : color('line', '--vscode-panel-border', fallbacks.panelBorder),
+      inputBackground: color('surface', '--vscode-input-background', fallbacks.inputBackground),
+      inputForeground: color('ink', '--vscode-input-foreground', fallbacks.inputForeground),
+      inputBorder: color('line', '--vscode-input-border', fallbacks.inputBorder),
+      buttonBackground: color('primary', '--vscode-button-background', fallbacks.buttonBackground),
+      buttonForeground: color('on-primary', '--vscode-button-foreground', fallbacks.buttonForeground),
+      buttonHoverBackground: color('hover', '--vscode-button-hoverBackground', fallbacks.buttonHoverBackground),
+      linkForeground: color('accent', '--vscode-textLink-foreground', fallbacks.linkForeground),
       errorForeground: readCssVar(styles, '--vscode-errorForeground', fallbacks.errorForeground),
-      warningForeground: readCssVar(styles, '--vscode-editorWarning-foreground', fallbacks.warningForeground),
-      successForeground: readCssVar(styles, '--vscode-testing-iconPassed', fallbacks.successForeground),
-      listHoverBackground: readCssVar(styles, '--vscode-list-hoverBackground', fallbacks.listHoverBackground),
+      warningForeground: color('ochre', '--vscode-editorWarning-foreground', fallbacks.warningForeground),
+      successForeground: color('teal', '--vscode-testing-iconPassed', fallbacks.successForeground),
+      listHoverBackground: color('subtle', '--vscode-list-hoverBackground', fallbacks.listHoverBackground),
       inactiveSelectionBackground: readCssVar(
         styles,
         '--vscode-editor-inactiveSelectionBackground',
         fallbacks.inactiveSelectionBackground
       ),
-      activeSelectionBackground: readCssVar(
-        styles,
-        '--vscode-list-activeSelectionBackground',
-        fallbacks.activeSelectionBackground
-      ),
+      activeSelectionBackground: color('selection', '--vscode-list-activeSelectionBackground', fallbacks.activeSelectionBackground),
       activeSelectionForeground: readCssVar(
         styles,
         '--vscode-list-activeSelectionForeground',
@@ -166,10 +172,10 @@ const readThemeState = (): VscodeThemeState => {
       badgeBackground: readCssVar(styles, '--vscode-badge-background', fallbacks.badgeBackground),
       badgeForeground: readCssVar(styles, '--vscode-badge-foreground', fallbacks.badgeForeground),
       focusBorder: readCssVar(styles, '--vscode-focusBorder', fallbacks.focusBorder),
-      surfaceBackground: readCssVar(styles, '--vscode-sideBar-background', fallbacks.surfaceBackground),
-      surfaceMuted: readCssVar(styles, '--vscode-editorWidget-background', fallbacks.surfaceMuted),
-      codeBlockBackground: readCssVar(
-        styles,
+      surfaceBackground: color('surface', '--vscode-sideBar-background', fallbacks.surfaceBackground),
+      surfaceMuted: color('surface', '--vscode-editorWidget-background', fallbacks.surfaceMuted),
+      codeBlockBackground: color(
+        'subtle',
         '--vscode-textCodeBlock-background',
         fallbacks.codeBlockBackground
       ),
@@ -198,7 +204,7 @@ export const useVscodeTheme = (): VscodeThemeState & { themeConfig: ThemeConfig 
     if (document.body) {
       observer.observe(document.body, {
         attributes: true,
-        attributeFilter: ['class', 'style'],
+        attributeFilter: ['class', 'style', 'data-as-theme'],
       });
     }
 
@@ -226,6 +232,8 @@ export const useVscodeTheme = (): VscodeThemeState & { themeConfig: ThemeConfig 
       token: {
         colorPrimary: palette.buttonBackground,
         colorInfo: palette.linkForeground,
+        colorLink: palette.linkForeground,
+        colorPrimaryHover: palette.buttonHoverBackground,
         colorSuccess: palette.successForeground,
         colorWarning: palette.warningForeground,
         colorError: palette.errorForeground,
@@ -248,23 +256,24 @@ export const useVscodeTheme = (): VscodeThemeState & { themeConfig: ThemeConfig 
         borderRadius: UI.radius.control,
         borderRadiusSM: UI.radius.control,
         borderRadiusLG: UI.radius.panel,
-        controlHeight: 34,
-        controlHeightSM: 28,
-        controlHeightLG: 40,
+        controlHeight: 31,
+        controlHeightSM: 26,
+        controlHeightLG: 36,
         fontSize: 13,
-        fontSizeSM: 12,
-        lineHeight: 1.6,
+        fontSizeSM: 13,
+        lineHeight: 1.55,
         fontFamily: FONT_FAMILY,
         motion: !reduceMotion,
         ...(isHighContrast ? { boxShadow: 'none', boxShadowSecondary: 'none' } : {}),
       },
       components: {
-        Button: { primaryColor: palette.buttonForeground, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none', paddingInline: 14, paddingInlineSM: 10 },
-        Card: { borderRadiusLG: UI.radius.panel, headerFontSize: 14, paddingLG: 20 },
+        Button: { primaryColor: palette.buttonForeground, defaultShadow: 'none', primaryShadow: 'none', dangerShadow: 'none', paddingInline: 11, paddingInlineSM: 8 },
+        Card: { borderRadiusLG: UI.radius.panel, headerFontSize: 14, headerHeight: 44, paddingLG: 16 },
         Modal: { borderRadiusLG: UI.radius.panel },
         Alert: { borderRadiusLG: UI.radius.card },
-        Collapse: { borderRadiusLG: UI.radius.card, headerPadding: '12px 16px' },
-        Tabs: { horizontalItemGutter: 24, titleFontSize: 13 },
+        Collapse: { borderRadiusLG: UI.radius.card, headerPadding: '10px 14px' },
+        Tabs: { horizontalItemGutter: 24, titleFontSize: 13, itemSelectedColor: palette.linkForeground, inkBarColor: palette.linkForeground },
+        Form: { itemMarginBottom: 16 },
         Table: { borderRadiusLG: UI.radius.card, headerBg: palette.surfaceBackground },
       },
     }),

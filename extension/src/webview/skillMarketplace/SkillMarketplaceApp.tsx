@@ -1,3 +1,5 @@
+import { PagedList } from '../components/PagedList';
+import { PageHeading } from '../PageHeading';
 import * as React from 'react';
 import {
   ConfigProvider, Layout, Input, Button, Typography, Tag, Space, Spin, Empty,
@@ -38,14 +40,12 @@ import {
   SourcesConfigPanel,
 } from './components';
 import { mcpConnectionKey } from '../../services/mcpClient';
-import { SKILL_UI, heroShellStyle, iconBadgeStyle, skillGridStyle } from './uiTokens';
+import { SKILL_UI, skillGridStyle } from './uiTokens';
 
 const { Content } = Layout;
 const { Title, Text } = Typography;
-const { Search } = Input;
 
-const MARKETPLACE_PAGE_SIZE = 10;
-const SEARCH_DEBOUNCE_MS = 200;
+const MARKETPLACE_PAGE_SIZE = 6;
 
 interface SkillManagementAppProps { vscode: VSCodeAPI; }
 type SkillTab = 'agent' | 'claudeCode' | 'marketplace' | 'integrations';
@@ -57,7 +57,8 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   const [activeTab, setActiveTab] = React.useState<SkillTab>('agent');
   const [marketplaceTarget, setMarketplaceTarget] = React.useState<MarketplaceTarget>('agent');
   const [agentSkills, setAgentSkills] = React.useState<AgentSkill[]>([]);
-  const [agentSkillsLoading, setAgentSkillsLoading] = React.useState(false);
+  const [agentSkillsLoading, setAgentSkillsLoading] = React.useState(true);
+  const [agentLoadError, setAgentLoadError] = React.useState<string | null>(null);
   const [claudeCodeSkills, setClaudeCodeSkills] = React.useState<ClaudeCodeSkill[]>([]);
   const [claudeCodeSkillsLoading, setClaudeCodeSkillsLoading] = React.useState(false);
   const [builtinSkills, setBuiltinSkills] = React.useState<BuiltinSkill[]>([]);
@@ -73,7 +74,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   const [agentMarketPage, setAgentMarketPage] = React.useState(1);
   const [claudeMarketPage, setClaudeMarketPage] = React.useState(1);
   const [searchInput, setSearchInput] = React.useState('');
-  const [searchQuery, setSearchQuery] = React.useState('');
+  const searchQuery = React.useDeferredValue(searchInput.trim().toLowerCase());
   const [installingSkills, setInstallingSkills] = React.useState<Set<string>>(new Set());
   const [agentSkillDetails, setAgentSkillDetails] = React.useState<Record<string, AgentSkillDetailPayload>>({});
   const [agentDetailLoading, setAgentDetailLoading] = React.useState<Record<string, boolean>>({});
@@ -124,18 +125,16 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   const mcpConnections = React.useRef(new Map<string, string>());
 
   React.useEffect(() => {
-    const handle = setTimeout(() => {
-      setSearchQuery(searchInput);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [searchInput]);
-
-  React.useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const msg = event.data;
       if (!msg || !msg.type) return;
       switch (msg.type) {
+        case 'agentSkillsFailed':
+          setAgentLoadError(msg.payload || t('skillManagement.runtimeUnavailable'));
+          setAgentSkillsLoading(false);
+          break;
         case 'agentSkillsLoaded':
+          setAgentLoadError(null);
           setAgentSkills(msg.payload || []);
           setAgentSkillsLoading(false);
           break;
@@ -232,7 +231,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
           break;
         case 'error':
           message.error(msg.payload || t('skillManagement.error'));
-          setAgentSkillsLoading(false);
           setClaudeCodeSkillsLoading(false);
           setBuiltinSkillsLoading(false);
           setMarketplaceLoading(false);
@@ -509,32 +507,38 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     );
   };
 
-  // 过滤
-  const filteredAgentSkills = React.useMemo(() => {
-    if (!searchQuery) return agentSkills;
-    return agentSkills.filter(s => s.name.toLowerCase().includes(searchQuery.toLowerCase()) || s.description.toLowerCase().includes(searchQuery.toLowerCase()));
-  }, [agentSkills, searchQuery]);
+  const filteredAgentSkills = React.useMemo(() => agentSkills.filter(skill =>
+    !searchQuery || [skill.name, skill.description].join(' ').toLowerCase().includes(searchQuery)
+  ), [agentSkills, searchQuery]);
 
-  const filteredClaudeCodeSkills = React.useMemo(() => {
-    if (!searchQuery) return claudeCodeSkills;
-    const q = searchQuery.toLowerCase();
-    return claudeCodeSkills.filter(
-      s => s.name.toLowerCase().includes(q) || (s.description ?? '').toLowerCase().includes(q)
-    );
-  }, [claudeCodeSkills, searchQuery]);
+  const filteredClaudeCodeSkills = React.useMemo(() => claudeCodeSkills.filter(skill =>
+    !searchQuery || [skill.name, skill.description].join(' ').toLowerCase().includes(searchQuery)
+  ), [claudeCodeSkills, searchQuery]);
 
-  const marketplaceInstalled = (skill: MarketplaceSkill, target: MarketplaceTarget) => Boolean(skill.installedVersion) ||
-    (target === 'agent' ? agentSkills : claudeCodeSkills).some((row) => row.name === skill.id);
-  const clearMarketFilters = () => { setSearchInput(''); setSearchQuery(''); setMarketStatus('all'); };
-  const matchesMarketplace = (skill: MarketplaceSkill, target: MarketplaceTarget) => {
-    const text = [skill.name, skill.description, skill.descriptionZh, skill.repo, skill.author, ...skill.tags].join(' ').toLowerCase();
-    const installed = marketplaceInstalled(skill, target);
-    return text.includes(searchQuery.trim().toLowerCase()) && (marketStatus === 'all' ||
-      (marketStatus === 'installed' && installed) || (marketStatus === 'available' && !installed) ||
-      (marketStatus === 'updates' && Boolean(skill.updateAvailable && skill.installedVersion)));
+  const installedNames = React.useMemo(() => ({
+    agent: new Set(agentSkills.map(skill => skill.name)),
+    claudeCode: new Set(claudeCodeSkills.map(skill => skill.name)),
+  }), [agentSkills, claudeCodeSkills]);
+  const marketplaceInstalled = React.useCallback((skill: MarketplaceSkill, target: MarketplaceTarget) =>
+    Boolean(skill.installedVersion) || installedNames[target].has(skill.id), [installedNames]);
+  const clearMarketFilters = () => {
+    setSearchInput('');
+    if (activeTab === 'marketplace') setMarketStatus('all');
   };
-  const filteredAgentMarketplaceSkills = agentMarketplaceSkills.filter((skill) => matchesMarketplace(skill, 'agent'));
-  const filteredClaudeMarketplaceSkills = claudeMarketplaceSkills.filter((skill) => matchesMarketplace(skill, 'claudeCode'));
+  const filterMarketplace = React.useCallback((skills: MarketplaceSkill[], target: MarketplaceTarget) =>
+    skills.filter(skill => {
+      if (searchQuery) {
+        const text = [skill.id, skill.name, skill.description, skill.descriptionZh, skill.repo, skill.author, ...skill.tags];
+        if (!text.join(' ').toLowerCase().includes(searchQuery)) return false;
+      }
+      if (marketStatus === 'all') return true;
+      if (marketStatus === 'updates') return Boolean(skill.updateAvailable && skill.installedVersion);
+      return marketplaceInstalled(skill, target) === (marketStatus === 'installed');
+    }), [marketplaceInstalled, marketStatus, searchQuery]);
+  const filteredAgentMarketplaceSkills = React.useMemo(() =>
+    filterMarketplace(agentMarketplaceSkills, 'agent'), [filterMarketplace, agentMarketplaceSkills]);
+  const filteredClaudeMarketplaceSkills = React.useMemo(() =>
+    filterMarketplace(claudeMarketplaceSkills, 'claudeCode'), [filterMarketplace, claudeMarketplaceSkills]);
 
   React.useEffect(() => {
     setAgentMarketPage(1);
@@ -557,7 +561,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   const marketplaceTotalCount = agentMarketplaceSkills.length + claudeMarketplaceSkills.length;
 
   const filteredExtensionBundledSkills = React.useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery;
     if (!q) return builtinSkills;
     return builtinSkills.filter(
       s => s.name.toLowerCase().includes(q) || (s.description ?? '').toLowerCase().includes(q)
@@ -566,10 +570,9 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
 
   const claudeUnifiedRows = React.useMemo(() => {
     const bundledNames = new Set(filteredExtensionBundledSkills.map(s => s.name));
+    const workspace = new Map(filteredClaudeCodeSkills.filter(skill => skill.origin === 'workspace').map(skill => [skill.name, skill]));
     const bundled = filteredExtensionBundledSkills.map((skill) => {
-      const workspaceSkill = filteredClaudeCodeSkills.find(
-        s => s.name === skill.name && s.origin === 'workspace'
-      );
+      const workspaceSkill = workspace.get(skill.name);
       return { kind: 'bundled' as const, skill, workspaceSkill };
     });
     const extras = filteredClaudeCodeSkills
@@ -597,17 +600,17 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>{icon}</span>
       <span style={{ flexShrink: 0 }}>{label}</span>
-      <Tag style={{ margin: 0, fontSize: 11, lineHeight: '18px', borderRadius: 6 }}>{badge}</Tag>
+      <Tag style={{ margin: 0, fontSize: 13, lineHeight: '18px', borderRadius: 6 }}>{badge}</Tag>
     </span>
   );
 
   const detailLabelStyle: React.CSSProperties = {
-    fontSize: 11,
+    fontSize: 13,
     marginBottom: 2,
   };
 
   const detailValueStyle: React.CSSProperties = {
-    fontSize: 12,
+    fontSize: 14,
     wordBreak: 'break-all',
     color: palette.editorForeground,
   };
@@ -621,29 +624,33 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     sourceKind: AgentSkillSourceKind,
     icon: React.ReactNode,
   ) => (
-    <PageSection
+    <PageSection flat
       palette={palette}
       icon={icon}
       title={`${title} (${skills.length})`}
       subtitle={subtitle}
     >
-      <div style={cardsGridStyle}>
-        {skills.map((skill) => (
-          <AgentSkillCard
-            key={skill.name}
-            skill={skill}
-            sourceKind={sourceKind}
-            palette={palette}
-            isDark={isDark}
-            detail={agentSkillDetails[skill.name]}
-            detailLoading={!!agentDetailLoading[skill.name]}
-            t={t}
-            onOpenDoc={handleOpenAgentSkillDoc}
-            onOpenFolder={handleOpenFolder}
-            onExpandDetail={ensureAgentDetail}
-          />
-        ))}
-      </div>
+      <PagedList items={skills} pageSize={6} key={searchQuery}>
+        {page => (
+          <div style={cardsGridStyle}>
+            {page.map((skill) => (
+              <AgentSkillCard
+                key={skill.name}
+                skill={skill}
+                sourceKind={sourceKind}
+                palette={palette}
+                isDark={isDark}
+                detail={agentSkillDetails[skill.name]}
+                detailLoading={!!agentDetailLoading[skill.name]}
+                t={t}
+                onOpenDoc={handleOpenAgentSkillDoc}
+                onOpenFolder={handleOpenFolder}
+                onExpandDetail={ensureAgentDetail}
+              />
+            ))}
+          </div>
+        )}
+      </PagedList>
     </PageSection>
   );
 
@@ -675,9 +682,9 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
         actions={
           <>
             <Tooltip title={isActive ? t('skillManagement.disable') : t('skillManagement.enable')}>
-              <Switch checked={isActive} onChange={() => handleSetClaudeSkillActive(skill.name, skill.origin, !isActive)} size="small" />
+              <Switch aria-label={skill.name} checked={isActive} onChange={() => handleSetClaudeSkillActive(skill.name, skill.origin, !isActive)} size="small" />
             </Tooltip>
-            <Dropdown
+            <Dropdown autoFocus
               trigger={['click']}
               menu={{
                 items: [
@@ -705,7 +712,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 ],
               }}
             >
-              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t('skillManagement.moreActions')} />
+              <Button type="text" icon={<MoreOutlined />} aria-label={`${t('skillManagement.moreActions')} · ${skill.name}`} />
             </Dropdown>
           </>
         }
@@ -722,7 +729,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             isDark={isDark}
             extraFacts={[
               { label: t('skillManagement.detailPath'), value: <span style={detailValueStyle}>{skill.path}</span> },
-              { label: t('skillManagement.detailFiles'), value: <span style={{ fontSize: 12 }}>{skill.files.length ? skill.files.join(', ') : '—'}</span> },
+              { label: t('skillManagement.detailFiles'), value: <span style={{ fontSize: 14 }}>{skill.files.length ? skill.files.join(', ') : '—'}</span> },
             ]}
           />
         </SkillDetailCollapse>
@@ -755,7 +762,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             {hasUpdate ? <Tag color="orange" style={{ margin: 0 }}>{t('skillManagement.updateAvailable')}</Tag> : null}
             {alreadyInstalled ? <Tag color="success" style={{ margin: 0 }}>{t('skillManagement.installed')}</Tag> : null}
             {(skill.tags ?? []).slice(0, 4).map(tag => (
-              <Tag key={tag} style={{ margin: 0, fontSize: 11 }}>{tag}</Tag>
+              <Tag key={tag} style={{ margin: 0, fontSize: 13 }}>{tag}</Tag>
             ))}
           </>
         }
@@ -764,7 +771,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
           hasUpdate ? (
             <Button
               type="primary"
-              size="small"
               icon={<SyncOutlined />}
               onClick={() => handlePreviewUpdateDiff(skill)}
               disabled={installing}
@@ -775,7 +781,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
           ) : (
             <Button
               type="primary"
-              size="small"
               icon={installing ? <Spin size="small" /> : <DownloadOutlined />}
               onClick={() => handleInstall(skill)}
               disabled={installing || alreadyInstalled}
@@ -839,7 +844,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             {skill.homepage ? (
               <Button
                 type="link"
-                size="small"
                 style={{ padding: 0, height: 'auto' }}
                 onClick={() => vscode.postMessage({ type: 'openExternal', payload: { url: skill.homepage } })}
               >
@@ -901,7 +905,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
           <>
             <Button
               type="primary"
-              size="small"
               icon={<CloudSyncOutlined />}
               loading={vsixSyncLoading.has(skill.name)}
               onClick={() => handleSyncOneBundledClaudeSkill(skill.name)}
@@ -910,10 +913,10 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             </Button>
             {workspaceSynced ? (
               <Tooltip title={wsActive ? t('skillManagement.disable') : t('skillManagement.enable')}>
-                <Switch checked={wsActive} onChange={() => handleSetClaudeSkillActive(skill.name, 'workspace', !wsActive)} size="small" />
+                <Switch aria-label={skill.name} checked={wsActive} onChange={() => handleSetClaudeSkillActive(skill.name, 'workspace', !wsActive)} size="small" />
               </Tooltip>
             ) : null}
-            <Dropdown
+            <Dropdown autoFocus
               trigger={['click']}
               menu={{
                 items: [
@@ -961,7 +964,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 ],
               }}
             >
-              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t('skillManagement.moreActions')} />
+              <Button type="text" icon={<MoreOutlined />} aria-label={`${t('skillManagement.moreActions')} · ${skill.name}`} />
             </Dropdown>
           </>
         }
@@ -979,7 +982,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             extraFacts={[
               { label: t('skillManagement.detailPath'), value: <span style={detailValueStyle}>{displayPath}</span> },
               ...(workspaceSynced
-                ? [{ label: t('skillManagement.detailFiles'), value: <span style={{ fontSize: 12 }}>{detailFiles.length ? detailFiles.join(', ') : '—'}</span> }]
+                ? [{ label: t('skillManagement.detailFiles'), value: <span style={{ fontSize: 14 }}>{detailFiles.length ? detailFiles.join(', ') : '—'}</span> }]
                 : []),
             ]}
           />
@@ -1067,7 +1070,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
         right={(
           <>
             <Segmented
-              size="small"
+              aria-label={t('skillManagement.marketplaceTabTitle')}
               value={marketplaceTarget}
               onChange={(value) => setMarketplaceTarget(value as MarketplaceTarget)}
               options={[
@@ -1075,13 +1078,13 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 { label: t('skillManagement.marketplaceTargetClaude'), value: 'claudeCode' },
               ]}
             />
-            <Button icon={<ReloadOutlined />} onClick={handleRefreshMarketplace} loading={marketplaceLoading} size="small">
+            <Button icon={<ReloadOutlined />} onClick={handleRefreshMarketplace} loading={marketplaceLoading}>
               {t('skillManagement.refresh')}
             </Button>
           </>
         )}
       />
-      <PageSection
+      <PageSection flat
         palette={palette}
         icon={<ShopOutlined />}
         title={
@@ -1105,45 +1108,45 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
   const renderAgentTab = () => {
     const { builtin: builtinAgentSkills, custom: customSkills, env: envSkills } =
       partitionAgentSkillsBySource(filteredAgentSkills);
-    const agentMoreMenuItems: MenuProps['items'] = [
-      {
-        key: 'scan',
-        label: t('skillManagement.scanAgentSkills'),
-        icon: <SearchOutlined />,
-        onClick: handleScanAgentSkills,
-      },
-      {
-        key: 'import',
-        label: t('skillManagement.importSkill'),
-        icon: <ImportOutlined />,
-        onClick: handleImportAgentSkill,
-      },
-    ];
+    const empty = !searchQuery && !filteredAgentSkills.length;
 
     return (
       <div>
         {tabToolbar(
-          <div>
-            <Text strong style={{ fontSize: 14 }}>{t('skillManagement.agentTabIntroTitle')}</Text>
-            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4, lineHeight: 1.55 }}>
-              {t('skillManagement.agentBackendRequiredNotice')}
-            </Text>
-          </div>,
-          <>
-            <Button type="primary" icon={<ImportOutlined />} onClick={handleImportAgentSkill} size="small">
-              {t('skillManagement.importSkill')}
-            </Button>
-            <Button icon={<ReloadOutlined />} onClick={handleRefreshAgentList} size="small" loading={agentSkillsLoading}>
-              {t('skillManagement.refreshList')}
-            </Button>
-            <Dropdown menu={{ items: agentMoreMenuItems }} trigger={['click']}>
-              <Button size="small" icon={<MoreOutlined />}>
-                {t('skillManagement.moreActions')}
+          <details className="skills-intro">
+            <summary>{t('skillManagement.agentTabIntroTitle')}</summary>
+            <Text type="secondary">{t('skillManagement.agentBackendRequiredNotice')}</Text>
+          </details>,
+          !agentLoadError && !empty && (
+            <>
+              <Button type="primary" icon={<ImportOutlined />} onClick={handleImportAgentSkill}>
+                {t('skillManagement.importSkill')}
               </Button>
-            </Dropdown>
-          </>
+              <Button type="text" icon={<SearchOutlined />} onClick={handleScanAgentSkills}>
+                {t('skillManagement.scanAgentSkills')}
+              </Button>
+              <Button type="text" icon={<ReloadOutlined />} onClick={handleRefreshAgentList} loading={agentSkillsLoading}>
+                {t('skillManagement.refreshList')}
+              </Button>
+            </>
+          )
         )}
-        {agentSkillsLoading ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : (
+        {agentSkillsLoading ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : agentLoadError ? (
+          <div className="skills-unavailable" role="status">
+            <ApiOutlined aria-hidden />
+            <div>
+              <Text strong>{t('skillManagement.runtimeUnavailable')}</Text>
+              {agentLoadError !== t('skillManagement.runtimeUnavailable') && <Text type="secondary">{agentLoadError}</Text>}
+              <Space wrap>
+                <Button type="primary" onClick={() => vscode.postMessage({ type: 'openConfigPage' })}>
+                  {t('skillManagement.openConfiguration')}
+                </Button>
+                <Button icon={<ReloadOutlined />} onClick={handleRefreshAgentList}>{t('skillManagement.retry')}</Button>
+                <Button type="link" onClick={() => setActiveTab('claudeCode')}>{t('skillManagement.claudeCodeSkillsTab')}</Button>
+              </Space>
+            </div>
+          </div>
+        ) : (
           <>
             {builtinAgentSkills.length > 0 &&
               renderAgentSkillSection(
@@ -1170,9 +1173,9 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 <ToolOutlined />
               )}
             {filteredAgentSkills.length === 0 && (
-              <Empty description={t(searchQuery ? 'skillManagement.noSearchResults' : 'skillManagement.noAgentSkills')} style={{ padding: 40 }}>
-                {searchQuery ? <Button onClick={clearMarketFilters}>{t('skillManagement.clearFilters')}</Button> : null}
-                <Space>
+              <Empty description={t(searchQuery ? 'skillManagement.noSearchResults' : 'skillManagement.noAgentSkills')} style={{ padding: '32px 0' }}>
+                {searchQuery ? <Button onClick={clearMarketFilters}>{t('skillManagement.clearFilters')}</Button> :
+                <Space wrap>
                   <Button type="primary" icon={<ImportOutlined />} onClick={handleImportAgentSkill}>
                     {t('skillManagement.importSkill')}
                   </Button>
@@ -1182,7 +1185,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                   <Button icon={<ShopOutlined />} onClick={() => { setMarketplaceTarget('agent'); setActiveTab('marketplace'); }}>
                     {t('skillManagement.goToMarketplace')}
                   </Button>
-                </Space>
+                </Space>}
               </Empty>
             )}
           </>
@@ -1211,18 +1214,18 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     return (
       <div>
         {tabToolbar(
-          <div>
-            <Text strong style={{ fontSize: 14 }}>{t('skillManagement.claudeTabIntroTitle')}</Text>
-            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4, lineHeight: 1.55 }}>
-              {t('skillManagement.claudeTabIntroBody')}
-            </Text>
-          </div>,
+          <details className="skills-intro">
+            <summary>{t('skillManagement.claudeTabIntroTitle')}</summary>
+            <Text type="secondary">{t('skillManagement.claudeTabIntroBody')}</Text>
+          </details>,
           <>
-            <Button type="primary" icon={<ImportOutlined />} onClick={handleImportClaudeCodeSkill} size="small">
-              {t('skillManagement.importClaudeSkill')}
-            </Button>
-            <Dropdown menu={{ items: claudeMoreMenuItems }} trigger={['click']}>
-              <Button size="small" icon={<MoreOutlined />}>
+            {(claudeUnifiedRows.length > 0 || searchQuery) && (
+              <Button type="primary" icon={<ImportOutlined />} onClick={handleImportClaudeCodeSkill}>
+                {t('skillManagement.importClaudeSkill')}
+              </Button>
+            )}
+            <Dropdown autoFocus menu={{ items: claudeMoreMenuItems }} trigger={['click']}>
+              <Button type="text" icon={<MoreOutlined />}>
                 {t('skillManagement.moreActions')}
               </Button>
             </Dropdown>
@@ -1240,19 +1243,19 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
         {listBlocking ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : (
           <>
             {bundledRows.length > 0 && (
-              <PageSection
+              <PageSection flat
                 palette={palette}
                 icon={<InboxOutlined />}
                 title={`${t('skillManagement.vsixTemplateSection')} (${bundledRows.length})`}
                 subtitle={t('skillManagement.vsixTemplateExplain')}
               >
-                <div style={cardsGridStyle}>
-                  {bundledRows.map((row) => renderClaudeUnifiedRow(row))}
-                </div>
+                <PagedList items={bundledRows} pageSize={6} key={searchQuery}>
+                  {page => <div style={cardsGridStyle}>{page.map(row => renderClaudeUnifiedRow(row))}</div>}
+                </PagedList>
               </PageSection>
             )}
             {bundledPlugins.length > 0 && (
-              <PageSection
+              <PageSection flat
                 palette={palette}
                 icon={<AppstoreOutlined />}
                 title={`${t('skillManagement.pluginsSection')} (${bundledPlugins.length})`}
@@ -1270,12 +1273,12 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                         {versionTag(plugin.version)}
                         {plugin.author ? <Tag color="blue" style={{ margin: 0 }}>{plugin.author}</Tag> : null}
                         {plugin.skills.length > 0 ? (
-                          <Tag icon={<ToolOutlined />} style={{ fontSize: 11, margin: 0 }}>
+                          <Tag icon={<ToolOutlined />} style={{ fontSize: 13, margin: 0 }}>
                             {plugin.skills.length} {t('skillManagement.pluginSkills')}
                           </Tag>
                         ) : null}
                         {plugin.commands.length > 0 ? (
-                          <Tag icon={<ThunderboltOutlined />} style={{ fontSize: 11, margin: 0 }}>
+                          <Tag icon={<ThunderboltOutlined />} style={{ fontSize: 13, margin: 0 }}>
                             {plugin.commands.length} {t('skillManagement.pluginCommands')}
                           </Tag>
                         ) : null}
@@ -1291,9 +1294,9 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                             {plugin.skills.map((skill) => (
                               <div
                                 key={skill.name}
-                                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12 }}
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 14 }}
                               >
-                                <ToolOutlined style={{ color: palette.linkForeground, fontSize: 12 }} />
+                                <ToolOutlined style={{ color: palette.linkForeground, fontSize: 14 }} />
                                 <span style={{ fontWeight: 500 }}>{skill.name}</span>
                                 {skill.description ? (
                                   <span style={{ color: palette.descriptionForeground }}>— {skill.description}</span>
@@ -1301,8 +1304,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                                 {skill.hasSkillMd ? (
                                   <Button
                                     type="link"
-                                    size="small"
-                                    style={{ fontSize: 11, padding: 0, height: 'auto' }}
+                                    style={{ fontSize: 13, padding: 0, height: 'auto' }}
                                     onClick={() => {
                                       vscode.postMessage({ type: 'openLocalSkillMarkdown', payload: { skillDir: skill.path } });
                                     }}
@@ -1319,11 +1321,11 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                             {plugin.commands.map((cmd) => (
                               <div
                                 key={cmd.name}
-                                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12 }}
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 14 }}
                               >
-                                <ThunderboltOutlined style={{ color: palette.linkForeground, fontSize: 12 }} />
+                                <ThunderboltOutlined style={{ color: palette.linkForeground, fontSize: 14 }} />
                                 <code style={{
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   padding: '1px 6px',
                                   borderRadius: 4,
                                   background: `${palette.linkForeground}15`,
@@ -1346,40 +1348,40 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
               </PageSection>
             )}
             {workspaceRows.length > 0 && (
-              <PageSection
+              <PageSection flat
                 palette={palette}
                 icon={<FolderOpenOutlined />}
                 title={`${t('skillManagement.claudeWorkspaceSection')} (${workspaceRows.length})`}
                 subtitle={t('skillManagement.claudeWorkspaceExplain')}
               >
-                <div style={cardsGridStyle}>
-                  {workspaceRows.map((row) => renderClaudeUnifiedRow(row))}
-                </div>
+                <PagedList items={workspaceRows} pageSize={6} key={searchQuery}>
+                  {page => <div style={cardsGridStyle}>{page.map(row => renderClaudeUnifiedRow(row))}</div>}
+                </PagedList>
               </PageSection>
             )}
             {globalRows.length > 0 && (
-              <PageSection
+              <PageSection flat
                 palette={palette}
                 icon={<CloudSyncOutlined />}
                 title={`${t('skillManagement.claudeGlobalSection')} (${globalRows.length})`}
                 subtitle={t('skillManagement.claudeGlobalExplain')}
               >
-                <div style={cardsGridStyle}>
-                  {globalRows.map((row) => renderClaudeUnifiedRow(row))}
-                </div>
+                <PagedList items={globalRows} pageSize={6} key={searchQuery}>
+                  {page => <div style={cardsGridStyle}>{page.map(row => renderClaudeUnifiedRow(row))}</div>}
+                </PagedList>
               </PageSection>
             )}
             {claudeUnifiedRows.length === 0 && (
-              <Empty description={t(searchQuery ? 'skillManagement.noSearchResults' : 'skillManagement.noClaudeCodeSkills')} style={{ padding: 40 }}>
-                {searchQuery ? <Button onClick={clearMarketFilters}>{t('skillManagement.clearFilters')}</Button> : null}
-                <Space>
+              <Empty description={t(searchQuery ? 'skillManagement.noSearchResults' : 'skillManagement.noClaudeCodeSkills')} style={{ padding: '32px 0' }}>
+                {searchQuery ? <Button onClick={clearMarketFilters}>{t('skillManagement.clearFilters')}</Button> :
+                <Space wrap>
                   <Button type="primary" icon={<ImportOutlined />} onClick={handleImportClaudeCodeSkill}>
                     {t('skillManagement.importClaudeSkill')}
                   </Button>
                   <Button icon={<ShopOutlined />} onClick={() => { setMarketplaceTarget('claudeCode'); setActiveTab('marketplace'); }}>
                     {t('skillManagement.goToMarketplace')}
                   </Button>
-                </Space>
+                </Space>}
               </Empty>
             )}
           </>
@@ -1411,10 +1413,15 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
     return t('skillManagement.searchAgentPlaceholder');
   }, [activeTab, t]);
 
+  const resultCount = activeTab === 'marketplace'
+    ? (marketplaceTarget === 'agent' ? filteredAgentMarketplaceSkills : filteredClaudeMarketplaceSkills).length
+    : activeTab === 'agent' ? filteredAgentSkills.length : claudeUnifiedRows.length;
+  const filtering = Boolean(searchQuery) || (activeTab === 'marketplace' && marketStatus !== 'all');
+
   return (
     <ConfigProvider theme={themeConfig}>
       <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
-        <Content className="as-page-content" style={{ padding: '20px 22px 28px' }}>
+        <Content className="as-page-content skills-page">
           <Modal
             open={updateDiffModal.open}
             title={t('skillManagement.updateDiffTitle', {
@@ -1439,7 +1446,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 14 }}>
                   <Tag color="green">{t('skillManagement.diffAdded', { count: updateDiffModal.diff.filesAdded.length })}</Tag>
                   <Tag color="red">{t('skillManagement.diffDeleted', { count: updateDiffModal.diff.filesDeleted.length })}</Tag>
                   <Tag color="blue">{t('skillManagement.diffModified', { count: updateDiffModal.diff.filesModified.length })}</Tag>
@@ -1448,7 +1455,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                   <div style={{ padding: 12 }}>
                     {(updateDiffModal.diff.fileDiffs || []).map((f: any) => (
                       <div key={f.path} style={{ marginBottom: 14 }}>
-                        <Text strong style={{ fontSize: 12 }}>{f.path}</Text>
+                        <Text strong style={{ fontSize: 14 }}>{f.path}</Text>
                         <Tag style={{ marginLeft: 8 }} color={f.status === 'added' ? 'green' : f.status === 'deleted' ? 'red' : 'blue'}>
                           {f.status}
                         </Tag>
@@ -1462,7 +1469,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                               background: palette.codeBlockBackground,
                               border: `1px solid ${palette.panelBorder}`,
                               borderRadius: SKILL_UI.radius.sm,
-                              fontSize: 11,
+                              fontSize: 13,
                               whiteSpace: 'pre-wrap',
                               wordBreak: 'break-word',
                               color: palette.editorForeground,
@@ -1494,7 +1501,7 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 <li>{t('skillManagement.helpAgentImport')}</li>
                 <li>{t('skillManagement.helpAgentScan')}</li>
               </ul>
-              <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 16 }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 14, marginBottom: 16 }}>
                 {t('skillManagement.helpAgentZones')}
               </Text>
 
@@ -1505,10 +1512,10 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 <li>{t('skillManagement.helpClaudeToggle')}</li>
                 <li>{t('skillManagement.helpClaudeDelete')}</li>
               </ul>
-              <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 16 }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 14, marginBottom: 16 }}>
                 {t('skillManagement.helpClaudeZones')}
               </Text>
-              <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 16 }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 14, marginBottom: 16 }}>
                 {t('skillManagement.helpVersionManage')}
               </Text>
 
@@ -1540,21 +1547,15 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
             {renderSourcesModalContent()}
           </Modal>
           <div style={{ maxWidth: SKILL_UI.maxWidth, margin: '0 auto' }}>
-            <div className="as-page-hero" style={heroShellStyle(palette)}>
+            <div className="skills-heading">
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: SKILL_UI.space.lg }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={iconBadgeStyle(palette.linkForeground)}>
-                    <AppstoreOutlined style={{ fontSize: 18 }} />
-                  </span>
-                  <div>
-                    <Title level={4} style={{ margin: 0 }}>{t('skillManagement.title')}</Title>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{headerSubtitle}</Text>
-                  </div>
+                  <PageHeading title={t('skillManagement.title')} description={headerSubtitle} />
                   <Tooltip title={t('skillManagement.helpTooltip')}>
                     <Button
                       type="text"
-                      size="small"
                       icon={<QuestionCircleOutlined />}
+                      aria-label={t('skillManagement.helpTooltip')}
                       onClick={() => setHelpModalOpen(true)}
                       style={{ color: palette.linkForeground }}
                     />
@@ -1563,7 +1564,6 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                 <Space wrap size={8}>
                   <Tooltip title={t('skillManagement.skillSourcesHint')}>
                     <Button
-                      size="small"
                       icon={<SettingOutlined />}
                       onClick={() => openSourcesModal(activeTab === 'claudeCode' ? 'claudeCode' : marketplaceTarget === 'claudeCode' && activeTab === 'marketplace' ? 'claudeCode' : 'agent')}
                     >
@@ -1571,11 +1571,10 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                     </Button>
                   </Tooltip>
                   <Tooltip title={t('skillManagement.refreshAll')}>
-                    <Button
-                      size="small"
+                    <Button type="text"
                       icon={<ReloadOutlined />}
                       onClick={() => {
-                        vscode.postMessage({ type: 'listAgentSkills' });
+                        handleRefreshAgentList();
                         vscode.postMessage({ type: 'listClaudeCodeSkills' });
                         vscode.postMessage({ type: 'listBuiltinSkills' });
                         vscode.postMessage({ type: 'listBundledPlugins' });
@@ -1583,29 +1582,46 @@ export const SkillMarketplaceApp: React.FC<SkillManagementAppProps> = ({ vscode 
                         vscode.postMessage({ type: 'listMcpServers' });
                       }}
                     >
-                      {t('skillManagement.refresh')}
+                      {t('skillManagement.refreshAllShort')}
                     </Button>
                   </Tooltip>
                 </Space>
               </div>
 
-              {activeTab !== 'integrations' ? (
-                <Search
-                  placeholder={searchPlaceholder}
-                  allowClear
-                  enterButton
-                  size="middle"
-                  value={searchInput}
-                  onChange={e => setSearchInput(e.target.value)}
-                />
-              ) : null}
+              <label className="skills-navigation">
+                <select aria-label={t('skillManagement.section')} value={activeTab}
+                  onChange={event => setActiveTab(event.target.value as SkillTab)}>
+                  <option value="agent">{t('skillManagement.agentSkillsTab')}</option>
+                  <option value="claudeCode">{t('skillManagement.claudeCodeSkillsTab')}</option>
+                  <option value="marketplace">{t('skillManagement.marketplaceTab')}</option>
+                  <option value="integrations">{t('skillManagement.integrationsTab')}</option>
+                </select>
+              </label>
+              {activeTab !== 'integrations' && (
+                <div className="skills-search">
+                  <Input
+                    prefix={<SearchOutlined />}
+                    placeholder={searchPlaceholder}
+                    aria-label={searchPlaceholder}
+                    allowClear
+                    value={searchInput}
+                    onChange={event => setSearchInput(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearMarketFilters();
+                    }}
+                  />
+                  <span role="status">{t('skillManagement.matches', { total: resultCount })}</span>
+                  {filtering && resultCount > 0 &&
+                    <Button type="link" onClick={clearMarketFilters}>{t('skillManagement.clearFilters')}</Button>}
+                </div>
+              )}
             </div>
             <Tabs
+              className="skills-tabs"
+              centered
               activeKey={activeTab}
               onChange={(key) => setActiveTab(key as SkillTab)}
-              type="card"
-              size="small"
-              tabBarStyle={{ marginBottom: 14 }}
+              tabBarStyle={{ marginBottom: 20 }}
               items={[
                 {
                   key: 'agent',

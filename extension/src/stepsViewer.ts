@@ -3,6 +3,7 @@
  */
 
 import * as vscode from 'vscode';
+import { viewerStyles } from './viewerUi';
 import * as fs from 'fs';
 import * as yaml from 'js-yaml';
 import { isExtensionZh } from './i18n';
@@ -20,6 +21,7 @@ interface AskStep {
 
 interface InterveneStep {
   type: 'intervene';
+  instruction?: string;
   target?: string;
   action?: string;
   params?: Record<string, any>;
@@ -45,72 +47,83 @@ type Step = RunStep | AskStep | InterveneStep | QuestionnaireStep;
 
 interface StepsConfig {
   start_t?: string;
-  steps?: Step[];
+  steps: Step[];
 }
 
 export class StepsViewer {
-  private static currentPanel: vscode.WebviewPanel | undefined;
-  private static currentFilePath: string | undefined;
+  private static readonly panels = new Map<string, vscode.WebviewPanel>();
 
-  public static async show(context: vscode.ExtensionContext, filePath: string): Promise<void> {
-    let data: StepsConfig;
-    try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      data = yaml.load(content) as StepsConfig;
-    } catch (error: any) {
-      vscode.window.showErrorMessage(`无法读取 steps.yaml: ${error.message}`);
+  private static parse(source: string): StepsConfig {
+    const data = yaml.load(source) as StepsConfig;
+    if (!Array.isArray(data?.steps) || data.steps.some(step => !step || typeof step.type !== 'string'
+        || (step.type === 'questionnaire' && (!Array.isArray(step.questions) || step.questions.some(q => !q))))) {
+      throw new Error(isExtensionZh() ? '请检查 steps 列表、步骤类型和问卷题目。' : 'Check the steps list, step types and questionnaire items.');
+    }
+    return data;
+  }
+
+  public static async show(_context: vscode.ExtensionContext, filePath: string): Promise<void> {
+    const existing = this.panels.get(filePath);
+    if (existing) {
+      existing.reveal(vscode.ViewColumn.One);
       return;
     }
 
-    this.currentFilePath = filePath;
-
-    if (this.currentPanel) {
-      this.currentPanel.reveal(vscode.ViewColumn.One);
-      this.updateWebview(this.currentPanel, data, filePath, context);
+    const zh = isExtensionZh();
+    let source: string;
+    let data: StepsConfig;
+    try {
+      source = fs.readFileSync(filePath, 'utf-8');
+      data = this.parse(source);
+    } catch (error) {
+      void vscode.window.showErrorMessage((zh ? '无法读取步骤配置：' : 'Cannot read steps.yaml: ') + String(error));
       return;
     }
 
     const panel = vscode.window.createWebviewPanel(
       'stepsViewer',
-      '实验步骤预览',
+      (zh ? '实验步骤 · ' : 'Steps · ') + vscode.workspace.asRelativePath(filePath),
       vscode.ViewColumn.One,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-      }
+      { enableScripts: true, retainContextWhenHidden: true }
     );
+    this.panels.set(filePath, panel);
+    panel.onDidDispose(() => this.panels.delete(filePath));
 
-    this.currentPanel = panel;
-
-    panel.webview.onDidReceiveMessage(async (message) => {
-      if (message.command === 'save' && this.currentFilePath) {
+    panel.webview.onDidReceiveMessage(async message => {
+      if (typeof message.content !== 'string') { return; }
+      if (message.command === 'copy') {
         try {
-          fs.writeFileSync(this.currentFilePath, message.content, 'utf-8');
-          vscode.window.showInformationMessage('步骤配置已保存');
-          panel.webview.postMessage({ command: 'saved' });
-        } catch (e: any) {
-          vscode.window.showErrorMessage(`保存失败: ${e.message}`);
+          await vscode.env.clipboard.writeText(message.content);
+          void vscode.window.showInformationMessage(zh ? '已复制步骤配置' : 'Steps copied.');
+        } catch (error) {
+          void vscode.window.showErrorMessage((zh ? '复制失败：' : 'Copy failed: ') + String(error));
+        }
+      } else if (message.command === 'save') {
+        try {
+          const next = this.parse(message.content);
+          if (fs.readFileSync(filePath, 'utf-8') !== source ||
+              vscode.workspace.textDocuments.some(doc => doc.uri.fsPath === filePath && doc.isDirty)) {
+            void vscode.window.showWarningMessage(zh
+              ? '文件已在其他位置修改。请复制草稿，重新打开步骤后再合并。'
+              : 'The file changed elsewhere. Copy your draft and reopen the steps to merge your changes.');
+            return;
+          }
+          fs.writeFileSync(filePath, message.content, 'utf-8');
+          source = message.content;
+          this.updateWebview(panel, next, source);
+          void vscode.window.showInformationMessage(zh ? '步骤配置已保存' : 'Steps saved.');
+        } catch (error) {
+          void vscode.window.showErrorMessage((zh ? '保存失败：' : 'Save failed: ') + String(error));
         }
       }
     });
 
-    panel.onDidDispose(() => {
-      this.currentPanel = undefined;
-      this.currentFilePath = undefined;
-    });
-
-    this.updateWebview(panel, data, filePath, context);
+    this.updateWebview(panel, data, source);
   }
 
-  private static updateWebview(
-    panel: vscode.WebviewPanel,
-    data: StepsConfig,
-    _filePath: string,
-    _context: vscode.ExtensionContext
-  ): void {
-    const steps = data.steps || [];
+  private static updateWebview(panel: vscode.WebviewPanel, data: StepsConfig, source: string): void {
+    const steps = data.steps;
     const isChinese = isExtensionZh();
-    const serializedYaml = this.serializeStepsConfig(data);
 
     const runCount = steps.filter(s => s.type === 'run').length;
     const askCount = steps.filter(s => s.type === 'ask').length;
@@ -122,7 +135,9 @@ export class StepsViewer {
       ask: isChinese
         ? '\n  - type: ask\n    question: "在此填写问题"\n'
         : '\n  - type: ask\n    question: "Your question here"\n',
-      intervene: '\n  - type: intervene\n    target: agent_0\n    action: noop\n    params: {}\n',
+      intervene: isChinese
+        ? '\n  - type: intervene\n    instruction: "在此填写干预指令"\n'
+        : '\n  - type: intervene\n    instruction: "Enter an intervention"\n',
       questionnaire: isChinese
         ? '\n  - type: questionnaire\n    questionnaire_id: q1\n    title: 问卷标题\n    questions:\n      - id: q1_1\n        prompt: 题目内容\n        response_type: text\n'
         : '\n  - type: questionnaire\n    questionnaire_id: q1\n    title: Questionnaire title\n    questions:\n      - id: q1_1\n        prompt: Question text\n        response_type: text\n',
@@ -136,39 +151,20 @@ export class StepsViewer {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${isChinese ? '实验步骤预览' : 'Steps Preview'}</title>
   <style>
-    :root {
-      --steps-run-color: var(--vscode-testing-iconPassed, #52c41a);
-      --steps-ask-color: var(--vscode-textLink-foreground, #1890ff);
-      --steps-intervene-color: var(--vscode-editorWarning-foreground, #faad14);
-      --steps-questionnaire-color: var(--vscode-terminal-ansiCyan, #13c2c2);
-      --steps-run-bg: rgba(82, 196, 26, 0.15);
-      --steps-ask-bg: rgba(24, 144, 255, 0.15);
-      --steps-intervene-bg: rgba(250, 173, 20, 0.15);
-      --steps-questionnaire-bg: rgba(19, 194, 194, 0.15);
-      --steps-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      --steps-question-bg: rgba(24, 144, 255, 0.08);
-      --steps-question-border: var(--steps-ask-color);
-      --steps-card-bg: var(--vscode-input-background);
-      --steps-card-border: var(--vscode-panel-border);
-    }
-
-    body.vscode-dark,
-    body.vscode-high-contrast {
-      --steps-run-bg: rgba(82, 196, 26, 0.22);
-      --steps-ask-bg: rgba(24, 144, 255, 0.24);
-      --steps-intervene-bg: rgba(250, 173, 20, 0.24);
-      --steps-questionnaire-bg: rgba(19, 194, 194, 0.24);
-      --steps-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-      --steps-question-bg: rgba(24, 144, 255, 0.18);
-    }
-
     body {
-      font-family: var(--vscode-font-family);
-      background-color: var(--vscode-editor-background);
-      color: var(--vscode-editor-foreground);
-      padding: 24px;
-      max-width: 1000px;
-      margin: 0 auto;
+      --steps-run-color: #478678;
+      --steps-ask-color: #5b7c97;
+      --steps-intervene-color: #b08143;
+      --steps-questionnaire-color: #867593;
+      --steps-run-bg: color-mix(in srgb, var(--steps-run-color) 13%, transparent);
+      --steps-ask-bg: color-mix(in srgb, var(--steps-ask-color) 13%, transparent);
+      --steps-intervene-bg: color-mix(in srgb, var(--steps-intervene-color) 13%, transparent);
+      --steps-questionnaire-bg: color-mix(in srgb, var(--steps-questionnaire-color) 13%, transparent);
+      --steps-shadow: 0 2px 7px rgb(30 50 45 / 6%);
+      --steps-question-bg: var(--steps-ask-bg);
+      --steps-question-border: var(--steps-ask-color);
+      --steps-card-bg: var(--viewer-surface, var(--vscode-input-background));
+      --steps-card-border: var(--viewer-line, var(--vscode-panel-border));
     }
 
     .header {
@@ -177,12 +173,12 @@ export class StepsViewer {
       align-items: center;
       margin-bottom: 24px;
       padding-bottom: 16px;
-      border-bottom: 1px solid var(--vscode-panel-border);
+      border-bottom: 1px solid var(--viewer-line, var(--vscode-panel-border));
     }
 
     .header h1 {
       margin: 0;
-      font-size: 24px;
+      font-size: 17px;
     }
 
     .stats {
@@ -191,6 +187,7 @@ export class StepsViewer {
     }
 
     .stat-badge {
+      color: var(--vscode-editor-foreground);
       display: flex;
       align-items: center;
       gap: 6px;
@@ -201,22 +198,18 @@ export class StepsViewer {
 
     .stat-badge.run {
       background-color: var(--steps-run-bg);
-      color: var(--steps-run-color);
     }
 
     .stat-badge.ask {
       background-color: var(--steps-ask-bg);
-      color: var(--steps-ask-color);
     }
 
     .stat-badge.intervene {
       background-color: var(--steps-intervene-bg);
-      color: var(--steps-intervene-color);
     }
 
     .stat-badge.questionnaire {
       background-color: var(--steps-questionnaire-bg);
-      color: var(--steps-questionnaire-color);
     }
 
     .start-time {
@@ -251,7 +244,7 @@ export class StepsViewer {
       top: 0;
       bottom: 0;
       width: 2px;
-      background-color: var(--vscode-panel-border);
+      background-color: var(--viewer-line, var(--vscode-panel-border));
     }
 
     .step {
@@ -259,7 +252,7 @@ export class StepsViewer {
       margin-bottom: 20px;
       padding: 16px;
       background-color: var(--vscode-editor-background);
-      border: 1px solid var(--vscode-panel-border);
+      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
       border-radius: 8px;
       transition: box-shadow 0.2s;
     }
@@ -276,7 +269,7 @@ export class StepsViewer {
       width: 12px;
       height: 12px;
       border-radius: 50%;
-      border: 2px solid var(--vscode-panel-border);
+      border: 2px solid var(--viewer-line, var(--vscode-panel-border));
       background-color: var(--vscode-editor-background);
     }
 
@@ -320,20 +313,14 @@ export class StepsViewer {
     .step-label {
       font-weight: 600;
       font-size: 14px;
-      text-transform: uppercase;
     }
-
-    .step-label.run { color: var(--steps-run-color); }
-    .step-label.ask { color: var(--steps-ask-color); }
-    .step-label.intervene { color: var(--steps-intervene-color); }
-    .step-label.questionnaire { color: var(--steps-questionnaire-color); }
 
     .step-number {
       background-color: var(--vscode-badge-background);
       color: var(--vscode-badge-foreground);
       padding: 2px 8px;
       border-radius: 12px;
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .step-content {
@@ -347,7 +334,7 @@ export class StepsViewer {
       background-color: var(--vscode-input-background);
       border-radius: 6px;
       font-family: var(--vscode-editor-font-family);
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .param-row {
@@ -421,7 +408,7 @@ export class StepsViewer {
       border-radius: 999px;
       background-color: var(--steps-card-bg);
       border: 1px solid var(--steps-card-border);
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .question-list {
@@ -445,7 +432,7 @@ export class StepsViewer {
     }
 
     .question-id {
-      font-size: 12px;
+      font-size: 13px;
       color: var(--vscode-descriptionForeground);
       font-family: var(--vscode-editor-font-family);
     }
@@ -470,7 +457,7 @@ export class StepsViewer {
       border-radius: 999px;
       background-color: var(--steps-question-bg);
       border: 1px solid var(--steps-question-border);
-      font-size: 12px;
+      font-size: 13px;
     }
 
     .empty-state {
@@ -480,19 +467,19 @@ export class StepsViewer {
     }
 
     .snippet-bar {
-      display: none;
+      display: flex;
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
       margin-bottom: 12px;
       padding: 10px 12px;
       border-radius: 6px;
-      border: 1px solid var(--vscode-panel-border);
+      border: 1px solid var(--viewer-line, var(--vscode-panel-border));
       background-color: var(--vscode-sideBar-background);
     }
 
     .snippet-bar-label {
-      font-size: 12px;
+      font-size: 13px;
       color: var(--vscode-descriptionForeground);
       flex: 0 0 100%;
     }
@@ -505,7 +492,7 @@ export class StepsViewer {
     }
 
     .snippet-btn {
-      font-size: 12px;
+      font-size: 13px;
       padding: 4px 10px;
       border-radius: 4px;
       border: 1px solid var(--vscode-button-border);
@@ -520,37 +507,57 @@ export class StepsViewer {
 
     .copy-btn {
       padding: 6px 12px;
-      background-color: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
+      background-color: var(--viewer-action, var(--vscode-button-background));
+      color: var(--viewer-on-action, var(--vscode-button-foreground));
       border: none;
       border-radius: 4px;
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
     }
     .copy-btn:hover {
-      background-color: var(--vscode-button-hoverBackground);
+      background-color: var(--viewer-hover, var(--vscode-button-hoverBackground));
     }
+    * { box-sizing: border-box; }
+    body { overflow-wrap: anywhere; }
+    .header, .actions, .stats, .start-time, .param-row, .question-card-header { flex-wrap: wrap; gap: 8px; }
+    .actions { display: flex; }
+    body.editing .stats, body.editing .start-time { display: none; }
+    .stats { flex-basis: 100%; margin-top: 6px; }
+    .secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+    .secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+    button:focus-visible, textarea:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      .step, .step-params, .question-card { padding: 10px; }
+      .timeline { padding-left: 22px; }
+      .timeline::before { left: 4px; }
+      .step::before { left: -24px; }
+    }
+    ${viewerStyles}
+    .step-icon { color: var(--viewer-action, currentColor); font-weight: 600; }
+    .snippet-btn { width: 130px; }
+    .copy-btn { width: 108px; }
   </style>
 </head>
 <body>
   <div class="header">
-    <h1>📋 ${isChinese ? '实验步骤预览' : 'Steps Preview'}</h1>
-    <div style="display: flex; align-items: center; gap: 16px;">
-      <button class="copy-btn" id="editBtn" style="background: var(--vscode-button-secondaryBackground);">✏️ ${isChinese ? '编辑' : 'Edit'}</button>
-      <button class="copy-btn" id="copyBtn">📋 ${isChinese ? '复制配置' : 'Copy Config'}</button>
-      <div class="stats">
-      <span class="stat-badge run">▶ Run × ${runCount}</span>
-      <span class="stat-badge ask">❓ Ask × ${askCount}</span>
-      <span class="stat-badge intervene">✋ Intervene × ${interveneCount}</span>
-      <span class="stat-badge questionnaire">📝 Questionnaire × ${questionnaireCount}</span>
-      </div>
+    <h1>${isChinese ? '实验步骤' : 'Experiment Steps'}</h1>
+    <div class="actions">
+      <button class="copy-btn secondary" id="editBtn">${isChinese ? '编辑' : 'Edit'}</button>
+      <button class="copy-btn" id="copyBtn">${isChinese ? '复制 YAML' : 'Copy YAML'}</button>
+    </div>
+    <div class="stats">
+      <span class="stat-badge run">${isChinese ? '运行' : 'Run'} × ${runCount}</span>
+      <span class="stat-badge ask">${isChinese ? '提问' : 'Ask'} × ${askCount}</span>
+      <span class="stat-badge intervene">${isChinese ? '干预' : 'Intervene'} × ${interveneCount}</span>
+      <span class="stat-badge questionnaire">${isChinese ? '问卷' : 'Questionnaire'} × ${questionnaireCount}</span>
     </div>
   </div>
 
   ${data.start_t ? `
     <div class="start-time">
-      <span class="start-time-label">${isChinese ? '📅 开始时间' : '📅 Start Time'}:</span>
-      <span class="start-time-value">${data.start_t}</span>
+      <span class="start-time-label">${isChinese ? '开始时间' : 'Start time'}</span>
+      <span class="start-time-value" id="startTime"></span>
     </div>
   ` : ''}
 
@@ -559,26 +566,28 @@ export class StepsViewer {
   <div id="editor" style="display: none; margin-top: 24px;">
     <div id="snippetBar" class="snippet-bar">
       <span class="snippet-bar-label">${isChinese ? '在光标处插入：' : 'Insert at cursor:'}</span>
-      <button type="button" class="snippet-btn" data-snippet="run">Run</button>
-      <button type="button" class="snippet-btn" data-snippet="ask">Ask</button>
-      <button type="button" class="snippet-btn" data-snippet="intervene">Intervene</button>
+      <button type="button" class="snippet-btn" data-snippet="run">${isChinese ? '运行' : 'Run'}</button>
+      <button type="button" class="snippet-btn" data-snippet="ask">${isChinese ? '提问' : 'Ask'}</button>
+      <button type="button" class="snippet-btn" data-snippet="intervene">${isChinese ? '干预' : 'Intervene'}</button>
       <button type="button" class="snippet-btn" data-snippet="questionnaire">${isChinese ? '问卷' : 'Questionnaire'}</button>
     </div>
-    <textarea id="yamlEditor" style="width: 100%; min-height: 300px; padding: 12px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 6px; color: var(--vscode-input-foreground); font-family: var(--vscode-editor-font-family); font-size: 13px; resize: vertical;"></textarea>
+    <textarea id="yamlEditor" aria-label="steps.yaml" spellcheck="false" style="width: 100%; min-height: 300px; padding: 12px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 6px; color: var(--vscode-input-foreground); font-family: var(--vscode-editor-font-family); font-size: 13px; resize: vertical;"></textarea>
     <div style="margin-top: 12px; display: flex; gap: 8px;">
-      <button class="copy-btn" id="saveBtn">💾 ${isChinese ? '保存' : 'Save'}</button>
-      <button class="copy-btn" id="cancelBtn" style="background: var(--vscode-button-secondaryBackground);">${isChinese ? '取消' : 'Cancel'}</button>
+      <button class="copy-btn" id="saveBtn">${isChinese ? '保存' : 'Save'}</button>
+      <button class="copy-btn secondary" id="cancelBtn">${isChinese ? '取消' : 'Cancel'}</button>
     </div>
   </div>
 
   <script>
     const steps = ${JSON.stringify(steps).replace(/</g, '\\u003c')};
     const startT = ${JSON.stringify(data.start_t || '').replace(/</g, '\\u003c')};
-    const serializedYaml = ${JSON.stringify(serializedYaml).replace(/</g, '\\u003c')};
+    const serializedYaml = ${JSON.stringify(source).replace(/</g, '\\u003c')};
     const stepSnippets = ${JSON.stringify(stepSnippets).replace(/</g, '\\u003c')};
     const isChinese = ${isChinese ? 'true' : 'false'};
     const vscode = acquireVsCodeApi();
     
+    if (startT) { document.getElementById('startTime').textContent = startT; }
+    const yamlEditor = document.getElementById('yamlEditor');
     let isEditing = false;
 
     function escapeHtml(value) {
@@ -593,32 +602,29 @@ export class StepsViewer {
     function toggleEditor() {
       const editor = document.getElementById('editor');
       const timeline = document.getElementById('timeline');
-      const bar = document.getElementById('snippetBar');
       isEditing = !isEditing;
-      
+      document.body.classList.toggle('editing', isEditing);
+      editor.style.display = isEditing ? 'block' : 'none';
+      timeline.hidden = isEditing;
+      document.getElementById('editBtn').hidden = isEditing;
       if (isEditing) {
-        editor.style.display = 'block';
-        timeline.style.display = 'none';
-        bar.style.display = 'flex';
-        document.getElementById('yamlEditor').value = serializedYaml;
-        document.getElementById('editBtn').textContent = '👁️ ' + (isChinese ? '预览' : 'Preview');
+        yamlEditor.value = serializedYaml;
+        yamlEditor.focus();
+        yamlEditor.setSelectionRange(yamlEditor.value.length, yamlEditor.value.length);
       } else {
-        editor.style.display = 'none';
-        timeline.style.display = 'block';
-        bar.style.display = 'none';
-        document.getElementById('editBtn').textContent = '✏️ ' + (isChinese ? '编辑' : 'Edit');
+        document.getElementById('editBtn').focus();
       }
     }
 
     function insertSnippetAtCursor(text) {
-      const ta = document.getElementById('yamlEditor');
-      const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
-      const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start;
-      const v = ta.value;
-      ta.value = v.slice(0, start) + text + v.slice(end);
-      ta.focus();
-      const pos = start + text.length;
-      ta.setSelectionRange(pos, pos);
+      const empty = /^steps:[ \\t]*\\[\\s*\\][ \\t]*(?:#.*)?$/m.exec(yamlEditor.value);
+      if (empty) {
+        const header = empty[0].replace(/\\[\\s*\\]/, '').trimEnd();
+        yamlEditor.setRangeText(header + text, empty.index, empty.index + empty[0].length, 'end');
+      } else {
+        yamlEditor.setRangeText(text, yamlEditor.selectionStart, yamlEditor.selectionEnd, 'end');
+      }
+      yamlEditor.focus();
     }
 
     function bindSnippetBar() {
@@ -637,13 +643,10 @@ export class StepsViewer {
     document.getElementById('editBtn').addEventListener('click', toggleEditor);
     
     document.getElementById('saveBtn').addEventListener('click', function() {
-      const content = document.getElementById('yamlEditor').value;
-      vscode.postMessage({ command: 'save', content: content });
+      vscode.postMessage({ command: 'save', content: yamlEditor.value });
     });
     
-    document.getElementById('cancelBtn').addEventListener('click', function() {
-      toggleEditor();
-    });
+    document.getElementById('cancelBtn').addEventListener('click', toggleEditor);
 
     function renderSteps() {
       const container = document.getElementById('timeline');
@@ -654,10 +657,10 @@ export class StepsViewer {
       }
 
       const icons = {
-        run: '▶️',
-        ask: '❓',
-        intervene: '✋',
-        questionnaire: '📝'
+        run: '▶',
+        ask: '?',
+        intervene: '↳',
+        questionnaire: '☷'
       };
 
       const labels = {
@@ -678,11 +681,11 @@ export class StepsViewer {
             <div class="step-params">
               <div class="param-row">
                 <span class="param-key">num_steps:</span>
-                <span class="param-value">\${escapeHtml(step.num_steps || 1)}</span>
+                <span class="param-value">\${escapeHtml(step.num_steps ?? '—')}</span>
               </div>
               <div class="param-row">
                 <span class="param-key">tick:</span>
-                <span class="param-value">\${escapeHtml(step.tick || 60)}s</span>
+                <span class="param-value">\${escapeHtml(step.tick ?? 1)}s</span>
               </div>
             </div>
           \`;
@@ -690,6 +693,8 @@ export class StepsViewer {
           content = \`
             <div class="question-box">\${escapeHtml(step.question || (isChinese ? '(无问题)' : '(No question)'))}</div>
           \`;
+        } else if (step.type === 'intervene' && step.instruction) {
+          content = \`<div class="question-box">\${escapeHtml(step.instruction)}</div>\`;
         } else if (step.type === 'intervene') {
           const params = Object.entries(step.params || {}).map(([k, v]) => \`<div class="param-row"><span class="param-key">\${escapeHtml(k)}:</span><span class="param-value">\${escapeHtml(JSON.stringify(v))}</span></div>\`).join('');
           content = \`
@@ -751,8 +756,8 @@ export class StepsViewer {
         div.innerHTML = \`
           <div class="step-header">
             <div class="step-type">
-              <span class="step-icon">\${icons[step.type]}</span>
-              <span class="step-label \${escapeHtml(step.type)}">\${escapeHtml(labels[step.type])}</span>
+              <span class="step-icon">\${escapeHtml(icons[step.type] || '•')}</span>
+              <span class="step-label \${escapeHtml(step.type)}">\${escapeHtml(labels[step.type] || step.type)}</span>
             </div>
             <span class="step-number">#\${index + 1}</span>
           </div>
@@ -767,33 +772,12 @@ export class StepsViewer {
 
     // 复制步骤配置
     document.getElementById('copyBtn').addEventListener('click', function() {
-      navigator.clipboard.writeText(serializedYaml).then(function() {
-        const btn = document.getElementById('copyBtn');
-        const originalText = btn.textContent;
-        btn.textContent = '✓ ' + (isChinese ? '已复制' : 'Copied');
-        setTimeout(function() { btn.textContent = originalText; }, 2000);
-      }).catch(function() {
-        alert(isChinese ? '复制失败' : 'Copy failed');
-      });
+      vscode.postMessage({ command: 'copy', content: isEditing ? yamlEditor.value : serializedYaml });
     });
 
     renderSteps();
   </script>
 </body>
 </html>`;
-  }
-
-  private static serializeStepsConfig(data: StepsConfig): string {
-    return yaml.dump(
-      {
-        ...(data.start_t !== undefined ? { start_t: data.start_t } : {}),
-        steps: data.steps || [],
-      },
-      {
-        noRefs: true,
-        lineWidth: -1,
-        sortKeys: false,
-      }
-    );
   }
 }

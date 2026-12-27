@@ -1,0 +1,81 @@
+.help-guide {
+  margin: 0 auto;
+  box-sizing: border-box;
+  max-width: 1024px;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--as-ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.help-guide header, .help-guide footer, .help-guide a, .help-loading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.help-guide header { justify-content: space-between; }
+.help-guide h2 { margin: 24px 0 12px; font-size: 15px; }
+.help-guide section ul:has(.help-shortcut) { list-style: none; padding: 0; margin: 0; }
+.help-guide section li:has(.help-shortcut) { display: block; border-bottom: 1px solid var(--as-line); }
+.help-guide .help-shortcut {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: start;
+  gap: 16px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 11px 8px;
+}
+.help-shortcut .anticon { color: var(--as-accent, var(--vscode-textLink-foreground)); font-size: 15px; }
+.help-shortcut .anticon:last-child { color: var(--vscode-descriptionForeground); font-size: 14px; }
+.help-guide a {
+  display: inline-flex;
+  color: var(--as-accent, var(--vscode-textLink-foreground));
+  gap: 6px;
+}
+.help-guide a:hover { text-decoration: underline; }
+.help-guide :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.help-guide iframe { width: 100%; border: 0; flex: 1; min-height: 360px; }
+.help-guide:has(iframe) { max-width: none; min-height: 100vh; padding: 16px; }
+.help-loading { flex: 1; justify-content: center; }
+.help-guide footer { font-size: 14px; }
+@media (max-width: 600px) {
+  .help-guide header .ant-btn { min-height: 40px; }
+  .help-guide footer a { min-height: 38px; }
+}
+.help-guide footer h2 { flex-basis: 100%; margin: 0; }
+.help-guide .help-shortcut:focus-visible,
+.help-guide .help-shortcut:hover {
+  background: color-mix(in srgb, var(--as-accent, var(--vscode-textLink-foreground)) 8%, transparent);
+}
+.help-guide :is(ul, li):has(.help-shortcut) { padding-inline-start: 0; }
+@media (min-width: 760px) {
+  .help-guide:not(:has(iframe)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 25%);
+    column-gap: clamp(32px, 6vw, 80px);
+    align-items: start;
+  }
+  .help-guide header, .help-guide .ant-alert { grid-column: 1 / -1; }
+  .help-guide:not(:has(iframe)) header {
+    position: relative;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--as-line);
+  }
+  .help-guide:not(:has(iframe)) footer {
+    display: grid;
+    gap: 18px;
+    padding-inline-start: 24px;
+    border-inline-start: 1px solid var(--as-line);
+    margin-top: 8px;
+  }
+  .help-guide:not(:has(iframe)) footer a { justify-content: space-between; flex-wrap: nowrap; }
+  .help-guide footer a .anticon-export { margin-inline-start: auto; }
+}

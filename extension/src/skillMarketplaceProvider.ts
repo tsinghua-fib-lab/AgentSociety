@@ -7,6 +7,7 @@ import type { McpImportSource } from './services/mcpImport';
  */
 
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -128,6 +129,7 @@ export class SkillMarketplacePanel {
       enableScripts: true,
       localResourceRoots: [this._extensionUri]
     };
+    syncWebviewTheme(this._panel);
     syncWebviewLanguage(this._panel, () => localize('skillMarketplace.title'));
     this._webview.html = this._getHtmlForWebview(this._webview);
 
@@ -143,6 +145,9 @@ export class SkillMarketplacePanel {
             break;
 
           // Agent Skills
+          case 'openConfigPage':
+            await vscode.commands.executeCommand('aiSocialScientist.openConfigPage');
+            break;
           case 'listAgentSkills':
             await this._loadAgentSkills();
             break;
@@ -466,14 +471,12 @@ export class SkillMarketplacePanel {
         }));
         await this._postMessage({ type: 'agentSkillsLoaded', payload: skills });
       } else {
-        await this._postMessage({ type: 'agentSkillsLoaded', payload: [] });
-        await this._postMessage({ type: 'error', payload: 'Failed to load agent skills' });
+        await this._postMessage({ type: 'agentSkillsFailed' });
       }
     } catch (error: any) {
       const message = error?.message || String(error);
       this._log(`[SkillManagement] Failed to load agent skills: ${message}`);
-      await this._postMessage({ type: 'agentSkillsLoaded', payload: [] });
-      await this._postMessage({ type: 'error', payload: message });
+      await this._postMessage({ type: 'agentSkillsFailed', payload: message });
     }
   }
 
@@ -1939,7 +1942,7 @@ export class SkillMarketplacePanel {
     #root { min-height: 100vh; }
   </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
   <div id="root"></div>
   <script nonce="${nonce}">window.__AS_LANG__=${JSON.stringify(lang).replace(/</g, '\\u003c')};</script>
   <script src="${scriptUri}"></script>

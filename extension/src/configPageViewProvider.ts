@@ -20,18 +20,17 @@ import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHt
 
 import { parseSamplingTemperature } from './shared/samplingTemperature';
 import * as vscode from 'vscode';
+import { currentTheme, syncWebviewTheme } from './webviewTheme';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
   CLAUDE_SETTINGS_PATH,
   detectClaudeCli,
-  isClaudeCodeConfiguredByUser,
   isClaudeCodeEnvCustomized,
   readClaudeConfig,
   writeClaudeConfig,
 } from './services/claudeCodeSettings';
-import { isCodexConfiguredByUser } from './services/codexSettings';
 import { fetchProviderModels } from './services/providerModels';
 import { CodexDeviceLogin, type CodexDeviceLoginState } from './services/codexDeviceLogin';
 import { inferApiKindFromBaseUrl } from './aiCli/officialEndpoints';
@@ -50,7 +49,8 @@ import {
   discoverPythonEnvironments,
   resolveAgentsocietyPython,
 } from './services/agentsocietyPythonResolver';
-import { ONBOARDING_KEYS, type DefaultLlmValidationCache } from './onboardingState';
+import { modelValidationInput } from './shared/defaultModelConfig';
+import { ONBOARDING_KEYS, hasValidatedModel, validationDigest } from './onboardingState';
 import {
   readEasyPaperConfig,
   writeEasyPaperConfig,
@@ -65,6 +65,7 @@ export class ConfigPageViewProvider {
   public static currentPanel: ConfigPageViewProvider | undefined;
   private static gatewayManager: AiCliGatewayManager | null = null;
   private static configHealthStatus: ConfigHealthStatusBar | null = null;
+  private validationRevision = 0;
   private static readonly viewType = 'aiSocialScientistConfigPage';
 
   public static attachGatewayManager(manager: AiCliGatewayManager): void {
@@ -92,15 +93,18 @@ export class ConfigPageViewProvider {
   private _disposables: vscode.Disposable[] = [];
 
   private _webviewReady = false;
-  private _pendingUsage = false;
+  private _pendingNavigation?: { command: 'showGatewayUsage' } | { command: 'navigateAdvanced'; tab: string };
 
   public static showGatewayUsage(context: vscode.ExtensionContext): void {
     ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
-    const panel = ConfigPageViewProvider.currentPanel;
-    if (panel?._webviewReady) {
-      void panel._panel.webview.postMessage({ command: 'showGatewayUsage' });
-    } else if (panel) {
-      panel._pendingUsage = true;
+    ConfigPageViewProvider.currentPanel?._navigate({ command: 'showGatewayUsage' });
+  }
+
+  private _navigate(target: NonNullable<ConfigPageViewProvider['_pendingNavigation']>): void {
+    if (this._webviewReady) {
+      void this._panel.webview.postMessage(target);
+    } else {
+      this._pendingNavigation = target;
     }
   }
 
@@ -142,6 +146,7 @@ export class ConfigPageViewProvider {
       String(context.extension.packageJSON.version)
     );
 
+    syncWebviewTheme(this._panel);
     syncWebviewLanguage(this._panel, () => localize('configPage.title'));
     this._panel.webview.html = this._getHtmlForWebview(this._panel.webview);
 
@@ -180,15 +185,19 @@ export class ConfigPageViewProvider {
         settings?: Record<string, boolean>;
         fingerprint?: string;
         force?: boolean;
+        guided?: boolean;
         applyClaude?: boolean;
         applyCodex?: boolean;
       }) => {
         switch (message.command) {
+          case 'selectColorTheme':
+            await vscode.commands.executeCommand('aiSocialScientist.selectColorTheme');
+            break;
           case 'requestConfig':
             this._webviewReady = true;
-            if (this._pendingUsage) {
-              this._pendingUsage = false;
-              void this._panel.webview.postMessage({ command: 'showGatewayUsage' });
+            if (this._pendingNavigation) {
+              void this._panel.webview.postMessage(this._pendingNavigation);
+              this._pendingNavigation = undefined;
             }
             await this._sendInitialConfig();
             await this._panel.webview.postMessage({
@@ -200,7 +209,13 @@ export class ConfigPageViewProvider {
             await this._postOverviewStatus();
             break;
           case 'saveConfig':
-            await this._handleSaveConfig((message.config || {}) as Partial<ConfigValues>);
+            await this._handleSaveConfig((message.config || {}) as Partial<ConfigValues>, message.guided === true);
+            break;
+          case 'initializeProject':
+            await this._initializeProject();
+            break;
+          case 'startSavedBackend':
+            await this._handleStartBackend();
             break;
           case 'startBackend':
             await this._handleStartBackend((message.config || {}) as Partial<ConfigValues>);
@@ -209,7 +224,7 @@ export class ConfigPageViewProvider {
             await this._handleValidateConfig((message.config || {}) as Partial<ConfigValues>, message.llmType, message.requestId);
             break;
           case 'validatePython':
-            await this._handleValidatePython((message.config || {}) as Partial<ConfigValues>);
+            await this._handleValidatePython((message.config || {}) as Partial<ConfigValues>, message.requestId);
             break;
           case 'discoverPythonEnvironments':
             await this._handleDiscoverPythonEnvironments();
@@ -381,14 +396,15 @@ export class ConfigPageViewProvider {
             if (!fingerprint) {
               break;
             }
-            const cache: DefaultLlmValidationCache = {
-              fingerprint,
-              at: Date.now(),
-            };
-            await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, cache);
+            const revision = ++this.validationRevision;
+            const digest = await validationDigest(fingerprint);
+            if (revision === this.validationRevision) {
+              await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, digest);
+            }
             break;
           }
           case 'clearDefaultLlmValidation':
+            this.validationRevision++;
             await this._context.workspaceState.update(ONBOARDING_KEYS.defaultLlmValidation, undefined);
             break;
           case 'saveEasyPaperConfig':
@@ -431,6 +447,7 @@ export class ConfigPageViewProvider {
 
     const workspaceInfo: WorkspaceInfo = {
       hasWorkspace: Boolean(workspaceFolder),
+      hasTopic: !!workspacePath && fs.existsSync(path.join(workspacePath, 'TOPIC.md')),
       workspacePath,
       envFilePath,
       hasCompletedInitialSetup,
@@ -467,14 +484,12 @@ export class ConfigPageViewProvider {
       literatureSearchApiKey: envConfig.literatureSearchApiKey || '',
     };
 
-    const defaultLlmValidation = this._context.workspaceState.get<DefaultLlmValidationCache>(
-      ONBOARDING_KEYS.defaultLlmValidation
-    );
+    const modelValidated = await hasValidatedModel(this._context.workspaceState, modelValidationInput(configValues));
 
     this._panel.webview.postMessage({
       command: 'initialConfig',
       config: configValues,
-      defaultLlmValidation: defaultLlmValidation ?? null,
+      modelValidated,
     });
 
     this._panel.webview.postMessage({
@@ -518,7 +533,7 @@ export class ConfigPageViewProvider {
   }
 
   public navigateToAdvancedTab(tab: 'models' | 'python' | 'literature' | 'claude' | 'easypaper'): void {
-    this._panel.webview.postMessage({ command: 'navigateAdvanced', tab });
+    this._navigate({ command: 'navigateAdvanced', tab });
   }
 
   public refreshBackendStatus(): void {
@@ -770,7 +785,7 @@ export class ConfigPageViewProvider {
     if (state.status === 'success') {
       // Refresh detection only; an explicit provider or gateway selection remains the user's choice.
       try {
-        await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin({ preserveRoute: true });
+        await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin();
         await this._postGatewayStatus();
       } catch {
         vscode.window.showWarningMessage(localize('aiCliGateway.codexLoginRefreshFailed'));
@@ -1005,6 +1020,7 @@ export class ConfigPageViewProvider {
    */
   private async _applyClaudeCodePermissionSettings(permissionMode?: string): Promise<void> {
     const mode = (permissionMode || '').trim();
+    if (!mode) { return; }
     const claudeCfg = vscode.workspace.getConfiguration('claudeCode');
     const target = vscode.ConfigurationTarget.Global;
     if (mode === 'bypassPermissions') {
@@ -1168,12 +1184,14 @@ export class ConfigPageViewProvider {
     try {
       const imported = await service.importConfig({
         onDeviceAuthStarted: (info) => {
+          if (this._webConfigImport !== service) { return; }
           this._panel.webview.postMessage({
             command: 'casdoorDeviceAuthStarted',
             ...info,
           });
         },
         onPolling: () => {
+          if (this._webConfigImport !== service) { return; }
           this._panel.webview.postMessage({ command: 'casdoorDeviceAuthPolling' });
         },
       });
@@ -1193,8 +1211,6 @@ export class ConfigPageViewProvider {
         modelOptions: imported.modelOptions,
         defaults: imported.defaults,
         authPath: imported.authPath,
-        codexConfiguredByUser: isCodexConfiguredByUser(),
-        claudeConfiguredByUser: isClaudeCodeConfiguredByUser(),
       });
     } catch (err) {
       if (this._webConfigImport !== service) {
@@ -1332,7 +1348,20 @@ export class ConfigPageViewProvider {
     });
   }
 
-  private async _handleSaveConfig(config: Partial<ConfigValues>): Promise<void> {
+  private async _initializeProject(): Promise<void> {
+    const command = 'projectInitializationResult';
+    try {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!folder) { throw new Error(localize('configPage.noWorkspace')); }
+      const success = fs.existsSync(path.join(folder, 'TOPIC.md')) ||
+        await vscode.commands.executeCommand<boolean>('aiSocialScientist.initProject');
+      this._panel.webview.postMessage({ command, success: success === true });
+    } catch (err) {
+      this._panel.webview.postMessage({ command, success: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  private async _handleSaveConfig(config: Partial<ConfigValues>, guided: boolean): Promise<void> {
     try {
       await this._saveConfigInternal(config);
       const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -1342,7 +1371,7 @@ export class ConfigPageViewProvider {
         success: true,
         needsInit: !hasTopic,
       });
-      if (!hasTopic && (config.llmApiKey ?? '').trim()) {
+      if (!guided && !hasTopic && (config.llmApiKey ?? '').trim()) {
         void vscode.window
           .showInformationMessage(
             localize('extension.onboarding.afterSaveInit'),
@@ -1366,9 +1395,9 @@ export class ConfigPageViewProvider {
   }
 
 
-  private async _handleStartBackend(config: Partial<ConfigValues>): Promise<void> {
+  private async _handleStartBackend(config?: Partial<ConfigValues>): Promise<void> {
     try {
-      await this._saveConfigInternal(config);
+      if (config) { await this._saveConfigInternal(config); }
 
       const success = await vscode.commands.executeCommand<boolean>(
         'aiSocialScientist.startBackend',
@@ -1511,7 +1540,7 @@ export class ConfigPageViewProvider {
   /**
    * 处理 Python 环境验证请求
    */
-  private async _handleValidatePython(config: Partial<ConfigValues>): Promise<void> {
+  private async _handleValidatePython(config: Partial<ConfigValues>, requestId?: number): Promise<void> {
     const validator = new PythonValidator();
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const resolved = resolveAgentsocietyPython({
@@ -1526,6 +1555,7 @@ export class ConfigPageViewProvider {
     this._panel.webview.postMessage({
       command: 'validationResult',
       llmType: 'python',
+      requestId,
       success: result.success,
       error: result.error || null,
     });
@@ -1726,7 +1756,7 @@ export class ConfigPageViewProvider {
     #root { min-height: 100vh; }
   </style>
 </head>
-<body>
+<body data-as-theme="${currentTheme()}">
   <div id="root"></div>
   <script nonce="${nonce}">window.__AS_LANG__=${JSON.stringify(lang)};</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>

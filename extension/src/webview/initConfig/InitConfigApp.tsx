@@ -12,33 +12,27 @@ import {
   InputNumber,
   Select,
   Spin,
-  Alert,
   Empty,
   Popconfirm,
   Layout,
 } from 'antd';
 import {
-  SaveOutlined,
   DeleteOutlined,
   PlusOutlined,
-  SettingOutlined,
   UserOutlined,
   EnvironmentOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
 } from '@ant-design/icons';
 import type { VSCodeAPI, InitConfig, EnvModuleConfig, AgentConfig } from './types';
 import { useVscodeTheme } from '../theme';
 import { useTranslation } from 'react-i18next';
-import '../i18n';
+import { JsonEditorHeader, useJsonDraft } from '../JsonEditor';
 
 const { Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { Panel } = Collapse;
 
 interface InitConfigAppProps {
   vscode: VSCodeAPI;
-  initialConfig?: InitConfig;
 }
 
 // 渲染单个参数的编辑器
@@ -72,7 +66,7 @@ const ParamEditor: React.FC<{
     return (
       <InputNumber
         value={value}
-        onChange={(v) => onChange(v)}
+        onChange={(v) => { if (v !== null) onChange(v); }}
         size="small"
         style={{ width: 120 }}
       />
@@ -119,7 +113,7 @@ const ParamEditor: React.FC<{
             <Button
               size="small"
               danger
-              icon={<DeleteOutlined />}
+              aria-label={t('documentEditor.remove')} icon={<DeleteOutlined />}
               onClick={() => onChange(value.filter((_, i) => i !== index))}
             />
           </div>
@@ -165,52 +159,15 @@ const ParamEditor: React.FC<{
   return <Text>{String(value)}</Text>;
 };
 
-export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialConfig }) => {
+const valid = (config: InitConfig) => [config.agents, config.env_modules].every(items =>
+  items === undefined || (Array.isArray(items) && items.every(item => item && typeof item === 'object' && !Array.isArray(item)))
+);
+
+export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode }) => {
   const { t } = useTranslation();
   const { palette, themeConfig } = useVscodeTheme();
-  const [config, setConfig] = React.useState<InitConfig>(initialConfig || {});
-  const [loading, setLoading] = React.useState<boolean>(true);
-  const [saved, setSaved] = React.useState<boolean>(false);
-
-  // 组件挂载时请求数据
-  React.useEffect(() => {
-    vscode.postMessage({ command: 'requestData' });
-  }, [vscode]);
-
-  // 监听来自扩展的消息
-  React.useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      const message = event.data;
-
-      if (message.command === 'initialData' || message.command === 'update') {
-        let newConfig: InitConfig = {};
-        if (message.config) {
-          newConfig = message.config;
-        } else if (message.text) {
-          try {
-            newConfig = JSON.parse(message.text);
-          } catch (e) {
-            console.error('Error parsing config:', e);
-          }
-        }
-        setConfig(newConfig);
-        setLoading(false);
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, []);
-
-  // 保存配置
-  const handleSave = () => {
-    vscode.postMessage({
-      command: 'save',
-      content: JSON.stringify(config, null, 2),
-    });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const { loaded, value, update: setConfig, controls } = useJsonDraft(vscode, valid);
+  const config = value ?? {};
 
   // 更新环境模块参数
   const updateEnvModule = (index: number, updates: Partial<EnvModuleConfig>) => {
@@ -248,30 +205,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
     setConfig({ ...config, agents: newAgents });
   };
 
-  // 统计卡片
-  const statPill = (label: string, value: string | number, icon: React.ReactNode, accent?: string) => (
-    <div
-      style={{
-        flex: '1 1 120px',
-        minWidth: 100,
-        padding: '14px 18px',
-        borderRadius: 10,
-        border: `1px solid ${palette.panelBorder}`,
-        background: `linear-gradient(135deg, ${palette.surfaceBackground} 0%, ${palette.editorBackground} 100%)`,
-        transition: 'all 0.2s ease',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ color: accent ?? palette.linkForeground }}>{icon}</span>
-        <span style={{ fontSize: 11, color: palette.descriptionForeground, fontWeight: 500 }}>{label}</span>
-      </div>
-      <div style={{ fontSize: 24, fontWeight: 700, color: accent ?? palette.editorForeground, lineHeight: 1 }}>
-        {value}
-      </div>
-    </div>
-  );
-
-  if (loading) {
+  if (!loaded) {
     return (
       <ConfigProvider theme={themeConfig}>
         <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
@@ -286,85 +220,14 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
 
   const envModules = config.env_modules || [];
   const agents = config.agents || [];
-  const isComplete = envModules.length > 0 && agents.length > 0;
 
   return (
     <ConfigProvider theme={themeConfig}>
       <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
-        <Content className="as-page-content" style={{ padding: '20px 22px 28px' }}>
-          <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-            {/* 头部区域 */}
-            <div
-              className="as-page-hero"
-              style={{
-                marginBottom: 20,
-                padding: '24px 28px',
-                borderRadius: 16,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-
-              }}
-            >
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 42,
-                      height: 42,
-                      borderRadius: 12,
-                      background: `color-mix(in srgb, ${palette.linkForeground} 12%, transparent)`,
-                      color: palette.linkForeground,
-                    }}
-                  >
-                    <SettingOutlined style={{ fontSize: 20 }} />
-                  </span>
-                  <div>
-                    <Title level={4} style={{ margin: 0 }}>{t('initConfig.title')}</Title>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{t('initConfig.subtitle')}</Text>
-                  </div>
-                </div>
-                <Space>
-                  <Button onClick={() => setConfig(initialConfig || {})}>
-                    {t('initConfig.reset')}
-                  </Button>
-                  <Button type="primary" icon={<SaveOutlined />} onClick={handleSave}>
-                    {t('initConfig.save')}
-                  </Button>
-                </Space>
-              </div>
-
-              {/* 统计卡片 */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                {statPill(t('initConfig.modules'), envModules.length, <EnvironmentOutlined />, palette.linkForeground)}
-                {statPill(t('initConfig.agents'), agents.length, <UserOutlined />, palette.successForeground)}
-                {statPill(t('initConfig.status'), isComplete ? t('initConfig.complete') : t('initConfig.incomplete'), isComplete ? <CheckCircleOutlined /> : <CloseCircleOutlined />, isComplete ? palette.successForeground : palette.warningForeground)}
-              </div>
-            </div>
-
-            {saved && (
-              <Alert
-                message={t('initConfig.saved')}
-                type="success"
-                showIcon
-                closable
-                style={{ marginBottom: 16 }}
-                onClose={() => setSaved(false)}
-              />
-            )}
-
-            {/* 环境模块区域 */}
-            <Card
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-              }}
-              styles={{ body: { padding: '16px 20px' } }}
-            >
+        <Content className="as-page-content as-editor">
+          <div>
+            <JsonEditorHeader name="initConfig" controls={controls} />
+            <Card className="as-editor-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <EnvironmentOutlined style={{ color: palette.linkForeground }} />
                 <Text strong style={{ fontSize: 14 }}>{t('initConfig.moduleConfig')}</Text>
@@ -395,7 +258,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                           <Button
                             size="small"
                             danger
-                            icon={<DeleteOutlined />}
+                            aria-label={t('initConfig.removeModule')} icon={<DeleteOutlined />}
                             onClick={(e) => e.stopPropagation()}
                           />
                         </Popconfirm>
@@ -429,15 +292,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
             </Card>
 
             {/* Agent 区域 */}
-            <Card
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                border: `1px solid ${palette.panelBorder}`,
-                background: palette.surfaceMuted,
-              }}
-              styles={{ body: { padding: '16px 20px' } }}
-            >
+            <Card className="as-editor-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <UserOutlined style={{ color: palette.successForeground }} />
                 <Text strong style={{ fontSize: 14 }}>{t('initConfig.agentConfig')}</Text>
@@ -449,7 +304,10 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                 <Table
                   dataSource={agents.map((agent, index) => ({ ...agent, _index: index }))}
                   rowKey="agent_id"
-                  pagination={false}
+                  scroll={{ x: 580 }}
+                  pagination={agents.length > 10 ? {
+                    pageSize: 10, size: 'small', showSizeChanger: false, showLessItems: true,
+                  } : false}
                   size="small"
                   expandable={{
                     expandedRowRender: (record) => (
@@ -528,7 +386,7 @@ export const InitConfigApp: React.FC<InitConfigAppProps> = ({ vscode, initialCon
                           okText={t('initConfig.confirm')}
                           cancelText={t('initConfig.cancel')}
                         >
-                          <Button size="small" danger icon={<DeleteOutlined />} />
+                          <Button size="small" danger aria-label={t('initConfig.removeAgent')} icon={<DeleteOutlined />} />
                         </Popconfirm>
                       ),
                     },

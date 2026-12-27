@@ -454,15 +454,13 @@ export class WorkspaceManager {
       const targetPath = path.join(targetDir, item);
 
       try {
+        if (fs.lstatSync(targetPath, { throwIfNoEntry: false })) { continue; }
         const stat = fs.statSync(sourcePath);
         if (stat.isDirectory()) {
-          if (fs.existsSync(targetPath)) {
-            fs.rmSync(targetPath, { recursive: true, force: true });
-          }
           this.copyDirectoryRecursive(sourcePath, targetPath);
           synced.push(item);
         } else if (stat.isFile()) {
-          fs.copyFileSync(sourcePath, targetPath);
+          fs.copyFileSync(sourcePath, targetPath, fs.constants.COPYFILE_EXCL);
           synced.push(item);
         }
       } catch (error) {
@@ -484,8 +482,6 @@ export class WorkspaceManager {
       this.log(`Failed to sync bundled skills: ${message}`);
       return { success: false, message, created, synced };
     }
-
-    this.pruneLegacyAnalysisSkillLayouts(workspacePath);
 
     created.push(...this.ensureCodexSkillsLink(workspacePath, targetDir));
 
@@ -525,23 +521,8 @@ export class WorkspaceManager {
       this.log(`Created: ${codexDir}`);
     }
 
-    if (fs.existsSync(codexSkillsPath)) {
-      const stat = fs.lstatSync(codexSkillsPath);
-      if (stat.isSymbolicLink()) {
-        const resolved = fs.realpathSync(codexSkillsPath);
-        const expected = fs.realpathSync(claudeSkillsDir);
-        if (resolved === expected) {
-          return created;
-        }
-        fs.rmSync(codexSkillsPath, { recursive: true, force: true });
-      } else if (stat.isDirectory() && fs.readdirSync(codexSkillsPath).length === 0) {
-        fs.rmSync(codexSkillsPath, { recursive: true, force: true });
-      } else {
-        this.log(
-          `Skipped Codex skills link because .codex/skills already exists and is not empty: ${codexSkillsPath}`,
-        );
-        return created;
-      }
+    if (fs.lstatSync(codexSkillsPath, { throwIfNoEntry: false })) {
+      return created;
     }
 
     try {
@@ -593,12 +574,11 @@ export class WorkspaceManager {
           }
           const targetSkillPath = path.join(skillsDir, skillName);
           try {
-            // Update bundled files in place so workspace-only materials survive repair.
             const existing = fs.lstatSync(targetSkillPath, { throwIfNoEntry: false });
             if (existing && !existing.isDirectory()) {
-              fs.unlinkSync(targetSkillPath);
+              continue;
             }
-            this.copyDirectoryRecursive(sourceSkillPath, targetSkillPath);
+            this.copyDirectoryRecursive(sourceSkillPath, targetSkillPath, false);
             synced.push(skillName);
           } catch (error) {
             this.log(`Failed to install plugin skill ${skillName}: ${error}`);
@@ -621,7 +601,8 @@ export class WorkspaceManager {
           const sourceCmdPath = path.join(pluginCommandsDir, cmdFile);
           const targetCmdPath = path.join(commandsDir, cmdFile);
           try {
-            fs.copyFileSync(sourceCmdPath, targetCmdPath);
+            if (fs.existsSync(targetCmdPath)) { continue; }
+            fs.copyFileSync(sourceCmdPath, targetCmdPath, fs.constants.COPYFILE_EXCL);
             synced.push(cmdFile);
           } catch (error) {
             this.log(`Failed to install plugin command ${cmdFile}: ${error}`);
@@ -808,13 +789,7 @@ export class WorkspaceManager {
       }
 
       try {
-        // Remove existing skill directory if present
-        if (fs.existsSync(targetSkillDir)) {
-          fs.rmSync(targetSkillDir, { recursive: true, force: true });
-          this.log(`[${skill}] Removed existing directory`);
-        }
-
-        // Copy skill directory
+        if (fs.lstatSync(targetSkillDir, { throwIfNoEntry: false })) { continue; }
         this.copyDirectoryRecursive(sourceSkillDir, targetSkillDir);
         downloaded.push(skill);
         this.log(`[${skill}] ✓ Successfully copied`);
@@ -861,9 +836,7 @@ export class WorkspaceManager {
    * config so CC prompts the user to install the paper-toolkit plugin (which
    * delivers the `paper` skill) when they trust the workspace folder.
    *
-   * Idempotent + merge-only: any existing keys outside of
-   * `extraKnownMarketplaces.paper-toolkit` / `enabledPlugins["paper-toolkit@paper-toolkit"]`
-   * are preserved verbatim.
+   * Existing project settings belong to the workspace. Seed new files only.
    */
   public seedClaudePluginMarketplaces(
     workspacePath?: string
@@ -876,19 +849,8 @@ export class WorkspaceManager {
     const claudeDir = path.join(workspacePath, '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
 
-    let settings: Record<string, any> = {};
     if (fs.existsSync(settingsPath)) {
-      try {
-        const raw = fs.readFileSync(settingsPath, 'utf-8');
-        settings = raw.trim() ? JSON.parse(raw) : {};
-      } catch (error) {
-        this.log(`Failed to parse existing ${settingsPath}: ${error}`);
-        return {
-          success: false,
-          message: `无法解析 ${settingsPath}: ${error}`,
-          written: false,
-        };
-      }
+      return { success: true, message: 'Kept existing Claude Code settings', written: false };
     }
 
     const desiredMarketplace = {
@@ -898,28 +860,16 @@ export class WorkspaceManager {
         ref: 'v0.1.2',
       },
     };
-    const marketplaces =
-      (settings.extraKnownMarketplaces as Record<string, any>) || {};
-    const enabled = (settings.enabledPlugins as Record<string, boolean>) || {};
-
-    const marketplaceMatches =
-      JSON.stringify(marketplaces['paper-toolkit']) === JSON.stringify(desiredMarketplace);
-    const enabledMatches = enabled['paper-toolkit@paper-toolkit'] === true;
-
-    if (marketplaceMatches && enabledMatches) {
-      return { success: true, message: 'paper-toolkit marketplace already seeded', written: false };
-    }
-
-    marketplaces['paper-toolkit'] = desiredMarketplace;
-    enabled['paper-toolkit@paper-toolkit'] = true;
-    settings.extraKnownMarketplaces = marketplaces;
-    settings.enabledPlugins = enabled;
+    const settings = {
+      extraKnownMarketplaces: { 'paper-toolkit': desiredMarketplace },
+      enabledPlugins: { 'paper-toolkit@paper-toolkit': true },
+    };
 
     try {
       if (!fs.existsSync(claudeDir)) {
         fs.mkdirSync(claudeDir, { recursive: true });
       }
-      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
+      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { flag: 'wx' });
       this.log(`Seeded paper-toolkit marketplace into ${settingsPath}`);
       return { success: true, message: 'paper-toolkit marketplace seeded', written: true };
     } catch (error) {
@@ -932,28 +882,13 @@ export class WorkspaceManager {
     }
   }
 
-  /** Remove obsolete analysis-support layouts (bundles now live under agentsociety-analysis/support/). */
-  private pruneLegacyAnalysisSkillLayouts(workspacePath: string): void {
-    const legacyPaths = [
-      path.join(workspacePath, '.agentsociety', 'analysis-support'),
-      path.join(workspacePath, '.claude', 'skills', 'frontend-design'),
-    ];
-    for (const legacy of legacyPaths) {
-      if (!fs.existsSync(legacy)) {
-        continue;
-      }
-      fs.rmSync(legacy, { recursive: true, force: true });
-      this.log(`Removed legacy analysis skill layout: ${legacy}`);
-    }
-  }
-
   /**
    * Recursively copy a directory tree with Node's built-in copy.
    */
-  private copyDirectoryRecursive(source: string, target: string): void {
+  private copyDirectoryRecursive(source: string, target: string, force = true): void {
     fs.cpSync(source, target, {
       recursive: true,
-      force: true,
+      force,
       filter: (src) => {
         const name = path.basename(src);
         return name !== '__pycache__' && !name.endsWith('.pyc');

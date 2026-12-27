@@ -1,14 +1,13 @@
 /**
- * Left-side agent information and per-agent state panel
+ * Agent information and per-agent state panel
  */
 
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Divider, Empty, Flex, Modal, Pagination, Select, Spin, Table, Tooltip, Typography } from 'antd';
-import { CloseOutlined, DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloseOutlined, DatabaseOutlined, ReloadOutlined, UserOutlined, HistoryOutlined, LineChartOutlined } from '@ant-design/icons';
 import { useReplay } from '../store';
 import type { ReplayDatasetColumn, ReplayDatasetInfo } from '../types';
-import { PANEL_ICONS } from '../icons';
 
 const { Title } = Typography;
 const AGENT_HISTORY_REQUEST_KEY = 'agent-history-raw-table';
@@ -20,7 +19,7 @@ function formatValue(value: any): React.ReactNode {
   }
   if (typeof value === 'object') {
     return (
-      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '11px' }}>
+      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '13px' }}>
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -39,8 +38,8 @@ const DatasetRowCard: React.FC<{
   const { t } = useTranslation();
   if (!row) {
     return (
-      <div className="left-info-history-card" style={{ marginTop: '8px' }}>
-        <div className="left-info-history-inner" style={{ color: 'var(--as-muted-text)' }}>
+      <div className="replay-dataset" style={{ marginTop: '8px' }}>
+        <div style={{ color: 'var(--as-muted-text)' }}>
           {t('replay.rows.noCurrent')}
         </div>
       </div>
@@ -50,18 +49,18 @@ const DatasetRowCard: React.FC<{
   const entries = Object.entries(row).filter(([key]) => !['agent_id'].includes(key));
 
   return (
-    <div className="left-info-history-card" style={{ marginTop: '8px' }}>
-      <div className="left-info-history-inner">
-        <div style={{ fontWeight: 600, color: 'var(--as-accent-text)', marginBottom: '8px' }}>
+    <div className="replay-dataset" style={{ marginTop: '8px' }}>
+      <div>
+        <div style={{ fontWeight: 600, color: 'var(--as-strong-text)', marginBottom: '8px' }}>
           {dataset.title || dataset.dataset_id}
         </div>
-        <div style={{ fontSize: '11px', color: 'var(--as-muted-text)', marginBottom: '8px' }}>
+        <div style={{ fontSize: '13px', color: 'var(--as-muted-text)', marginBottom: '8px' }}>
           {dataset.module_name} / {dataset.dataset_id}
         </div>
         <Flex vertical gap={8}>
           {entries.map(([key, value]) => (
-            <div key={key}>
-              <div style={{ fontSize: '11px', color: 'var(--as-muted-text)', marginBottom: '2px' }}>
+            <div className="replay-field" key={key}>
+              <div style={{ fontSize: '13px', color: 'var(--as-muted-text)', marginBottom: '2px' }}>
                 {getColumnLabel(dataset.columns, key)}
               </div>
               <div style={{ color: 'var(--as-strong-text)' }}>{formatValue(value)}</div>
@@ -155,21 +154,20 @@ export const AgentDetailPanel: React.FC = () => {
     }));
   }, [historyDataset, historyTableRows]);
 
-  const rootClass = profile ? 'left-inner' : 'left-inner collapsed';
   const profileEntries = React.useMemo(
     () => Object.entries(profile?.profile ?? {}).filter(([key]) => key !== 'name'),
     [profile]
   );
 
   return (
-    <Flex vertical justify="flex-start" align="center" className={rootClass}>
-      <Flex gap="small" align="center" style={{ marginTop: '8px', width: '100%' }}>
-        <img src={PANEL_ICONS.info} width="32" height="32" alt="info" />
+    <Flex vertical justify="flex-start" align="center" className="replay-inspector">
+      <Flex gap="small" align="center" style={{ width: '100%' }}>
+        <UserOutlined className="replay-section-icon" />
         <Title level={4} style={{ margin: 0, flex: 1 }}>{t('replay.left.agentInfo')}</Title>
         <Button
           shape="circle"
           icon={<CloseOutlined />}
-          size="small"
+          aria-label={t('replay.map.close')}
           type="text"
           onClick={() => actions.selectAgent(null)}
         />
@@ -181,7 +179,7 @@ export const AgentDetailPanel: React.FC = () => {
             <Flex className="left-info-block" justify="space-between">
               <span style={{ fontWeight: 400, color: 'var(--as-muted-text)' }}>{t('replay.left.name')}  </span>
               <Tooltip title={<span>ID = {profile.id}</span>}>
-                <span style={{ fontWeight: 600, color: 'var(--as-accent-text)' }}>{profile.name}</span>
+                <span style={{ fontWeight: 600, color: 'var(--as-strong-text)' }}>{profile.name}</span>
               </Tooltip>
             </Flex>
             {profileEntries.map(([key, value]) => (
@@ -190,18 +188,18 @@ export const AgentDetailPanel: React.FC = () => {
                 justify="space-between"
                 key={key}
               >
-                <span style={{ fontWeight: 400, color: 'var(--as-muted-text)' }}>{key}:&nbsp;&nbsp;</span>
-                <div style={{ fontWeight: 600, color: 'var(--as-accent-text)', maxWidth: '72%', overflow: 'hidden' }}>
+                <span style={{ fontWeight: 400, color: 'var(--as-muted-text)' }}>{key}</span>
+                <div style={{ fontWeight: 600, color: 'var(--as-strong-text)', maxWidth: '72%', overflow: 'hidden' }}>
                   {formatValue(value)}
                 </div>
               </Flex>
             ))}
           </Flex>
 
-          <Divider style={{ margin: '12px 0' }} />
+          <Divider style={{ margin: '18px 0' }} />
 
           <Flex gap="small" align="center" style={{ width: '100%' }}>
-            <img src={PANEL_ICONS.status} width="32" height="32" alt="status" />
+            <LineChartOutlined className="replay-section-icon" />
             <Title level={4} style={{ margin: 0 }}>{t('replay.rows.current')}</Title>
           </Flex>
 
@@ -215,15 +213,16 @@ export const AgentDetailPanel: React.FC = () => {
             )}
           </div>
 
-          <Divider style={{ margin: '12px 0' }} />
+          <Divider style={{ margin: '18px 0' }} />
 
           <Flex gap="small" align="center" style={{ width: '100%' }}>
-            <img src={PANEL_ICONS.history} width="32" height="32" alt="history" />
+            <HistoryOutlined className="replay-section-icon" />
             <Title level={4} style={{ margin: 0, flex: 1 }}>{t('replay.rows.history')}</Title>
           </Flex>
 
-          {agentStateDatasets.length > 0 && (
+          {agentStateDatasets.length > 1 && (
             <Select
+              aria-label={t('replay.rows.history')}
               style={{ width: '100%', marginTop: '8px' }}
               value={historyDatasetId ?? undefined}
               options={agentStateDatasets.map((dataset) => ({
@@ -234,42 +233,36 @@ export const AgentDetailPanel: React.FC = () => {
             />
           )}
 
-          <Flex vertical className="w-full" style={{ marginTop: '8px', minHeight: '48px', width: '100%' }}>
+          <Flex vertical style={{ marginTop: 14, width: '100%' }}>
             {!historyDataset ? (
               <div className="left-info-empty">{t('replay.rows.noHistory')}</div>
             ) : (
-              <div
-                className="left-info-history-card"
-                style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px' }}
-              >
-                <div className="left-info-history-inner" style={{ width: '100%' }}>
-                  <Flex align="center" justify="space-between" style={{ marginBottom: '8px' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--as-accent-text)' }}>
-                        {historyDataset.title || historyDataset.dataset_id}
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--as-muted-text)', marginTop: '4px' }}>
-                        {historyDataset.module_name} / {historyDataset.dataset_id}
-                      </div>
+              <div className="replay-dataset">
+                <Flex align="center" justify="space-between" style={{ marginBottom: '8px' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, color: 'var(--as-strong-text)' }}>
+                      {historyDataset.title || historyDataset.dataset_id}
                     </div>
-                    <Button
-                      size="small"
-                      icon={<DatabaseOutlined />}
-                      onClick={() => openHistoryRawTable(1)}
-                    >
-                      {t('replay.rows.raw')}
-                    </Button>
-                  </Flex>
-
-                  {historyDataset.description ? (
-                    <div style={{ fontSize: '12px', color: 'var(--vscode-descriptionForeground)', marginBottom: '8px' }}>
-                      {historyDataset.description}
+                    <div style={{ fontSize: '13px', color: 'var(--as-muted-text)', marginTop: '4px' }}>
+                      {historyDataset.module_name} / {historyDataset.dataset_id}
                     </div>
-                  ) : null}
-
-                  <div style={{ fontSize: '11px', color: 'var(--as-muted-text)' }}>
-                    {t('replay.rows.agentId', { id: selectedAgentId })} · {currentStepNumber !== null ? t('replay.rows.upToStep', { step: currentStepNumber }) : t('replay.rows.all')}
                   </div>
+                  <Button type="primary"
+                    icon={<DatabaseOutlined />}
+                    onClick={() => openHistoryRawTable(1)}
+                  >
+                    {t('replay.rows.raw')}
+                  </Button>
+                </Flex>
+
+                {historyDataset.description ? (
+                  <div style={{ fontSize: '14px', color: 'var(--vscode-descriptionForeground)', marginBottom: '8px' }}>
+                    {historyDataset.description}
+                  </div>
+                ) : null}
+
+                <div style={{ fontSize: '13px', color: 'var(--as-muted-text)' }}>
+                  {t('replay.rows.agentId', { id: selectedAgentId })} · {currentStepNumber !== null ? t('replay.rows.upToStep', { step: currentStepNumber }) : t('replay.rows.all')}
                 </div>
               </div>
             )}
@@ -311,16 +304,16 @@ export const AgentDetailPanel: React.FC = () => {
                           : {};
                       }}
                     />
-                    <Flex justify="space-between" align="center">
+                    <Flex wrap gap={8} justify="space-between" align="center">
                       <Button
                         icon={<ReloadOutlined />}
                         onClick={() => openHistoryRawTable(historyPage)}
                       >
                         {t('replay.timeline.refresh')}
                       </Button>
-                      <Flex align="center" gap={12}>
-                        <span style={{ fontSize: '11px', color: 'var(--as-muted-text)' }}>
-                          Showing raw rows filtered by `agent_id = {selectedAgentId}`{currentStepNumber !== null ? ` and step <= ${currentStepNumber}` : ''}
+                      <Flex wrap align="center" gap={12}>
+                        <span style={{ fontSize: '13px', color: 'var(--as-muted-text)' }}>
+                          {t('replay.rows.agentId', { id: selectedAgentId })} · {currentStepNumber !== null ? t('replay.rows.upToStep', { step: currentStepNumber }) : t('replay.rows.all')}
                         </span>
                         <Pagination
                           simple

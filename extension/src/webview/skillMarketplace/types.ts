@@ -182,6 +182,7 @@ export interface ExtensionMessage {
   type:
   | 'ready'
   // Agent Skills
+  | 'openConfigPage'
   | 'listAgentSkills'
   | 'fetchAgentSkillDetail'
   | 'fetchLocalSkillMarkdown'
@@ -229,6 +230,7 @@ export interface ExtensionMessage {
 export interface WebviewMessage {
   type:
   // Agent Skills
+  | 'agentSkillsFailed'
   | 'agentSkillsLoaded'
   | 'agentSkillImported'
   | 'agentSkillDetailLoaded'

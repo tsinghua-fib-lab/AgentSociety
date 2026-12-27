@@ -1,0 +1,131 @@
+.replay-view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  color: var(--as-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.replay-tools, .replay-options, .replay-transport, .replay-workspace {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.replay-tools {
+  padding: 9px 14px;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--as-line);
+}
+.replay-tools .ant-select {
+  flex: 0 1 360px;
+  min-width: 0;
+}
+.replay-scene {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  background-color: color-mix(in srgb, var(--as-accent, var(--as-accent-text)) 4%, var(--as-paper));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--as-muted) 15%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.replay-legend {
+  position: absolute;
+  inset: auto auto 12px 12px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 10px;
+  background: var(--as-surface);
+  border-radius: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.replay-workspace aside {
+  width: clamp(300px, 30vw, 410px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-inline-start: 1px solid var(--as-line);
+}
+.replay-inspector {
+  padding: 16px;
+}
+.replay-section-icon {
+  font-size: 19px;
+  color: var(--as-accent, var(--as-accent-text));
+}
+.replay-inspector .replay-dataset + .replay-dataset { margin-top: 20px; }
+.replay-inspector .replay-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 500;
+}
+.replay-inspector .replay-field > :last-child { text-align: end; }
+.replay-legend strong { color: var(--as-accent, var(--as-accent-text)); }
+.replay-inspector .left-info-block, .replay-inspector .left-info-block-status {
+  gap: 10px;
+}
+.replay-inspector .right-content {
+  overflow: visible;
+}
+.replay-inspector .right-card, .replay-inspector .right-info-card,
+.replay-inspector .left-info-block, .replay-inspector .left-info-block-status {
+  width: 100%;
+  padding: 6px 0;
+  margin: 0;
+  background: transparent;
+  border-top: 0;
+  border-radius: 0;
+  cursor: default;
+}
+.replay-inspector .right-card-meta { font-size: 13px; }
+.replay-inspector .right-info-card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: baseline;
+  gap: 8px;
+}
+.replay-inspector .right-card-content {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: end;
+}
+.replay-timeline {
+  display: grid;
+  grid-template-columns: auto minmax(50px, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--as-line);
+}
+.replay-time {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+.replay-time time { font-size: 13px; color: var(--as-muted); }
+.replay-options, .replay-transport { align-items: center; gap: 4px; }
+@media (max-width: 759px) {
+  .replay-workspace { flex-direction: column; }
+  .replay-workspace aside {
+    width: 100%;
+    max-height: 52%;
+    border-inline-start: none;
+    border-top: 1px solid var(--as-line);
+  }
+  .replay-tools, .replay-timeline { padding: 10px; }
+  .replay-tools .ant-btn, .replay-tools .ant-select, .replay-timeline .ant-select { min-height: 38px; }
+  .replay-timeline .ant-btn { width: 38px; height: 38px; }
+  .replay-timeline { grid-template-columns: 1fr auto; gap: 8px; }
+  .replay-slider { grid-row: 1; }
+  .replay-time { grid-row: 1; }
+  .replay-options { justify-content: end; }
+}
+.replay-tools .ant-select-placeholder, .replay-tools .ant-select-selection-placeholder {
+  color: var(--as-muted);
+}
+.replay-scene .map-placeholder { padding: 20px; text-align: center; }

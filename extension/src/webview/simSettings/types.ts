@@ -8,25 +8,6 @@ export interface VSCodeAPI {
 }
 
 /**
- * 扩展发送到 Webview 的消息类型
- */
-export interface ExtensionMessage {
-  command: 'update' | 'loadData' | 'initialData';
-  text?: string;
-  settings?: SimSettings;
-  agentClasses?: Record<string, AgentInfo>;
-  envModules?: Record<string, EnvModuleInfo>;
-}
-
-/**
- * Webview 发送到扩展的消息类型
- */
-export interface WebviewMessage {
-  command: 'save' | 'requestData';
-  content?: string;
-}
-
-/**
  * Agent 类信息
  */
 export interface AgentInfo {

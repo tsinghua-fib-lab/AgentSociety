@@ -5,17 +5,26 @@
  */
 
 import * as vscode from 'vscode';
+import { viewerStyles } from './viewerUi';
 import * as fs from 'fs';
 import {localize, isExtensionZh} from './i18n';
 
 export class PidStatusViewer {
   public static currentPanel: PidStatusViewer | undefined;
   private readonly panel: vscode.WebviewPanel;
-  private disposables: vscode.Disposable[] = [];
+  private timer?: ReturnType<typeof setTimeout>;
+  private filePath = '';
 
   private constructor(panel: vscode.WebviewPanel) {
     this.panel = panel;
-    this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
+    panel.onDidDispose(() => {
+      clearTimeout(this.timer);
+      PidStatusViewer.currentPanel = undefined;
+    });
+    panel.onDidChangeViewState(() => {
+      if (panel.visible) { this.update(this.filePath); }
+      else { clearTimeout(this.timer); }
+    });
   }
 
   public static async createOrShow(filePath: string): Promise<void> {
@@ -34,7 +43,7 @@ export class PidStatusViewer {
       localize('projectStructure.runDetails'),
       column || vscode.ViewColumn.One,
       {
-        enableScripts: true,
+        enableScripts: false,
         retainContextWhenHidden: true,
       }
     );
@@ -44,17 +53,23 @@ export class PidStatusViewer {
   }
 
   private update(filePath: string): void {
+    clearTimeout(this.timer);
+    this.filePath = filePath;
     let data: any = {};
     try {
       const content = fs.readFileSync(filePath, 'utf-8');
       data = JSON.parse(content);
     } catch (e) {
-      // 读取失败
+      data = { status: isExtensionZh() ? '暂时无法读取状态' : 'Status unavailable' };
     }
 
     const isChinese = isExtensionZh();
 
-    this.panel.webview.html = this.getWebviewContent(data, isChinese);
+    const html = this.getWebviewContent(data, isChinese);
+    if (html !== this.panel.webview.html) { this.panel.webview.html = html; }
+    if (this.panel.visible && !['completed', 'failed', 'cancelled', 'stopped'].includes(data.status)) {
+      this.timer = setTimeout(() => this.update(filePath), 5000);
+    }
   }
 
   private getWebviewContent(data: any, isChinese: boolean): string {
@@ -64,7 +79,7 @@ export class PidStatusViewer {
       ['completed', '已完成'], ['running', '运行中'], ['failed', '失败'],
       ['pending', '待运行'], ['created', '待运行'], ['queued', '待运行'], ['unknown', '未知'],
     ]);
-    const statusEmoji = status === 'completed' ? '✅' : status === 'running' ? '🔄' : status === 'failed' ? '❌' : '⏸️';
+
     const statusColor = status === 'completed' ? '#28a745' : status === 'running' ? '#007bff' : status === 'failed' ? '#dc3545' : '#6c757d';
 
     const labels = {
@@ -89,7 +104,7 @@ export class PidStatusViewer {
       const hours = Math.floor(diffMs / 3600000);
       const minutes = Math.floor((diffMs % 3600000) / 60000);
       const seconds = Math.floor((diffMs % 60000) / 1000);
-      duration = `${hours}h ${minutes}m ${seconds}s`;
+      if (diffMs >= 0) { duration = `${hours}h ${minutes}m ${seconds}s`; }
     }
 
     return `<!DOCTYPE html>
@@ -104,98 +119,28 @@ export class PidStatusViewer {
       padding: 0;
       box-sizing: border-box;
     }
-    body {
-      font-family: var(--vscode-font-family);
-      background-color: var(--vscode-editor-background);
-      color: var(--vscode-editor-foreground);
-      padding: 20px;
-    }
     .container {
-      max-width: 600px;
+      width: 100%;
       margin: 0 auto;
     }
-    .header {
-      text-align: center;
-      margin-bottom: 30px;
-      padding-bottom: 20px;
-      border-bottom: 1px solid var(--vscode-panel-border);
-    }
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      padding: 15px 30px;
-      border-radius: 12px;
-      font-size: 1.5em;
-      font-weight: bold;
-      color: white;
-      background: ${statusColor};
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    }
-    .status-emoji {
-      font-size: 1.2em;
-    }
-    .info-grid {
-      display: grid;
-      gap: 15px;
-    }
-    .info-item {
-      display: grid;
-      grid-template-columns: 150px 1fr;
-      padding: 15px;
-      background: var(--vscode-editor-inactiveSelectionBackground);
-      border-radius: 8px;
-      border-left: 4px solid var(--vscode-button-background);
-    }
-    .info-label {
-      font-weight: 600;
-      color: var(--vscode-descriptionForeground);
-    }
-    .info-value {
-      font-family: var(--vscode-editor-font-family);
-      word-break: break-all;
-    }
-    .running-animation {
-      animation: pulse 2s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-    .progress-section {
-      margin-top: 30px;
-      padding: 20px;
-      background: var(--vscode-editor-inactiveSelectionBackground);
-      border-radius: 12px;
-    }
-    .progress-title {
-      font-size: 1.1em;
-      font-weight: 600;
-      margin-bottom: 15px;
-    }
-    .progress-bar {
-      height: 20px;
-      background: var(--vscode-progressBar-background);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    .progress-fill {
-      height: 100%;
-      background: linear-gradient(90deg, var(--vscode-button-background), var(--vscode-button-hoverBackground));
-      border-radius: 10px;
-      transition: width 0.3s ease;
-    }
+    .header, .info-item { display: flex; align-items: baseline; gap: 12px; justify-content: space-between;
+      flex-wrap: wrap; border-bottom: 1px solid var(--vscode-panel-border, #8884); padding: 14px 0; }
+    .header h1 { font-size: 17px; margin: 0; }
+    .status-badge::before { content: ''; display: inline-block; background: ${statusColor}; width: 10px;
+      height: 10px; border-radius: 50%; margin-right: 8px; }
+    .info-label { color: var(--vscode-descriptionForeground); }
+    .info-value { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+    .info-grid { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); }
+    .info-item { border-bottom-color: var(--viewer-line, #8885); }
+    ${viewerStyles}
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <div class="status-badge ${status === 'running' ? 'running-animation' : ''}">
-        <span class="status-emoji">${statusEmoji}</span>
-        <span>${esc(isChinese ? chineseStatus.get(status) ?? status : status)}</span>
-      </div>
+      <h1>${labels.title}</h1>
+      <span class="status-badge">${esc(isChinese ? chineseStatus.get(status) ?? status : status)}</span>
     </div>
-    
     <div class="info-grid">
       ${data.pid ? `
       <div class="info-item">
@@ -241,19 +186,7 @@ export class PidStatusViewer {
       ` : ''}
     </div>
   </div>
-  
-  <script>
-    if (${JSON.stringify(String(status ?? '')).replace(/</g, '\\u003c')} === 'running') {
-      setTimeout(() => location.reload(), 5000);
-    }
-  </script>
 </body>
 </html>`;
-  }
-
-  private dispose(): void {
-    PidStatusViewer.currentPanel = undefined;
-    this.panel.dispose();
-    this.disposables.forEach(d => d.dispose());
   }
 }

@@ -227,25 +227,25 @@ export function GatewayUsagePanel({
       id: 'input',
       label: t('claudeCodeConfig.usageColInput'),
       value: activeAggregation.totalInputTokens,
-      color: '#3785df',
+      color: 'var(--as-chart-blue, #3277b8)',
     },
     {
       id: 'output',
       label: t('claudeCodeConfig.usageColOutput'),
       value: activeAggregation.totalOutputTokens,
-      color: '#129e8b',
+      color: 'var(--as-teal, #007568)',
     },
     {
       id: 'cacheRead',
       label: t('claudeCodeConfig.usageCacheRead'),
       value: activeAggregation.totalCacheReadTokens,
-      color: '#9670de',
+      color: 'var(--as-coral, #d45741)',
     },
     {
       id: 'cacheCreate',
       label: t('claudeCodeConfig.usageCacheCreation'),
       value: activeAggregation.totalCacheCreationTokens,
-      color: '#e99c40',
+      color: 'var(--as-plum, #95609c)',
     },
   ].filter((part) => part.value > 0);
   const totalTokens = activeAggregation.totalTokens;
@@ -263,8 +263,8 @@ export function GatewayUsagePanel({
       key: 'model',
       render: (model: string, row: { requests: number }) => (
         <Space direction="vertical" size={0}>
-          <Text style={{ fontSize: 14, fontWeight: 500 }}>{model}</Text>
-          <Text type="secondary" style={{ fontSize: 14 }}>
+          <Text style={{ fontSize: 13, fontWeight: 500 }}>{model}</Text>
+          <Text type="secondary" style={{ fontSize: 13 }}>
             {row.requests} {t('claudeCodeConfig.usageRequests')}
           </Text>
         </Space>
@@ -278,12 +278,12 @@ export function GatewayUsagePanel({
         const share = activeAggregation.totalTokens > 0 ? (row.total / activeAggregation.totalTokens) * 100 : 0;
         return (
           <div style={{ minWidth: 100 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}>
-              <Text style={{ fontSize: 14 }}>{formatTokenCount(row.total)}</Text>
-              <Text type="secondary" style={{ fontSize: 14 }}>{share.toFixed(1)}%</Text>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+              <Text style={{ fontSize: 13 }}>{formatTokenCount(row.total)}</Text>
+              <Text type="secondary" style={{ fontSize: 13 }}>{share.toFixed(1)}%</Text>
             </div>
             <div style={{ height: 3, borderRadius: 2, background: palette.panelBorder, marginTop: 4 }}>
-              <div style={{ height: 3, borderRadius: 2, background: '#3785df', width: `${share}%` }} />
+              <div style={{ height: 3, borderRadius: 2, background: 'var(--as-chart-blue, #3277b8)', width: `${share}%` }} />
             </div>
           </div>
         );
@@ -296,7 +296,7 @@ export function GatewayUsagePanel({
       render: (_: unknown, row: { input: number; cacheRead: number }) => {
         const cacheable = row.input + row.cacheRead;
         return (
-          <Text style={{ fontSize: 14 }}>
+          <Text style={{ fontSize: 13 }}>
             {cacheable > 0 ? `${((row.cacheRead / cacheable) * 100).toFixed(1)}%` : '—'}
           </Text>
         );
@@ -308,7 +308,7 @@ export function GatewayUsagePanel({
       width: 106,
       render: (_: unknown, row: { model: string }) => {
         const cost = costs.byModel.get(row.model);
-        return <Text style={{ fontSize: 14 }}>{cost === undefined ? '—' : formatCost(cost)}</Text>;
+        return <Text style={{ fontSize: 13 }}>{cost === undefined ? '—' : formatCost(cost)}</Text>;
       },
     },
   ];
@@ -428,10 +428,10 @@ export function GatewayUsagePanel({
                 />
                 <Text type="secondary">{t('claudeCodeConfig.usageRequests')}</Text>
               </Space>
-              <div aria-live="polite" style={{ ...metricTone(palette.linkForeground), fontSize: 28, margin: '7px 0' }}>
+              <div aria-live="polite" style={{ ...metricTone(palette.linkForeground), fontSize: 22, margin: '7px 0' }}>
                 {projection === null ? '—' : formatCost(projection)}
               </div>
-              <Text type="secondary" style={{ fontSize: 14 }}>
+              <Text type="secondary" style={{ fontSize: 13 }}>
                 {t(costs.missing ? 'claudeCodeConfig.usageIncomplete' : 'claudeCodeConfig.usagePlanHint')}
               </Text>
             </div>
@@ -488,7 +488,7 @@ export function GatewayUsagePanel({
               {hasTrend ? (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                    <Text strong style={{ fontSize: 14 }}>{t('claudeCodeConfig.usageTrendTitle')}</Text>
+                    <Text strong style={{ fontSize: 13 }}>{t('claudeCodeConfig.usageTrendTitle')}</Text>
                     <Segmented
                       value={activeMetric}
                       onChange={(v) => setTrendMetric(v as UsageTrendMetric)}
@@ -507,12 +507,12 @@ export function GatewayUsagePanel({
                   />
                 </div>
               ) : (
-                <Text type="secondary" style={{ fontSize: 14, display: 'block', marginBottom: 12 }}>
+                <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
                   {t('claudeCodeConfig.usageTrendNeedMore')}
                 </Text>
               )}
 
-              <Text strong style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>
+              <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
                 {t('claudeCodeConfig.usageByModel')}
               </Text>
               <Table
@@ -541,7 +541,7 @@ export function GatewayUsagePanel({
                   dataIndex: 'ts',
                   width: 150,
                   render: (ts: string) => (
-                    <Text style={{ fontSize: 14 }}>{new Date(ts).toLocaleString()}</Text>
+                    <Text style={{ fontSize: 13 }}>{new Date(ts).toLocaleString()}</Text>
                   ),
                 },
                 {
@@ -549,32 +549,32 @@ export function GatewayUsagePanel({
                   key: 'provider',
                   width: 120,
                   render: (_: unknown, row: TokenUsageRecord) => (
-                    <Text style={{ fontSize: 14 }}>{resolveRecordProvider(row)}</Text>
+                    <Text style={{ fontSize: 13 }}>{resolveRecordProvider(row)}</Text>
                   ),
                 },
                 {
                   title: t('claudeCodeConfig.usageColModel'),
                   dataIndex: 'model',
                   width: 140,
-                  render: (id: string) => <Text style={{ fontSize: 14 }}>{id}</Text>,
+                  render: (id: string) => <Text style={{ fontSize: 13 }}>{id}</Text>,
                 },
                 {
                   title: t('claudeCodeConfig.usageColInput'),
                   dataIndex: 'inputTokens',
                   width: 80,
-                  render: (v: number) => <Text style={{ fontSize: 14 }}>{formatTokenCount(v)}</Text>,
+                  render: (v: number) => <Text style={{ fontSize: 13 }}>{formatTokenCount(v)}</Text>,
                 },
                 {
                   title: t('claudeCodeConfig.usageColOutput'),
                   dataIndex: 'outputTokens',
                   width: 80,
-                  render: (v: number) => <Text style={{ fontSize: 14 }}>{formatTokenCount(v)}</Text>,
+                  render: (v: number) => <Text style={{ fontSize: 13 }}>{formatTokenCount(v)}</Text>,
                 },
                 {
                   title: t('claudeCodeConfig.usageCacheRead'),
                   dataIndex: 'cacheReadTokens',
                   width: 80,
-                  render: (v: number) => <Text style={{ fontSize: 14 }}>{v > 0 ? formatTokenCount(v) : '—'}</Text>,
+                  render: (v: number) => <Text style={{ fontSize: 13 }}>{v > 0 ? formatTokenCount(v) : '—'}</Text>,
                 },
                 {
                   title: t('claudeCodeConfig.usageColCost'),
@@ -582,7 +582,7 @@ export function GatewayUsagePanel({
                   width: 80,
                   render: (_: unknown, row: TokenUsageRecord) => {
                     const cost = requestCost(row, prices);
-                    return <Text style={{ fontSize: 14 }}>{cost ? formatCost(cost.amount) : '—'}</Text>;
+                    return <Text style={{ fontSize: 13 }}>{cost ? formatCost(cost.amount) : '—'}</Text>;
                   },
                 },
                 {
@@ -590,7 +590,7 @@ export function GatewayUsagePanel({
                   dataIndex: 'durationMs',
                   width: 90,
                   render: (ms: number | undefined, row: TokenUsageRecord) => (
-                    <Text style={{ fontSize: 14 }}>
+                    <Text style={{ fontSize: 13 }}>
                       {typeof ms === 'number' ? `${(ms / 1000).toFixed(1)}s` : '—'}
                       {row.streaming ? ` · SSE` : ''}
                     </Text>
@@ -601,7 +601,7 @@ export function GatewayUsagePanel({
                   dataIndex: 'status',
                   width: 70,
                   render: (status: number | undefined) => (
-                    <Text style={{ fontSize: 14 }}>{typeof status === 'number' ? status : '—'}</Text>
+                    <Text style={{ fontSize: 13 }}>{typeof status === 'number' ? status : '—'}</Text>
                   ),
                 },
               ]}
@@ -619,7 +619,7 @@ export function GatewayUsagePanel({
                 {
                   title: t('claudeCodeConfig.usageColProvider'),
                   dataIndex: 'provider',
-                  render: (provider: string) => <Text style={{ fontSize: 14, fontWeight: 500 }}>{provider}</Text>,
+                  render: (provider: string) => <Text style={{ fontSize: 13, fontWeight: 500 }}>{provider}</Text>,
                 },
                 {
                   title: t('claudeCodeConfig.usageColRequests'),
@@ -631,7 +631,7 @@ export function GatewayUsagePanel({
                   key: 'successRate',
                   width: 90,
                   render: (_: unknown, row: (typeof providerRows)[number]) => (
-                    <Text style={{ fontSize: 14 }}>
+                    <Text style={{ fontSize: 13 }}>
                       {row.successes + row.failures > 0 ? `${((row.successes / (row.successes + row.failures)) * 100).toFixed(1)}%` : '—'}
                     </Text>
                   ),
@@ -640,7 +640,7 @@ export function GatewayUsagePanel({
                   title: t('claudeCodeConfig.usageTotalTokens'),
                   key: 'tokens',
                   render: (_: unknown, row: (typeof providerRows)[number]) => (
-                    <Text style={{ fontSize: 14 }}>
+                    <Text style={{ fontSize: 13 }}>
                       {formatTokenCount(row.input + row.output + row.cacheRead + row.cacheCreation)}
                     </Text>
                   ),

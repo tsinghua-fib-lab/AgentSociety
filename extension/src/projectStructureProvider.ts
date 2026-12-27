@@ -451,14 +451,13 @@ type RequiredBilingualReportSpec = {
   fileName: string;
   labelKey: string;
   itemType: 'reportMd' | 'reportHtml';
-  preview: boolean;
 };
 
 const REQUIRED_HYPOTHESIS_REPORTS: RequiredBilingualReportSpec[] = [
-  { fileName: 'report_zh.md', labelKey: 'projectStructure.reportMdZh', itemType: 'reportMd', preview: true },
-  { fileName: 'report_en.md', labelKey: 'projectStructure.reportMdEn', itemType: 'reportMd', preview: true },
-  { fileName: 'report_zh.html', labelKey: 'projectStructure.reportHtmlZh', itemType: 'reportHtml', preview: false },
-  { fileName: 'report_en.html', labelKey: 'projectStructure.reportHtmlEn', itemType: 'reportHtml', preview: false },
+  { fileName: 'report_zh.md', labelKey: 'projectStructure.reportMdZh', itemType: 'reportMd' },
+  { fileName: 'report_en.md', labelKey: 'projectStructure.reportMdEn', itemType: 'reportMd' },
+  { fileName: 'report_zh.html', labelKey: 'projectStructure.reportHtmlZh', itemType: 'reportHtml' },
+  { fileName: 'report_en.html', labelKey: 'projectStructure.reportHtmlEn', itemType: 'reportHtml' },
 ];
 
 const REQUIRED_SYNTHESIS_REPORTS: RequiredBilingualReportSpec[] = [
@@ -466,25 +465,21 @@ const REQUIRED_SYNTHESIS_REPORTS: RequiredBilingualReportSpec[] = [
     fileName: 'synthesis_report_zh.md',
     labelKey: 'projectStructure.reportMdZh',
     itemType: 'reportMd',
-    preview: true,
   },
   {
     fileName: 'synthesis_report_en.md',
     labelKey: 'projectStructure.reportMdEn',
     itemType: 'reportMd',
-    preview: true,
   },
   {
     fileName: 'synthesis_report_zh.html',
     labelKey: 'projectStructure.reportHtmlZh',
     itemType: 'reportHtml',
-    preview: false,
   },
   {
     fileName: 'synthesis_report_en.html',
     labelKey: 'projectStructure.reportHtmlEn',
     itemType: 'reportHtml',
-    preview: false,
   },
 ];
 
@@ -520,18 +515,6 @@ function appendRequiredBilingualReportTreeItems(
     if (!exists) {
       item.description = localize('projectStructure.reportRequiredMissing');
       item.iconPath = makeThemeIcon('warning', 'problemsWarningIcon.foreground');
-    } else if (spec.preview) {
-      item.command = {
-        command: 'markdown.showPreview',
-        title: 'Open Preview',
-        arguments: [vscode.Uri.file(fullPath)]
-      };
-    } else if (spec.itemType === 'reportHtml') {
-      item.command = {
-        command: 'aiSocialScientist.openHtmlReport',
-        title: 'Open HTML Report',
-        arguments: [vscode.Uri.file(fullPath)]
-      };
     }
     items.push(item);
   }
@@ -946,9 +929,9 @@ export class ProjectItem extends vscode.TreeItem {
       if (isDirectoryPath) {
         this.contextValue = 'paperFolder';
       } else if (path.basename(filePath).toLowerCase() === 'literature_index.json') {
-        this.contextValue = 'literatureFile literatureIndex json';
+        this.contextValue = 'literatureIndex json';
       } else if (path.basename(filePath).toLowerCase() === 'library.bib') {
-        this.contextValue = 'literatureFile literatureBib';
+        this.contextValue = 'literatureBib';
       } else if (isMarkdown) {
         this.contextValue = 'literatureFile markdown';
       } else if (isJson) {
@@ -1120,7 +1103,7 @@ export class ProjectItem extends vscode.TreeItem {
       if (type === 'reportHtml' || ext === 'html' || ext === 'htm') {
         this.command = {
           command: 'aiSocialScientist.openHtmlReport',
-          title: 'Open HTML Report',
+          title: localize('extension.openAsset.commandTitle'),
           arguments: [vscode.Uri.file(filePath)]
         };
       } else if (isMarkdown) {
@@ -1149,7 +1132,7 @@ export class ProjectItem extends vscode.TreeItem {
           // 其他 JSON 文件（含 paper/analysis）：使用通用可视化查看器
           this.command = {
             command: 'aiSocialScientist.viewJsonFile',
-            title: '查看 JSON',
+            title: localize('extension.openAsset.commandTitle'),
             arguments: [filePath]
           };
         }
@@ -1157,7 +1140,7 @@ export class ProjectItem extends vscode.TreeItem {
         // YAML 文件：使用通用可视化查看器
         this.command = {
           command: 'aiSocialScientist.viewYamlFile',
-          title: '查看 YAML',
+          title: localize('extension.openAsset.commandTitle'),
           arguments: [filePath]
         };
       } else if (ext === 'csv' || ext === 'tsv') {
@@ -1570,7 +1553,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     // 获取工作区文件夹
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (!workspaceFolder) {
-      this.setTreeMessage(localize('projectStructure.noWorkspace'));
+      this.setTreeMessage(undefined); // 让 VS Code 显示 viewsWelcome 的打开和导入操作。
       return [];  // 没有工作区，返回空数组
     }
 
@@ -1589,91 +1572,31 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
       const topicFile = path.join(workspacePath, 'TOPIC.md');
       const envFile = path.join(workspacePath, '.env');
-      const hasEnv = fs.existsSync(envFile);
       const hasTopic = fs.existsSync(topicFile);
-
       const { EnvManager } = await import('./envManager');
       const envManager = new EnvManager();
-      const envConfig = envManager.readEnv();
-      const hasApiKey = hasConfiguredLlmApiKey(envConfig);
-
-      const workspaceHealth = this.checkWorkspaceHealth(workspacePath);
-      const needsFix = !workspaceHealth.isHealthy;
-
+      if (!hasTopic && !fs.existsSync(envFile)) {
+        envManager.createEnvFromExample();
+      }
+      const hasApiKey = hasConfiguredLlmApiKey(envManager.readEnv());
       const items: ProjectItem[] = [];
 
-      // 阶段1: 没有.env文件 -> 自动创建模板后继续
-      if (!hasEnv) {
-        envManager.createEnvFromExample();
-        // 创建后直接进入阶段2（有.env但需配置 API key）
-        const updatedConfig = envManager.readEnv();
-        if (!updatedConfig.llmApiKey?.trim()) {
-          const settingsItem = new ProjectItem(
-            localize('projectStructure.settings'),
-            vscode.TreeItemCollapsibleState.None,
-            'settings',
-            undefined
-          );
-          settingsItem.tooltip = localize('projectStructure.settings.tooltip');
-          items.push(settingsItem);
-
-          const infoItem = new ProjectItem(
-            localize('projectStructure.apiKeyRequired.label'),
-            vscode.TreeItemCollapsibleState.None,
-            'initWorkspace',
-            undefined
-          );
-          infoItem.command = {
-            command: 'aiSocialScientist.openConfigPage',
-            title: localize('projectStructure.settings')
-          };
-          infoItem.tooltip = localize('projectStructure.apiKeyRequired.tooltip');
-          items.push(infoItem);
+      // 未配置密钥时仍可查看本地结果，跳过后台补全。
+      if (!hasApiKey) {
+        const settings = new ProjectItem(
+          localize('projectStructure.apiKeyRequired.label'),
+          vscode.TreeItemCollapsibleState.None,
+          'settings'
+        );
+        settings.tooltip = localize('projectStructure.apiKeyRequired.tooltip');
+        items.push(settings);
+        if (!hasTopic) {
           this.setTreeMessage(localize('projectStructure.apiKeyRequired.message'));
           return items;
         }
       }
 
-      // 阶段2: 有.env但没有配置API key -> 提示配置环境变量
-      if (hasEnv && !hasApiKey) {
-        const settingsItem = new ProjectItem(
-          localize('projectStructure.settings'),
-          vscode.TreeItemCollapsibleState.None,
-          'settings',
-          undefined
-        );
-        settingsItem.tooltip = localize('projectStructure.settings.tooltip');
-        items.push(settingsItem);
-
-        // 显示说明信息
-        const infoItem = new ProjectItem(
-          localize('projectStructure.apiKeyRequired.label'),
-          vscode.TreeItemCollapsibleState.None,
-          'initWorkspace',
-          undefined
-        );
-        infoItem.command = {
-          command: 'aiSocialScientist.openConfigPage',
-          title: localize('projectStructure.settings')
-        };
-        infoItem.tooltip = localize('projectStructure.apiKeyRequired.tooltip');
-        items.push(infoItem);
-        this.setTreeMessage(localize('projectStructure.apiKeyRequired.message'));
-        return items;
-      }
-
-      // 阶段3: 有.env且配置了API key，但没有TOPIC.md -> 提示初始化工作区
-      if (hasEnv && hasApiKey && !hasTopic) {
-        // 配置设置按钮始终在最上面
-        const settingsItem = new ProjectItem(
-          localize('projectStructure.settings'),
-          vscode.TreeItemCollapsibleState.None,
-          'settings',
-          undefined
-        );
-        settingsItem.tooltip = localize('projectStructure.settings.tooltip');
-        items.push(settingsItem);
-
+      if (!hasTopic) {
         const initItem = new ProjectItem(
           localize('extension.initProject.button'),
           vscode.TreeItemCollapsibleState.None,
@@ -1691,8 +1614,6 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         return items;
       }
 
-      // 已初始化：配置入口在视图标题栏（齿轮），此处不再重复「配置设置」以免与标题操作重叠
-
       // 添加 AI Chat 入口
       const aiChatItem = new ProjectItem(
         localize('extension.aiChat.label'),
@@ -1708,7 +1629,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
       items.push(aiChatItem);
 
       // 工作区目录不完整时后台补全，不阻塞侧栏首屏
-      if (needsFix && !this.autoFixInProgress) {
+      if (hasApiKey && !this.autoFixInProgress && !this.checkWorkspaceHealth(workspacePath).isHealthy) {
         void this.runAutoFixInBackground();
       }
 
@@ -1954,8 +1875,8 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         items.push(new ProjectItem(
           localize('projectStructure.userData'),  // 显示为"用户数据"
           vscode.TreeItemCollapsibleState.Collapsed,  // 可展开
-          'userdata',  // 节点类型为userdata
-          undefined  // 用户数据节点本身不关联文件
+          'userdata',
+          userDataDir
         ));
         items[items.length - 1].tooltip = localize('projectStructure.userData.tooltip');
       }
@@ -1975,7 +1896,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           localize('projectStructure.datasets'),
           vscode.TreeItemCollapsibleState.Collapsed,
           'datasets',
-          undefined
+          datasetsDir
         );
         if (datasetCount > 0) {
           datasetsItem.description = localize('projectStructure.groupItemCount', datasetCount);
@@ -1992,7 +1913,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           localize('projectStructure.customModules'),
           vscode.TreeItemCollapsibleState.Collapsed,
           'customWorkspace',
-          undefined
+          customDir
         ));
         items[items.length - 1].tooltip = localize('projectStructure.customModules.tooltip');
       }
@@ -2004,7 +1925,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           localize('projectStructure.presentation'),
           vscode.TreeItemCollapsibleState.Collapsed,
           'presentation',
-          undefined
+          presentationDir
         ));
         items[items.length - 1].tooltip = localize('projectStructure.presentation.tooltip');
       }
@@ -2016,7 +1937,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           localize('projectStructure.synthesis'),
           vscode.TreeItemCollapsibleState.Collapsed,
           'synthesis',
-          undefined
+          synthesisDir
         );
         synItem.tooltip = localize('projectStructure.synthesis.tooltip');
         const synReportCount = countSynthesisReports(synthesisDir);
@@ -2118,29 +2039,36 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         // 文献索引文件（特殊处理，置顶显示）
         const literatureIndexFile = jsonFiles.find(f => f.name === 'literature_index.json');
         if (literatureIndexFile) {
+          const filePath = literatureIndexFile.path;
+          const fileItem = new ProjectItem(
+            localize('projectStructure.literatureIndex'),
+            vscode.TreeItemCollapsibleState.None,
+            'paper',
+            filePath
+          );
           try {
-            const content = fs.readFileSync(literatureIndexFile.path, 'utf-8');
-            const data = JSON.parse(content);
-            const count = data.entries?.length || 0;
-            const fileItem = new ProjectItem(
-              localize('projectStructure.literatureIndex'),
-              vscode.TreeItemCollapsibleState.None,
-              'paper',
-              literatureIndexFile.path
-            );
-            fileItem.description = localize('projectStructure.literatureIndex.countSuffix', count);
+            const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+            if (!Array.isArray(data?.entries)) { throw new Error('Invalid literature index'); }
+            fileItem.description = localize('projectStructure.literatureIndex.countSuffix', data.entries.length);
             fileItem.tooltip = [
-              localize('projectStructure.literatureIndex'),
-              localize('projectStructure.literatureIndex.detail', count),
-              workspaceRelativeTreeTooltip(workspacePath, literatureIndexFile.path),
+              localize('projectStructure.literatureIndex.detail', data.entries.length),
+              workspaceRelativeTreeTooltip(workspacePath, filePath),
             ].join('\n');
             fileItem.command = {
               command: 'aiSocialScientist.viewLiteratureIndex',
-              title: '查看文献索引',
-              arguments: [{ filePath: literatureIndexFile.path }]
+              title: localize('projectStructure.literatureIndex'),
+              arguments: [{ filePath }]
             };
-            items.push(fileItem);
-          } catch { void 0; }
+          } catch {
+            fileItem.description = localize('projectStructure.literatureIndex.invalid');
+            fileItem.contextValue = 'invalidIndex json';
+            fileItem.command = {
+              command: 'aiSocialScientist.openTreeFileInEditor',
+              title: fileItem.description,
+              arguments: [{ filePath }]
+            };
+          }
+          items.push(fileItem);
         }
 
         // PDF 文献组
@@ -2365,17 +2293,13 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           // metadata 解析失败，使用目录名
         }
 
-        // 如果有 README.md，点击可预览
-        const readmePath = path.join(fullPath, 'README.md');
-
         const item = new ProjectItem(
           displayName,
           vscode.TreeItemCollapsibleState.Collapsed,
-          'datasetItem',
-          fs.existsSync(readmePath) ? readmePath : undefined
+          'datasetItem'
         );
         item.tooltip = description || entry;
-        (item as any).datasetDirPath = fullPath;
+        item.directoryPath = fullPath;
         items.push(item);
       }
 
@@ -2386,7 +2310,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     if (element.type === 'datasetItem') {
       const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
       const workspacePathRoot = workspaceFolder?.uri.fsPath ?? '';
-      const datasetDirPath = (element as any).datasetDirPath;
+      const datasetDirPath = element.directoryPath;
       if (!datasetDirPath || !fs.existsSync(datasetDirPath) || !fs.statSync(datasetDirPath).isDirectory()) {
         return [];
       }
@@ -2413,13 +2337,6 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           );
           if (workspacePathRoot) {
             fileItem.tooltip = workspaceRelativeTreeTooltip(workspacePathRoot, fullPath);
-          }
-          if (entry.toLowerCase().endsWith('.md')) {
-            fileItem.command = {
-              command: 'markdown.showPreview',
-              title: 'Open Preview',
-              arguments: [vscode.Uri.file(fullPath)]
-            };
           }
           items.push(fileItem);
         } else if (stat.isDirectory()) {
@@ -2653,12 +2570,9 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
           const configGroup = new ProjectItem(
             isChinese ? '配置文件' : 'Configuration',
             vscode.TreeItemCollapsibleState.Collapsed,
-            'experimentInitGroup',
-            undefined  // 不传递路径，通过 element 的其他属性获取
+            'experimentInitGroup'
           );
-          (configGroup as any).initDir = initDir;
-          (configGroup as any).hypothesisId = element.hypothesisId;
-          (configGroup as any).experimentId = element.experimentId;
+          configGroup.directoryPath = initDir;
           items.push(configGroup);
         }
       }
@@ -2725,7 +2639,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
 
     // 实验配置文件分组
     if (element.type === 'experimentInitGroup') {
-      const initDir = (element as any).initDir;
+      const initDir = element.directoryPath;
       if (!initDir || !fs.existsSync(initDir)) {
         return [];
       }
@@ -2951,19 +2865,6 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
             filePath
           );
           item.tooltip = workspaceRelativeTreeTooltip(workspacePath, filePath);
-          if (kind === 'reportMd') {
-            item.command = {
-              command: 'markdown.showPreview',
-              title: 'Open Preview',
-              arguments: [vscode.Uri.file(filePath)]
-            };
-          } else {
-            item.command = {
-              command: 'aiSocialScientist.openHtmlReport',
-              title: 'Open HTML Report',
-              arguments: [vscode.Uri.file(filePath)]
-            };
-          }
           items.push(item);
         };
 
@@ -3137,7 +3038,9 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         arguments: [{ hypothesisId: run.hypothesisId, experimentId: run.experimentId, filePath: replayDir,
           ...(run.repetition && { repetition: run.repetition }) }],
       };
-      replay.contextValue = 'replayableDatabase';
+      replay.hypothesisId = run.hypothesisId;
+      replay.experimentId = run.experimentId;
+      replay.contextValue = 'replayableDatabase hasReplay';
       items.push(replay);
     }
 
@@ -3182,6 +3085,7 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
     item.experimentId = parent.experimentId;
     const tooltip: string[] = [];
     if (summary) {
+      item.contextValue += ' runnableBatch';
       const counts = new Map<string, number>();
       for (const row of summary.seeds) { counts.set(row.state, (counts.get(row.state) ?? 0) + 1); }
       const progress = [localize('projectStructure.replicationCompleted', counts.get('completed') ?? 0, summary.seeds.length)];
@@ -3400,12 +3304,12 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
    * 
    * @param topic - 研究话题的标题
    */
-  async initProject(topic: string): Promise<void> {
+  async initProject(topic: string): Promise<boolean> {
     // 获取工作区文件夹
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (!workspaceFolder) {
       vscode.window.showErrorMessage(localize('projectStructure.noWorkspace'));
-      return;
+      return false;
     }
 
     // init() 是幂等的，所有写入都有 existsSync 守卫，直接执行
@@ -3430,13 +3334,14 @@ export class ProjectStructureProvider implements vscode.TreeDataProvider<Project
         // 失败时显示错误消息
         vscode.window.showErrorMessage(result.message);
       }
+      return result.success;
     } catch (error: any) {
       // 异常时也显示错误消息
       vscode.window.showErrorMessage(localize('projectStructure.initWorkspace.failed', error.message || error));
+      return false;
+    } finally {
+      this.refresh();
     }
-
-    // 刷新视图，显示新创建的文件和目录
-    this.refresh();
   }
 
   /**

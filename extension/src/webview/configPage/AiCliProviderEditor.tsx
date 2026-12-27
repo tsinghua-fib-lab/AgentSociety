@@ -87,7 +87,7 @@ const sectionStyle = (palette: VscodeThemePalette): React.CSSProperties => ({
 });
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 13,
   display: 'block',
   marginBottom: 4,
 };
@@ -252,10 +252,10 @@ export function ProviderEditor({
 
   const protocolTag = () => {
     if (!layoutApiKind) {
-      return <Tag style={{ margin: 0, fontSize: 10 }}>{t('claudeCodeConfig.providerProtocolAuto')}</Tag>;
+      return <Tag style={{ margin: 0, fontSize: 13 }}>{t('claudeCodeConfig.providerProtocolAuto')}</Tag>;
     }
     return (
-      <Tag color={layoutApiKind === 'openai' ? 'blue' : 'purple'} style={{ margin: 0, fontSize: 10 }}>
+      <Tag color={layoutApiKind === 'openai' ? 'blue' : 'purple'} style={{ margin: 0, fontSize: 13 }}>
         {layoutApiKind === 'openai'
           ? t('claudeCodeConfig.providerProtocolOpenAiDetected')
           : t('claudeCodeConfig.providerProtocolAnthropicDetected')}
@@ -265,7 +265,7 @@ export function ProviderEditor({
 
   const availabilityTag = () => {
     if (!effectiveAvailability) {
-      return <Tag style={{ margin: 0, fontSize: 10 }}>{t('claudeCodeConfig.providerCheckNotRun')}</Tag>;
+      return <Tag style={{ margin: 0, fontSize: 13 }}>{t('claudeCodeConfig.providerCheckNotRun')}</Tag>;
     }
     if (!effectiveAvailability.ok) {
       const errorKey = effectiveAvailability.error ? `claudeCodeConfig.modelsFetchErrors.${effectiveAvailability.error}` : '';
@@ -276,7 +276,7 @@ export function ProviderEditor({
       return (
         <Tag
           color="error"
-          style={{ margin: 0, fontSize: 11 }}
+          style={{ margin: 0, fontSize: 13 }}
           title={effectiveAvailability.detail
             ? `${errorText}: ${effectiveAvailability.detail}`
             : errorText}
@@ -286,7 +286,7 @@ export function ProviderEditor({
       );
     }
     return (
-      <Tag color="success" style={{ margin: 0, fontSize: 11 }}>
+      <Tag color="success" style={{ margin: 0, fontSize: 13 }}>
         <CheckCircleOutlined /> {t('claudeCodeConfig.providerAvailableWithProtocol', {
           count: effectiveAvailability.models,
           protocol: effectiveAvailability.apiKind === 'openai'
@@ -370,7 +370,7 @@ export function ProviderEditor({
   const checkingAvailability = isProviderChecking?.(draft.baseUrl) ?? false;
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={12}>
+    <Space className="as-provider-editor" direction="vertical" style={{ width: '100%' }} size={12}>
       <div
         style={{
           display: 'flex',
@@ -404,13 +404,12 @@ export function ProviderEditor({
             value={draft.name}
             onChange={(e) => patch({ name: e.target.value })}
           />
-          <Space.Compact style={{ width: '100%' }}>
+          <div className="as-provider-url">
             <Select
               size="small"
               value={matchedPreset}
               options={presetOptions}
-              style={{ width: 168, flexShrink: 0 }}
-              popupMatchSelectWidth={false}
+              popupMatchSelectWidth
               onChange={handlePresetChange}
             />
             <Input
@@ -428,8 +427,8 @@ export function ProviderEditor({
                 });
               }}
             />
-          </Space.Compact>
-          <Tag color={isSubscription ? 'gold' : 'default'} style={{ margin: 0, fontSize: 10 }}>
+          </div>
+          <Tag color={isSubscription ? 'gold' : 'default'} style={{ margin: 0, fontSize: 13 }}>
             {isSubscription ? t('claudeCodeConfig.providerAuthSubscription') : t('claudeCodeConfig.providerAuthApiKey')}
           </Tag>
           {officialUrl ? (
@@ -451,6 +450,7 @@ export function ProviderEditor({
             <>
               <Select
                 size="small"
+                style={{ width: '100%' }}
                 aria-label={t('claudeCodeConfig.providerApiProtocol')}
                 placeholder={t('claudeCodeConfig.providerApiProtocol')}
                 value={layoutApiKind}
@@ -468,7 +468,7 @@ export function ProviderEditor({
                 autoComplete="off"
               />
               <Space size={6} wrap style={{ width: '100%' }}>
-                <Text type="secondary" style={{ fontSize: 11 }}>
+                <Text type="secondary" style={{ fontSize: 13 }}>
                   {t('claudeCodeConfig.providerAuthHeaderMode')}
                 </Text>
                 <Tooltip title={t('claudeCodeConfig.providerAuthHeaderModeHint')}>
@@ -476,7 +476,7 @@ export function ProviderEditor({
                 </Tooltip>
                 <Select
                   size="small"
-                  style={{ minWidth: 180, flex: 1 }}
+                  style={{ width: 208, maxWidth: '100%' }}
                   value={draft.authHeaderMode ?? 'auto'}
                   options={[
                     { value: 'auto', label: t('claudeCodeConfig.providerAuthHeaderAuto') },
@@ -489,7 +489,7 @@ export function ProviderEditor({
               </Space>
             </>
           ) : (
-            <Text type="secondary" style={{ display: 'block', fontSize: 11 }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
               {isOfficialOpenAiBaseUrl(draft.baseUrl)
                 ? t('claudeCodeConfig.providerCodexSubscriptionHint')
                 : t('claudeCodeConfig.providerClaudeSubscriptionHint')}
@@ -547,15 +547,15 @@ export function ProviderEditor({
             <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUseForCodex')}</Text>
           </Checkbox>
         </Space>
-        <Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 6 }}>
+        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 6 }}>
           {t(activeProtocolChanged ? 'claudeCodeConfig.providerActiveProtocolHint' : 'claudeCodeConfig.providerSelectionHint')}
         </Text>
       </div>
 
       {shouldShowProviderModelConfiguration(Boolean(isNew)) ? (
-      <div style={sectionStyle(palette)}>
-        <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.modelMapping')}</Text>
-        <Text type="secondary" style={{ display: 'block', fontSize: 11, margin: '2px 0 8px' }}>
+      <details className="as-mapping" style={sectionStyle(palette)}>
+        <summary>{t('claudeCodeConfig.modelMapping')}</summary>
+        <Text type="secondary" style={{ display: 'block', fontSize: 13, margin: '2px 0 8px' }}>
           {t('claudeCodeConfig.providerUnifiedModelHint')}
         </Text>
         <Space size={8} wrap style={{ marginBottom: 8 }}>
@@ -574,12 +574,13 @@ export function ProviderEditor({
           {servesClaude ? (
             <div>
               <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.claudeModelMappingSection')}</Text>
-              <Text type="secondary" style={{ display: 'block', fontSize: 11, margin: '4px 0 8px' }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 13, margin: '4px 0 8px' }}>
                 {t('claudeCodeConfig.modelHotSwitchClaudeHint')}
               </Text>
               <Table
                 size="small"
                 pagination={false}
+                scroll={{ x: 610 }}
                 rowKey="role"
                 dataSource={CLAUDE_ROLE_ROWS}
                 columns={[
@@ -637,7 +638,7 @@ export function ProviderEditor({
           {servesCodex ? (
             <div>
               <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.codexModelSection')}</Text>
-              <Text type="secondary" style={{ display: 'block', fontSize: 11, margin: '4px 0 8px' }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 13, margin: '4px 0 8px' }}>
                 {t('claudeCodeConfig.modelHotSwitchCodexHint')}
               </Text>
               <Text type="secondary" style={labelStyle}>{t('claudeCodeConfig.defaultModel')}</Text>
@@ -648,7 +649,7 @@ export function ProviderEditor({
                 placeholder={t('claudeCodeConfig.selectOrManual')}
                 loading={modelsLoading}
               />
-              <Text type="secondary" style={{ display: 'block', fontSize: 10, marginTop: 2 }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                 {t('claudeCodeConfig.modelDefaultHint')}
               </Text>
               <div style={{ marginTop: 8 }}>
@@ -672,13 +673,13 @@ export function ProviderEditor({
                   }}
                 />
               ) : null}
-              <Text type="secondary" style={{ display: 'block', fontSize: 10, marginTop: 4 }}>
+              <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
                 {t('claudeCodeConfig.codexCatalogHint')}
               </Text>
             </div>
           ) : null}
         </Space>
-      </div>
+      </details>
       ) : null}
 
       {!isNew ? (
@@ -692,7 +693,7 @@ export function ProviderEditor({
           placeholder={t('claudeCodeConfig.permissionModePlaceholder')}
           onChange={(v) => patch({ permissionMode: v ?? '' })}
           options={[
-            { value: '', label: t('claudeCodeConfig.permissionModeDefault') },
+            { value: 'default', label: t('claudeCodeConfig.permissionModeDefault') },
             { value: 'bypassPermissions', label: t('claudeCodeConfig.permissionModeBypass') },
           ]}
         />
@@ -721,7 +722,7 @@ export function ProviderEditor({
         ) : null}
         {!isNew && onRemove ? (
           <Popconfirm title={t('claudeCodeConfig.providerRemoveConfirm')} onConfirm={onRemove}>
-            <Button size="small" danger icon={<DeleteOutlined />} />
+            <Button size="small" danger aria-label={t('documentEditor.remove')} icon={<DeleteOutlined />} />
           </Popconfirm>
         ) : null}
       </Space>

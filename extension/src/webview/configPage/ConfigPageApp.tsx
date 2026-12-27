@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useSaveShortcut } from '../useSaveShortcut';
 import {
   ConfigProvider,
   Modal,
@@ -6,17 +7,15 @@ import {
   Form,
   Input,
   Button,
-  Typography,
   Alert,
   Space,
   notification,
   Tabs,
   Tooltip,
-  Collapse,
   Dropdown,
 } from 'antd';
 import { GatewayUsagePanel } from './GatewayUsagePanel';
-import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, SettingOutlined, MoreOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, MoreOutlined, CompassOutlined, SkinOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type {
   AiCliGatewayStatus,
@@ -43,29 +42,24 @@ import {
   type DeviceAuthState,
   type PendingWebImport,
 } from './WebConfigImportPanel';
-import {
-  ConfigSetupWizard,
-  WIZARD_STEPS,
-  wizardStepIndex,
-} from './ConfigSetupWizard';
-import { ConfigReadinessOverview } from './ConfigReadinessOverview';
+import { FeatureWalkthrough } from './FeatureWalkthrough';
+import { ConfigSetupWizard, type GuideTarget, type WizardStep } from './ConfigSetupWizard';
 import { ConfigStatusDashboard } from './ConfigStatusDashboard';
-import { ConfigWizardStepPanel } from './ConfigWizardStepPanel';
 import { ENV_LLM_SLOT } from './envLlmSlots';
 import { supportsProviderUsageQuery } from '../../shared/providerUsage';
 import { normalizeProviderBaseUrl } from './providerBaseUrl';
 import { autoMapClaudeRoleModels } from './aiCliProviderTypes';
-import { advancedPanelInnerStyle } from './configPageStyles';
 import {
   ADVANCED_VALIDATION_KEYS,
   type AdvancedValidationKey,
   getAdvancedKeyFingerprint,
 } from './advancedValidation';
+import { modelValidationInput } from '../../shared/defaultModelConfig';
+import { PageHeading } from '../PageHeading';
 import { useVscodeTheme } from '../theme';
 import 'antd/dist/reset.css';
 
 const { Content } = Layout;
-const { Title, Text } = Typography;
 
 const DEFAULT_VALUES: ConfigValues = {
   llmApiKey: '',
@@ -81,14 +75,14 @@ const DEFAULT_VALUES: ConfigValues = {
   llmThinkingFormat: '',
   backendLogLevel: 'info',
   coderLlmApiKey: '',
-  coderLlmApiBase: 'https://api.openai.com/v1',
+  coderLlmApiBase: '',
   coderLlmModel: '',
   coderLlmThinking: '',
   coderLlmApiType: '',
   coderLlmTemperature: '',
   coderLlmThinkingFormat: '',
   embeddingApiKey: '',
-  embeddingApiBase: 'https://api.openai.com/v1',
+  embeddingApiBase: '',
   embeddingModel: 'text-embedding-3-large',
   embeddingDims: 1024,
   literatureSearchMcpUrl: 'https://llmapi.fiblab.net/mcp/',
@@ -103,7 +97,7 @@ const DEFAULT_CLAUDE_VALUES: ClaudeCodeConfigValues = {
   opusModel: '',
   fableModel: '',
   haikuModel: '',
-  permissionMode: 'bypassPermissions',
+  permissionMode: '',
 };
 
 const DEFAULT_EASYPAPER_VALUES: EasyPaperConfigValues = {
@@ -117,15 +111,15 @@ const DEFAULT_EASYPAPER_VALUES: EasyPaperConfigValues = {
   vlmBaseUrl: '',
 };
 
-type ConfigPageTab = 'simulation' | 'specialized' | 'literature' | 'cli';
+type ConfigPageTab = 'overview' | 'simulation' | 'specialized' | 'literature' | 'cli';
 
 interface ConfigPageAppProps {
   vscode: VSCodeAPI;
 }
 
 export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
-  const { t } = useTranslation();
-  const { isDark, palette, themeConfig } = useVscodeTheme();
+  const { t, i18n } = useTranslation();
+  const { palette, themeConfig } = useVscodeTheme();
   const [form] = Form.useForm<ConfigValues>();
   const [claudeForm] = Form.useForm<ClaudeCodeConfigValues>();
   const [easyPaperForm] = Form.useForm<EasyPaperConfigValues>();
@@ -265,7 +259,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     Record<string, ProviderAvailabilityResult>
   >({});
   const [claudeProvidersLoading, setClaudeProvidersLoading] = React.useState(false);
-  const [usageOpen, setUsageOpen] = React.useState(false);
+  const [usageScope, setUsageScope] = React.useState<'all' | 'routed' | null>(null);
   const [gatewayUsageRecords, setGatewayUsageRecords] = React.useState<TokenUsageRecord[]>([]);
   const [gatewayUsageLoading, setGatewayUsageLoading] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(true);
@@ -279,25 +273,19 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [providerCheckingUrls, setProviderCheckingUrls] = React.useState<Set<string>>(() => new Set());
   const [gatewayPrices, setGatewayPrices] = React.useState<GatewayPrices>({ custom: {}, remote: {} });
   const [advancedTopTab, setAdvancedTopTab] = React.useState<AdvancedTopTab>('models');
-  const [pageTab, setPageTab] = React.useState<ConfigPageTab>('cli');
+  const [pageTab, setPageTab] = React.useState<ConfigPageTab>('overview');
   const [pythonEnvironmentOptions, setPythonEnvironmentOptions] = React.useState<PythonEnvironmentOption[]>([]);
   const [pythonEnvironmentScanning, setPythonEnvironmentScanning] = React.useState(false);
-  const configEditorOpened = React.useRef(false);
-  const [configCollapseKeys, setConfigCollapseKeys] = React.useState<string[]>([]);
+  const [resetOpen, setResetOpen] = React.useState(false);
+  const [guideTarget, setGuideTarget] = React.useState<GuideTarget | null>(null);
   const [wizardMode, setWizardMode] = React.useState(false);
-  const [wizardStep, setWizardStep] = React.useState(0);
-  const [wizardFlowCompleted, setWizardFlowCompleted] = React.useState(false);
-  /** Host-persisted: first setup already done — prefer dashboard over forced wizard. */
-  const [setupCompleted, setSetupCompleted] = React.useState(false);
-  /** Session-only: user left wizard via「全部设置」without finishing. */
-  const [wizardDismissed, setWizardDismissed] = React.useState(false);
-  /** Session-only: user explicitly chose「重新运行配置向导」— overrides completed setup. */
-  const [wizardRequested, setWizardRequested] = React.useState(false);
-  const wizardRequestedRef = React.useRef(false);
-  wizardRequestedRef.current = wizardRequested;
+  const [wizardStep, setWizardStep] = React.useState<WizardStep>('import');
+  const [wizardError, setWizardError] = React.useState<string | null>(null);
+  const [needsInit, setNeedsInit] = React.useState(false);
   const [deviceAuth, setDeviceAuth] = React.useState<DeviceAuthState>({ status: 'idle' });
   const [pendingWebImport, setPendingWebImport] = React.useState<PendingWebImport | null>(null);
   const [webImportApplying, setWebImportApplying] = React.useState(false);
+  const wizardBusy = loading || startingBackend || validationState.default.validating || webImportApplying;
   const webImportApplyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const WEB_IMPORT_APPLY_TIMEOUT_MS = 30_000;
   const pageSectionRef = React.useRef<HTMLDivElement>(null);
@@ -310,23 +298,14 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const advancedKeyValidFingerprintRef = React.useRef<Partial<Record<AdvancedValidationKey, string>>>({});
   const defaultValidFingerprintRef = React.useRef<string | null>(null);
   const validationSequenceRef = React.useRef(0);
-  const pendingLlmValidationRef = React.useRef<Record<string, { requestId: number; fingerprint: string }>>({});
+  const pendingValidationRef = React.useRef<Record<string, { requestId: number; fingerprint: string }>>({});
   const advancedKeyValidateTimersRef = React.useRef<
     Partial<Record<AdvancedValidationKey, ReturnType<typeof setTimeout>>>
   >({});
   const ADVANCED_CHANGE_VALIDATE_DELAY_MS = 1500;
 
   const getDefaultLlmFingerprint = React.useCallback(
-    (values = effectiveConfigValues) =>
-      JSON.stringify({
-        llmApiKey: values.llmApiKey,
-        llmApiBase: values.llmApiBase,
-        llmModel: values.llmModel,
-        llmApiType: values.llmApiType || 'openai',
-        llmThinking: values.llmThinking || '',
-        llmThinkingFormat: values.llmThinkingFormat || '',
-        llmTemperature: values.llmTemperature || '',
-      }),
+    (values = effectiveConfigValues) => modelValidationInput(values),
     [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmModel, effectiveConfigValues.llmApiType, effectiveConfigValues.llmThinking, effectiveConfigValues.llmThinkingFormat, effectiveConfigValues.llmTemperature]
   );
 
@@ -378,32 +357,19 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   );
 
   const scrollToRef = (ref: React.RefObject<HTMLDivElement | null>) => {
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    ref.current?.scrollIntoView({ block: 'nearest' });
   };
 
   const jumpToPage = (tab: ConfigPageTab, subTab?: AdvancedTopTab) => {
-    configEditorOpened.current = true;
-    setConfigCollapseKeys(['config']);
+    setGuideTarget(null);
     setPageTab(tab);
-    if (tab === 'specialized') {
-      handleScanPythonEnvironments();
-    }
     if (tab === 'specialized' && subTab) {
       setAdvancedTopTab(subTab);
     }
-    const scrollTarget =
-      tab === 'specialized' && subTab === 'python'
-        ? pythonSectionRef
-        : tab === 'literature'
-          ? literatureSectionRef
-          : tab === 'cli'
-            ? claudeSectionRef
-            : pageSectionRef;
-    window.setTimeout(() => scrollToRef(scrollTarget), 200);
+    window.requestAnimationFrame(() => scrollToRef(pageSectionRef));
   };
 
   const jumpToAdvanced = (tab: AdvancedTopTab | 'literature' | 'claude' = 'models') => {
-    setConfigCollapseKeys(['config']);
     if (tab === 'literature') {
       jumpToPage('literature');
       return;
@@ -413,11 +379,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       return;
     }
     jumpToPage('specialized', tab);
-  };
-
-  const openConfigEditor = (tab: ConfigPageTab = 'cli') => {
-    jumpToPage(tab);
-    setConfigCollapseKeys(['config']);
   };
 
   const saveDisabledReason = React.useMemo((): string | null => {
@@ -444,83 +405,34 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [hasPersistedLlmConfig, workspaceInfo.hasWorkspace]
   );
 
-  const isDashboardMode = React.useMemo(
-    () => !wizardMode && isReadyForDashboard,
-    [isReadyForDashboard, wizardMode]
-  );
-
-  const isConfigCollapsed = !configCollapseKeys.includes('config');
+  const overviewVisible = !wizardMode && pageTab === 'overview';
   const showUsageChart =
-    wizardFlowCompleted &&
-    isDashboardMode &&
-    isConfigCollapsed &&
+    isReadyForDashboard &&
+    overviewVisible &&
     aiCliGatewayStatus.enabled;
 
-  const handleWizardStepChange = React.useCallback((nextStep: number) => {
-    const bounded = Math.max(0, Math.min(nextStep, WIZARD_STEPS.length - 1));
-    setWizardStep(bounded);
+  const handleWizardStepChange = React.useCallback((nextStep: WizardStep) => {
+    setWizardError(null);
+    setWizardStep(nextStep);
   }, []);
 
-  const handleCompleteWizard = React.useCallback(
-    (options?: { dismissPermanently?: boolean }) => {
-      const dismissPermanently = options?.dismissPermanently !== false;
-      setWizardRequested(false);
-      setWizardMode(false);
-      setPageTab('cli');
-      if (dismissPermanently) {
-        setWizardFlowCompleted(true);
-        setSetupCompleted(true);
-        setWizardDismissed(false);
-        setConfigCollapseKeys([]);
-        vscode.postMessage({ command: 'markInitialSetupCompleted' });
-        return;
-      }
-      // Session-only exit: keep auto-wizard for next open.
-      setWizardDismissed(true);
-    },
-    [vscode]
-  );
-
-  const handleExitWizard = React.useCallback(() => {
-    setWizardRequested(false);
-    setWizardDismissed(true);
+  const handleCompleteWizard = React.useCallback(() => {
     setWizardMode(false);
-  }, []);
+    setPageTab('overview');
+    vscode.postMessage({ command: 'markInitialSetupCompleted' });
+  }, [vscode]);
 
-  const handleRerunWizard = React.useCallback(() => {
-    setWizardRequested(true);
-    setWizardFlowCompleted(false);
-    setWizardDismissed(false);
+  const handleExitWizard = React.useCallback(() => setWizardMode(false), []);
+
+  const openWizard = React.useCallback((step: WizardStep = 'import') => {
+    for (const timer of Object.values(advancedKeyValidateTimersRef.current)) { clearTimeout(timer); }
+    setGuideTarget(null);
     setWizardMode(true);
-    handleWizardStepChange(0);
+    handleWizardStepChange(step);
   }, [handleWizardStepChange]);
 
-  React.useEffect(() => {
-    if (!workspaceInfo.hasWorkspace) {
-      return;
-    }
-    // Explicit re-run must win over persisted "setup completed".
-    if (wizardRequested) {
-      setWizardMode(true);
-      return;
-    }
-    if (setupCompleted || wizardFlowCompleted || wizardDismissed) {
-      setWizardMode(false);
-      if ((setupCompleted || wizardFlowCompleted) && !configEditorOpened.current) {
-        setConfigCollapseKeys([]);
-      }
-      return;
-    }
-    setWizardMode(true);
-    handleWizardStepChange(0);
-  }, [
-    handleWizardStepChange,
-    setupCompleted,
-    wizardDismissed,
-    wizardFlowCompleted,
-    wizardRequested,
-    workspaceInfo.hasWorkspace,
-  ]);
+  const firstConnection = overviewVisible && workspaceInfo.hasWorkspace &&
+    !workspaceInfo.hasCompletedInitialSetup && !hasPersistedLlmConfig;
 
   const requestBackendStatus = React.useCallback(() => {
     vscode.postMessage({ command: 'requestBackendStatus' });
@@ -537,23 +449,22 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [pageVisible, requestBackendStatus, startingBackend]);
 
   React.useEffect(() => {
-    if (!wizardMode || WIZARD_STEPS[wizardStep]?.key !== 'backend') {
+    if (!wizardMode || wizardStep !== 'backend' || startingBackend) {
       return;
     }
     requestBackendStatus();
-  }, [requestBackendStatus, wizardMode, wizardStep]);
+  }, [requestBackendStatus, startingBackend, wizardMode, wizardStep]);
 
   const handleScanPythonEnvironments = React.useCallback(() => {
     setPythonEnvironmentScanning(true);
     vscode.postMessage({ command: 'discoverPythonEnvironments' });
   }, [vscode]);
 
-  // Lazy: only scan when the backend wizard step (or specialized/python UI) needs it.
   React.useEffect(() => {
-    if (wizardMode && WIZARD_STEPS[wizardStep]?.key === 'backend') {
+    if (!wizardMode && pageTab === 'specialized' && advancedTopTab === 'python') {
       handleScanPythonEnvironments();
     }
-  }, [handleScanPythonEnvironments, wizardMode, wizardStep]);
+  }, [handleScanPythonEnvironments, wizardMode, pageTab, advancedTopTab]);
 
   const resetWorkspaceValidationState = () => {
     for (const key of ADVANCED_VALIDATION_KEYS) {
@@ -563,7 +474,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       }
     }
     advancedKeyValidateTimersRef.current = {};
-    delete pendingLlmValidationRef.current.literature;
+    pendingValidationRef.current = {};
     advancedKeyPrevFingerprintRef.current = {};
     advancedKeyValidFingerprintRef.current = {};
     defaultValidFingerprintRef.current = null;
@@ -584,17 +495,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     form.setFieldsValue(DEFAULT_VALUES);
     notification.info({
       message: t('configPage.resetWorkspaceDefaults'),
-      placement: 'top',
-    });
-  };
-
-  const handleResetClaudeDefaults = () => {
-    setSavedClaudeConfig({});
-    setClaudeDraftOverrides({});
-    claudeForm.setFieldsValue(DEFAULT_CLAUDE_VALUES);
-    setClaudeAvailableModels([]);
-    notification.info({
-      message: t('configPage.resetClaudeDefaults'),
       placement: 'top',
     });
   };
@@ -662,16 +562,17 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       resetWorkspaceValidationState();
       setPendingWebImport(null);
       setDeviceAuth({ status: 'idle', authPath: imported.authPath });
-      if (wizardMode && WIZARD_STEPS[wizardStep]?.key === 'import') {
-        handleWizardStepChange(wizardStepIndex('simulation'));
+      if (wizardMode && wizardStep === 'import') {
+        handleWizardStepChange('simulation');
       }
       notification.success({
         message: t('configPage.webImport.success'),
         description: imported.authPath
           ? t('configPage.webImport.successWithAuthPath', { path: imported.authPath })
           : t('configPage.webImport.successDesc'),
-        placement: 'top',
-        duration: 6,
+        key: 'web-import',
+        placement: 'bottomRight',
+        duration: 4,
       });
     },
     [
@@ -705,9 +606,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [easyPaperForm, t, vscode]);
 
   const handleStartWebConfigImport = React.useCallback(() => {
+    if (firstConnection) { openWizard(); }
     setDeviceAuth({ status: 'starting' });
     vscode.postMessage({ command: 'startCasdoorDeviceAuth' });
-  }, [vscode]);
+  }, [firstConnection, openWizard, vscode]);
 
   const handleCancelWebConfigImport = React.useCallback(() => {
     vscode.postMessage({ command: 'cancelCasdoorDeviceAuth' });
@@ -718,7 +620,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     (variant: 'wizard' | 'header') => (
       <WebConfigImportPanel
         t={t}
-        palette={palette}
         vscode={vscode}
         deviceAuth={deviceAuth}
         pendingImport={pendingWebImport}
@@ -726,8 +627,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         onStart={handleStartWebConfigImport}
         onCancel={handleCancelWebConfigImport}
         onConfirm={applyImportedWebConfig}
-        prominent={variant === 'wizard'}
-        compact={variant === 'header'}
+        guided={variant === 'wizard'}
         onDismissConfirm={() => {
           const authPath = pendingWebImport?.authPath;
           vscode.postMessage({ command: 'dismissWebConfigImport' });
@@ -735,13 +635,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setWebImportApplying(false);
           setPendingWebImport(null);
           setDeviceAuth({ status: 'idle', authPath });
-        }}
-        notify={(type, message, description) => {
-          if (type === 'success') {
-            notification.success({ message, description, placement: 'top', duration: 2 });
-          } else {
-            notification.error({ message, description, placement: 'top', duration: 8 });
-          }
         }}
       />
     ),
@@ -751,7 +644,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       deviceAuth,
       handleCancelWebConfigImport,
       handleStartWebConfigImport,
-      palette,
       pendingWebImport,
       t,
       vscode,
@@ -907,15 +799,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     vscode.postMessage({ command: 'gatewayGetUsage' });
   }, [vscode]);
 
-  const gatewayUsageVisible = pageVisible && (
-    wizardMode
-      ? WIZARD_STEPS[wizardStep]?.key === 'cli'
-      : isDashboardMode && isConfigCollapsed
-        ? showUsageChart
-        : pageTab === 'cli'
-  );
-
-  const usageVisible = gatewayUsageVisible || (pageVisible && usageOpen);
+  const providerUsageVisible = pageVisible && !wizardMode && (showUsageChart || pageTab === 'cli');
+  const usageVisible = pageVisible && (showUsageChart || usageScope !== null);
   React.useEffect(() => {
     if (!usageVisible) {
       return;
@@ -937,7 +822,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [vscode]);
 
   React.useEffect(() => {
-    if (!gatewayUsageVisible) { return; }
+    if (!providerUsageVisible) { return; }
     const refresh = () => {
       if (document.hidden) { return; }
       for (const provider of claudeProviders) {
@@ -950,7 +835,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     const timer = window.setInterval(refresh, 60_000);
     document.addEventListener('visibilitychange', refresh);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, [gatewayUsageVisible, claudeProviders, handleQueryProviderUsage]);
+  }, [providerUsageVisible, claudeProviders, handleQueryProviderUsage]);
 
   const handleGetPricing = React.useCallback(() => {
     vscode.postMessage({ command: 'gatewayGetPricing' });
@@ -1015,11 +900,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const submitValidation = React.useCallback(
     (llmType: string, values: ConfigValues, options?: { silent?: boolean }) => {
       const silent = options?.silent ?? false;
-      const sendLlmValidation = () => {
+      const sendValidation = (command: 'validateConfig' | 'validatePython' | 'validateLiteratureSearch') => {
         const requestId = ++validationSequenceRef.current;
         const fingerprint = llmType === 'default' ? getDefaultLlmFingerprint(values) : getAdvancedKeyFingerprint(llmType as AdvancedValidationKey, values);
-        pendingLlmValidationRef.current[llmType] = { requestId, fingerprint };
-        vscode.postMessage({ command: 'validateConfig', config: values, llmType, requestId });
+        pendingValidationRef.current[llmType] = { requestId, fingerprint };
+        vscode.postMessage({ command, config: values, llmType, requestId });
       };
       const failLocal = (error: string) => {
         setValidationState((prev) => ({
@@ -1040,7 +925,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           python: { validating: true, valid: null, error: null },
         }));
-        vscode.postMessage({ command: 'validatePython', config: values });
+        sendValidation('validatePython');
         return;
       }
 
@@ -1059,7 +944,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           [llmType]: { validating: true, valid: null, error: null },
         }));
-        sendLlmValidation();
+        sendValidation('validateConfig');
         return;
       }
 
@@ -1077,7 +962,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           default: { validating: true, valid: null, error: null },
         }));
-        sendLlmValidation();
+        sendValidation('validateConfig');
         return;
       }
 
@@ -1090,9 +975,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...prev,
           literature: { validating: true, valid: null, error: null },
         }));
-        const requestId = ++validationSequenceRef.current;
-        pendingLlmValidationRef.current.literature = { requestId, fingerprint: getAdvancedKeyFingerprint('literature', values) };
-        vscode.postMessage({ command: 'validateLiteratureSearch', config: values, requestId });
+        sendValidation('validateLiteratureSearch');
       }
     },
     [t, vscode, getDefaultLlmFingerprint]
@@ -1131,10 +1014,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [getConfigValuesForValidation, submitValidation]);
 
   const maybeAdvanceWizardAfterDefaultValidation = React.useCallback(() => {
-    if (!wizardMode || WIZARD_STEPS[wizardStep]?.key !== 'simulation') {
+    if (!wizardMode || wizardStep !== 'simulation') {
       return;
     }
-    handleWizardStepChange(wizardStepIndex('save'));
+    handleWizardStepChange('save');
   }, [handleWizardStepChange, wizardMode, wizardStep]);
 
   React.useEffect(() => {
@@ -1158,6 +1041,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       }
 
       advancedKeyPrevFingerprintRef.current[key] = fingerprint;
+      delete pendingValidationRef.current[key];
 
       if (fingerprint === validFingerprint) {
         setValidationState((prevState) => {
@@ -1184,6 +1068,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         };
       });
 
+      if (wizardMode || guideTarget) { continue; }
       const existingTimer = advancedKeyValidateTimersRef.current[key];
       if (existingTimer) {
         clearTimeout(existingTimer);
@@ -1195,6 +1080,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   }, [
     getConfigValuesForValidation,
     validateAdvancedItem,
+    guideTarget,
+    wizardMode,
     workspaceInfo.hasWorkspace,
   ]);
 
@@ -1218,7 +1105,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       const message = event.data as { command: string;[key: string]: any };
 
       if (message.command === 'showGatewayUsage') {
-        setUsageOpen(true);
+        setUsageScope('all');
       } else if (message.command === 'initialConfig') {
         const config = message.config || {};
         setSavedEnvConfig(config);
@@ -1227,18 +1114,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           ...DEFAULT_VALUES,
           ...config,
         });
-        const cache = message.defaultLlmValidation as { fingerprint?: string } | null | undefined;
-        const fingerprint = JSON.stringify({
-          llmApiKey: config.llmApiKey ?? DEFAULT_VALUES.llmApiKey ?? '',
-          llmApiBase: config.llmApiBase ?? DEFAULT_VALUES.llmApiBase ?? '',
-          llmModel: config.llmModel ?? DEFAULT_VALUES.llmModel ?? '',
-          llmApiType: config.llmApiType || 'openai',
-          llmThinking: config.llmThinking || '',
-          llmThinkingFormat: config.llmThinkingFormat || '',
-          llmTemperature: config.llmTemperature || '',
-        });
-        if (cache?.fingerprint && cache.fingerprint === fingerprint) {
-          defaultValidFingerprintRef.current = fingerprint;
+        if (message.modelValidated) {
+          defaultValidFingerprintRef.current = modelValidationInput(config);
           setValidationState((prev) => ({
             ...prev,
             default: { validating: false, valid: true, error: null },
@@ -1282,7 +1159,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setFailoverEnabled(msg.failoverEnabled);
         }
         vscode.postMessage({ command: 'gatewayListProviders' });
-        vscode.postMessage({ command: 'gatewayGetUsage' });
       } else if (message.command === 'activeProviderConfig') {
         const apMsg = message as { config?: Partial<ClaudeCodeConfigValues> };
         if (apMsg.config) {
@@ -1296,7 +1172,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           setAiCliGatewayStatus(statusMsg.status);
         }
         vscode.postMessage({ command: 'gatewayListProviders' });
-        vscode.postMessage({ command: 'gatewayGetUsage' });
       } else if (message.command === 'codexRoutingStatus') {
         const routeMsg = message as { codexRouting?: { configPath: string; routed: boolean; directUrl?: string } };
         if (routeMsg.codexRouting) {
@@ -1365,13 +1240,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         setDeviceAuth((prev) => ({ ...prev, status: 'polling' }));
       } else if (message.command === 'casdoorDeviceAuthFailed') {
         const msg = message as { error?: string };
-        setDeviceAuth({ status: 'idle' });
-        notification.error({
-          message: t('configPage.webImport.failed'),
-          description: msg.error,
-          placement: 'top',
-          duration: 8,
-        });
+        setDeviceAuth({ status: 'failed', error: msg.error });
       } else if (message.command === 'webConfigAuthCached') {
         const msg = message as { authPath?: string };
         if (msg.authPath) {
@@ -1386,8 +1255,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           gatewayProviderHasApiKey?: boolean;
           modelOptions?: ImportedModelOptions;
           authPath?: string;
-          codexConfiguredByUser?: boolean;
-          claudeConfiguredByUser?: boolean;
         };
         setPendingWebImport({
           config: msg.config,
@@ -1397,8 +1264,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           gatewayProviderHasApiKey: msg.gatewayProviderHasApiKey,
           modelOptions: msg.modelOptions,
           authPath: msg.authPath,
-          codexConfiguredByUser: msg.codexConfiguredByUser,
-          claudeConfiguredByUser: msg.claudeConfiguredByUser,
         });
         setDeviceAuth({ status: 'idle', authPath: msg.authPath });
       } else if (message.command === 'webConfigApplyResult') {
@@ -1423,16 +1288,17 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           resetWorkspaceValidationState();
           setPendingWebImport(null);
           setDeviceAuth({ status: 'idle', authPath });
-          if (wizardMode && WIZARD_STEPS[wizardStep]?.key === 'import') {
-            handleWizardStepChange(wizardStepIndex('simulation'));
+          if (wizardMode && wizardStep === 'import') {
+            handleWizardStepChange('simulation');
           }
           notification.success({
             message: t('configPage.webImport.success'),
             description: t('configPage.webImport.successWithGateway', {
               name: msg.provider?.name ?? 'Fiblab',
             }),
-            placement: 'top',
-            duration: 6,
+            key: 'web-import',
+            placement: 'bottomRight',
+            duration: 4,
           });
         } else {
           notification.error({
@@ -1458,14 +1324,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         const msg = message as { success?: boolean; error?: string };
         setSavingEasyPaper(false);
         if (msg.success) {
-          if (wizardMode && WIZARD_STEPS[wizardStep]?.key === 'easypaper') {
-            handleWizardStepChange(wizardStep + 1);
-          } else {
-            notification.success({
-              message: t('easyPaperConfig.saveSuccess'),
-              placement: 'top',
-            });
-          }
+          notification.success({
+            message: t('easyPaperConfig.saveSuccess'),
+            placement: 'top',
+          });
         } else {
           notification.error({
             message: t('easyPaperConfig.saveFailed'),
@@ -1514,22 +1376,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           }));
         }
       } else if (message.command === 'navigateAdvanced') {
-        const tab = (message as { tab?: AdvancedTopTab }).tab ?? 'models';
+        const tab = message.tab ?? 'models';
+        handleExitWizard();
         jumpToAdvanced(tab);
       } else if (message.command === 'workspaceInfo') {
         const info = (message.workspaceInfo || { hasWorkspace: false }) as WorkspaceInfo;
         setWorkspaceInfo(info);
-        if (info.hasCompletedInitialSetup) {
-          setSetupCompleted(true);
-          // Leave wizardMode to the effect so a user-requested re-run is not force-closed.
-          if (!wizardRequestedRef.current) {
-            setWizardFlowCompleted(true);
-            if (!configEditorOpened.current) {
-              setPageTab('cli');
-              setConfigCollapseKeys([]);
-            }
-          }
-        }
       } else if (message.command === 'backendStatus') {
         setBackendStatus(message.backendStatus || { isRunning: false });
       } else if (message.command === 'claudeSaveResult') {
@@ -1594,26 +1446,27 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'saveResult') {
         const msg = message as { success?: boolean; error?: string; needsInit?: boolean };
         setLoading(false);
+        const startAfterSave = pendingStartBackendRef.current;
+        pendingStartBackendRef.current = false;
         if (msg.success) {
           setSavedEnvConfig({ ...effectiveConfigRef.current });
           setEnvDraftOverrides({});
-          if (
-            wizardMode &&
-            (WIZARD_STEPS[wizardStep]?.key === 'save' ||
-              WIZARD_STEPS[wizardStep]?.key === 'literature' ||
-              WIZARD_STEPS[wizardStep]?.key === 'backend')
-          ) {
-            handleWizardStepChange(wizardStep + 1);
+          if (wizardMode && wizardStep === 'save') {
+            setNeedsInit(!!msg.needsInit);
+            handleWizardStepChange('backend');
+            if (startAfterSave && !msg.needsInit && !backendStatus.isRunning) {
+              setStartingBackend(true);
+              vscode.postMessage({ command: 'startSavedBackend' });
+            }
+            return;
           }
           if (!wizardMode && isReadyForDashboard) {
-            setConfigCollapseKeys([]);
             handleRefreshUsage();
           }
-          if (pendingStartBackendRef.current) {
-            pendingStartBackendRef.current = false;
+          if (startAfterSave) {
+            setStartingBackend(true);
             vscode.postMessage({
-              command: 'startBackend',
-              config: getConfigValuesForValidation(),
+              command: 'startSavedBackend',
             });
           } else {
             notification.success({
@@ -1625,9 +1478,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             });
           }
         } else {
-          pendingStartBackendRef.current = false;
           setStartingBackend(false);
-          if (msg.error) {
+          if (wizardMode) {
+            setWizardError(msg.error || t('configPage.notifications.saveFailed'));
+          } else if (msg.error) {
             notification.error({
               message: t('configPage.notifications.saveFailed'),
               description: msg.error,
@@ -1635,23 +1489,28 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             });
           }
         }
+      } else if (message.command === 'projectInitializationResult') {
+        const msg = message as { success?: boolean; error?: string };
+        setLoading(false);
+        setNeedsInit(!msg.success);
+        setWizardError(msg.success ? null : msg.error || t('configPage.setupGuide.initPending'));
       } else if (message.command === 'startBackendResult') {
         const msg = message as { success?: boolean; error?: string };
         setStartingBackend(false);
+        // A fast start can reply before React renders the transition from Save to Start.
+        const guidedStart = wizardMode && (wizardStep === 'save' || wizardStep === 'backend');
         if (msg.success) {
-          requestBackendStatus();
-          const onBackendStep = wizardMode && WIZARD_STEPS[wizardStep]?.key === 'backend';
-          if (onBackendStep) {
-            handleWizardStepChange(wizardStepIndex('literature'));
+          if (guidedStart) {
+            handleWizardStepChange('done');
           } else {
             notification.success({
               message: t('configPage.notifications.backendStarted', { defaultValue: 'Backend started successfully' }),
               placement: 'top',
             });
           }
+        } else if (guidedStart) {
+          setWizardError(msg.error || t('configPage.notifications.backendStartFailedSilent'));
         } else {
-          // 兜底:silent 启动路径 error 可能为空,零反馈会让用户以为
-          // 按钮失灵(2026-11-06 体验审查 #1)。
           notification.error({
             message: t('configPage.notifications.backendStartFailed', { defaultValue: 'Failed to start backend' }),
             description: msg.error || t('configPage.notifications.backendStartFailedSilent', { defaultValue: 'Startup failed (see AgentSociety output for details)' }),
@@ -1661,10 +1520,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         }
       } else if (message.command === 'validationResult') {
         const msg = message as unknown as { llmType: string; requestId?: number; success?: boolean; error?: string };
-        const pending = pendingLlmValidationRef.current[msg.llmType];
+        const pending = pendingValidationRef.current[msg.llmType];
         const fingerprint = msg.llmType === 'default' ? getDefaultLlmFingerprint() : getAdvancedKeyFingerprint(msg.llmType as AdvancedValidationKey, effectiveConfigRef.current);
         if (!pending || pending.requestId !== msg.requestId || pending.fingerprint !== fingerprint) { return; }
-        delete pendingLlmValidationRef.current[msg.llmType];
+        delete pendingValidationRef.current[msg.llmType];
         setValidationState(prev => ({
           ...prev,
           [msg.llmType]: { validating: false, valid: msg.success ?? false, error: msg.error || null },
@@ -1683,9 +1542,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         }
       } else if (message.command === 'literatureValidationResult') {
         const msg = message as { requestId?: number; success?: boolean; error?: string; statusTool?: string; toolCount?: number; records?: number };
-        const pending = pendingLlmValidationRef.current.literature;
+        const pending = pendingValidationRef.current.literature;
         if (!pending || pending.requestId !== msg.requestId || pending.fingerprint !== getAdvancedKeyFingerprint('literature', effectiveConfigRef.current)) { return; }
-        delete pendingLlmValidationRef.current.literature;
+        delete pendingValidationRef.current.literature;
         const readerStatus = msg.success && msg.statusTool && msg.toolCount !== undefined && msg.records !== undefined
           ? { statusTool: msg.statusTool, toolCount: msg.toolCount, records: msg.records }
           : undefined;
@@ -1711,9 +1570,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [claudeForm, clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, maybeAdvanceWizardAfterDefaultValidation, pendingWebImport, requestBackendStatus, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep]);
+  }, [claudeForm, clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, maybeAdvanceWizardAfterDefaultValidation, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
 
-  const handleSave = async () => {
+  const handleSave = (startAfterSave = false) => {
+    if (loading || startingBackend) { return; }
     if (!workspaceInfo.hasWorkspace) {
       notification.warning({
         message: t('configPage.noWorkspace'),
@@ -1741,12 +1601,22 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       return;
     }
 
+    pendingStartBackendRef.current = startAfterSave;
     setLoading(true);
+    setWizardError(null);
     vscode.postMessage({
       command: 'saveConfig',
+      guided: wizardMode,
       config: values,
     });
   };
+
+  const editingEasyPaper = pageTab === 'specialized' && advancedTopTab === 'easypaper';
+  useSaveShortcut(
+    !wizardMode && pageTab !== 'cli' && pageTab !== 'overview' &&
+    (editingEasyPaper ? !savingEasyPaper : canSave && !loading),
+    editingEasyPaper ? saveEasyPaperConfig : handleSave
+  );
 
   const handleStartBackend = React.useCallback(() => {
     if (!workspaceInfo.hasWorkspace) {
@@ -1763,7 +1633,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         message: t('configPage.notifications.llmKeyRequired'),
         description: t('configPage.notifications.llmKeyRequiredDesc'),
       });
-      openConfigEditor('simulation');
+      jumpToPage('simulation');
       return;
     }
     if (!hasText(values.llmApiBase)) {
@@ -1772,7 +1642,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         description: t('configPage.notifications.apiBaseMissing'),
         placement: 'top',
       });
-      openConfigEditor('simulation');
+      jumpToPage('simulation');
       return;
     }
 
@@ -1781,53 +1651,74 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       command: 'startBackend',
       config: values,
     });
-  }, [getConfigValuesForValidation, openConfigEditor, t, vscode, workspaceInfo.hasWorkspace]);
+  }, [getConfigValuesForValidation, jumpToPage, t, vscode, workspaceInfo.hasWorkspace]);
 
-  const handleSaveAndStart = async () => {
-    if (!workspaceInfo.hasWorkspace) {
-      notification.warning({
-        message: t('configPage.noWorkspace'),
-        description: t('configPage.noWorkspaceHint'),
-      });
-      return;
-    }
+  const defaultModel = (
+    <DefaultLlmConfigCard
+      t={t}
+      palette={palette}
+      form={form}
+      baseUrl={effectiveConfigValues.llmApiBase ?? ''}
+      apiKey={effectiveConfigValues.llmApiKey ?? ''}
+      models={modelsByProvider[ENV_LLM_SLOT.default] ?? []}
+      modelsLoading={modelsLoadingByProvider[ENV_LLM_SLOT.default] ?? false}
+      modelsError={modelsErrorByProvider[ENV_LLM_SLOT.default] ?? null}
+      onFetchModels={handleFetchDefaultLlmModels}
+      validationState={validationState.default}
+      validateDisabledReason={defaultValidateDisabledReason}
+      onValidate={() => handleValidate('default')}
+      guided={wizardMode && (wizardStep === 'credentials' || wizardStep === 'simulation') ? wizardStep : undefined}
+    />
+  );
 
-    const values = getConfigValuesForValidation();
-
-    // Require LLM API key
-    if (!hasText(values.llmApiKey)) {
-      notification.warning({
-        message: t('configPage.notifications.llmKeyRequired'),
-        description: t('configPage.notifications.llmKeyRequiredDesc'),
-      });
-      return;
-    }
-    if (!hasText(values.llmApiBase)) {
-      notification.warning({
-        message: t('configPage.validationFailed'),
-        description: t('configPage.notifications.apiBaseMissing'),
-        placement: 'top',
-      });
-      return;
-    }
-
-    pendingStartBackendRef.current = true;
-    setLoading(true);
-    setStartingBackend(true);
-    vscode.postMessage({
-      command: 'saveConfig',
-      config: values,
-    });
-  };
+  const wizard = workspaceInfo.hasWorkspace && (
+    <ConfigSetupWizard
+      t={t}
+      step={wizardMode ? wizardStep : 'import'}
+      hasTopic={workspaceInfo.hasTopic === true}
+      config={effectiveConfigValues}
+      envFile={workspaceInfo.envFilePath || '.env'}
+      validation={validationState.default}
+      running={backendStatus.isRunning && !startingBackend}
+      needsInit={needsInit}
+      error={wizardMode ? wizardError : null}
+      busy={wizardBusy}
+      onStepChange={wizardMode ? handleWizardStepChange : openWizard}
+      onComplete={handleCompleteWizard}
+      onSave={handleSave}
+      onStart={() => {
+        setWizardError(null);
+        setStartingBackend(true);
+        vscode.postMessage({ command: 'startSavedBackend' });
+      }}
+      onInitialize={() => {
+        setWizardError(null);
+        setLoading(true);
+        vscode.postMessage({ command: 'initializeProject' });
+      }}
+      onSkipInit={() => { setNeedsInit(false); setWizardError(null); }}
+      onValidate={handleValidateDefault}
+      onOpen={tab => {
+        if (wizardMode && wizardStep === 'done') { handleCompleteWizard(); }
+        else { handleExitWizard(); }
+        jumpToAdvanced(tab);
+        if (!wizardMode) { handleWizardStepChange('import'); }
+        setGuideTarget(tab);
+      }}
+      webImport={webImportPanel('wizard')}
+    >
+      {defaultModel}
+    </ConfigSetupWizard>
+  );
 
   return (
-    <ConfigProvider theme={themeConfig}>
+    <ConfigProvider theme={themeConfig} button={{ autoInsertSpace: false }}>
       <CodexDeviceLoginProvider t={t} vscode={vscode}
         loggedIn={aiCliGatewayStatus.codexOfficialLoginPresent ?? false}
         usingAccount={claudeProviders.some((provider) => provider.activeCodex && inferProviderAuthMode(provider) === 'subscription') && !aiCliGatewayStatus.routeCodex}
         applying={claudeProvidersLoading}
         onRefresh={handleRefreshCodexOfficialLogin}
-        onOpenSettings={() => openConfigEditor('cli')}
+        onOpenSettings={() => jumpToPage('cli')}
         onUseAccount={() => {
           const official = claudeProviders.find((provider) => inferProviderAuthMode(provider) === 'subscription' && providerSupportsRole(provider, 'codex'));
           if (official) { handleActivateClaudeProvider(official.id, 'codex'); }
@@ -1836,11 +1727,15 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       <Layout style={{ minHeight: '100vh', background: palette.editorBackground }}>
         <Modal
           title={t('claudeCodeConfig.usageOpen')}
-          open={usageOpen} onCancel={() => setUsageOpen(false)}
+          open={usageScope !== null} onCancel={() => setUsageScope(null)}
           width={940} footer={null} destroyOnHidden style={{ top: 24 }}
         >
           <GatewayUsagePanel
             t={t} palette={palette} gatewayStatus={aiCliGatewayStatus}
+            enabledApps={usageScope === 'routed' ? [
+              ...(aiCliGatewayStatus.routeClaude ? ['claude' as const] : []),
+              ...(aiCliGatewayStatus.routeCodex ? ['codex' as const] : []),
+            ] : undefined}
             records={gatewayUsageRecords} loading={gatewayUsageLoading}
             onRefresh={handleRefreshUsage} onClear={handleClearUsage}
             gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}
@@ -1849,144 +1744,84 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           />
         </Modal>
         <Content
-          className="as-page-content"
+          className="as-page-content as-editor as-config" lang={i18n.language}
           style={{
-            padding: '20px 24px',
-            maxWidth: 1000,
-            margin: '0 auto',
-            width: '100%',
             color: palette.editorForeground,
           }}
         >
-          <div
-            className="as-page-hero"
-            style={{
-              marginBottom: 20,
-              padding: '20px 24px',
-              borderRadius: 16,
-              border: `1px solid ${palette.panelBorder}`,
-              background: palette.surfaceMuted,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    background: `color-mix(in srgb, ${palette.linkForeground} 12%, transparent)`,
-                    color: palette.linkForeground,
-                  }}
-                >
-                  <SettingOutlined style={{ fontSize: 18 }} />
-                </span>
-                <div>
-                  <Title level={4} style={{ margin: 0 }}>
-                    {wizardMode ? t('configPage.setupGuide.wizardTitle') : t('configPage.title')}
-                  </Title>
-                  <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
-                    {wizardMode
-                      ? t('configPage.setupGuide.wizardSubtitle')
-                      : workspaceInfo.envFilePath
-                        ? t('configPage.envFileLoaded', { path: workspaceInfo.envFilePath })
-                        : t('configPage.subtitle')}
-                  </Text>
-                </div>
-              </div>
-              {!wizardMode ? (
-                <Space wrap align="center" size={8}>
-                  <Button icon={<BarChartOutlined />} onClick={() => setUsageOpen(true)}>
-                    {t('claudeCodeConfig.usageOpen')}
-                  </Button>
-                  {webImportPanel('header')}
-                  <Tooltip title={saveDisabledReason || ''}>
+          <header className="as-config-head">
+            <PageHeading
+              title={t(wizardMode ? 'configPage.setupGuide.wizardTitle' : 'configPage.title')}
+              description={wizardMode
+                ? undefined
+                : workspaceInfo.envFilePath
+                  ? t('configPage.envFileLoaded', { path: workspaceInfo.envFilePath })
+                  : t('configPage.subtitle')}
+            />
+            {!wizardMode ? (
+              <div className="as-settings-actions">
+                <Button type="text" icon={<BarChartOutlined />} onClick={() => setUsageScope('all')}>
+                  {t('claudeCodeConfig.usageOpen')}
+                </Button>
+                {!firstConnection && webImportPanel('header')}
+                <div className="as-settings-save">
+                  {!firstConnection && <Tooltip title={saveDisabledReason}>
+                    <Button data-guide="save" icon={<SaveOutlined />} disabled={!canSave || startingBackend} loading={loading} onClick={() => handleSave()}>
+                      {t('configPage.saveWorkspace')}
+                    </Button>
+                  </Tooltip>}
+                  {!firstConnection && <Tooltip title={saveDisabledReason || ''}>
                     <Button
                       type="primary"
                       icon={<RocketOutlined />}
-                      onClick={() => void handleSaveAndStart()}
-                      disabled={!canSaveAndStart}
+                      onClick={() => handleSave(true)}
+                      disabled={!canSaveAndStart || loading}
                       loading={loading || startingBackend}
                     >
                       {startingBackend ? t('configPage.starting') : t('configPage.saveAndStart')}
                     </Button>
-                  </Tooltip>
-                  <Dropdown
+                  </Tooltip>}
+                  <Dropdown trigger={['click']}
                     menu={{
                       items: [
                         {
-                          key: 'save',
-                          label: t('configPage.save'),
-                          icon: <SaveOutlined />,
-                          disabled: !canSave || loading,
-                          onClick: () => void handleSave(),
-                        },
-                        {
                           key: 'rerunWizard',
                           label: t('configPage.setupGuide.rerunWizard'),
-                          icon: <ReloadOutlined />,
-                          onClick: handleRerunWizard,
+                          icon: <CompassOutlined />,
+                          onClick: () => openWizard(),
+                        },
+                        {
+                          key: 'colorTheme',
+                          label: t('configPage.colorTheme'),
+                          icon: <SkinOutlined />,
+                          onClick: () => vscode.postMessage({ command: 'selectColorTheme' }),
                         },
                         {
                           key: 'reset',
                           label: t('configPage.resetWorkspaceDefaults'),
                           icon: <ReloadOutlined />,
-                          onClick: handleResetWorkspaceDefaults,
+                          danger: true,
+                          onClick: () => setResetOpen(true),
                         },
                       ],
                     }}
                   >
-                    <Button icon={<MoreOutlined />} />
+                    <Button type="text" aria-label={t('configPage.more')} title={t('configPage.more')} icon={<MoreOutlined />} />
                   </Dropdown>
-                </Space>
-              ) : null}
-            </div>
-
-            {!wizardMode ? (
-              isDashboardMode ? (
-                <ConfigStatusDashboard
-                  t={t}
-                  palette={palette}
-                  isDark={isDark}
-                  hasWorkspace={workspaceInfo.hasWorkspace}
-                  hasLlmKey={hasDefaultLlmKey}
-                  llmModel={defaultLlmModel}
-                  defaultValidation={validationState.default}
-                  backendStatus={backendStatus}
-                  gatewayStatus={aiCliGatewayStatus}
-                  gatewayUsageRecords={gatewayUsageRecords}
-                  showUsageChart={showUsageChart}
-                  usageLoading={gatewayUsageLoading}
-                  onOpenSimulation={() => openConfigEditor('simulation')}
-                  onOpenBackendUrl={() => vscode.postMessage({ command: 'openBackendInBrowser' })}
-                  onStartBackend={handleStartBackend}
-                  backendStarting={startingBackend}
-                  onOpenCli={() => openConfigEditor('cli')}
-                />
-              ) : (
-                <ConfigReadinessOverview
-                  t={t}
-                  palette={palette}
-                  isDark={isDark}
-                  hasWorkspace={workspaceInfo.hasWorkspace}
-                  hasLlmKey={hasDefaultLlmKey}
-                  llmModel={defaultLlmModel}
-                  defaultValidation={validationState.default}
-                  backendStatus={backendStatus}
-                  gatewayStatus={aiCliGatewayStatus}
-                  gatewayUsageRecords={gatewayUsageRecords}
-                  onOpenSimulation={() => jumpToPage('simulation')}
-                  onOpenBackendUrl={() => vscode.postMessage({ command: 'openBackendInBrowser' })}
-                  onStartBackend={handleStartBackend}
-                  backendStarting={startingBackend}
-                  onOpenCli={() => jumpToPage('cli')}
-                />
-              )
-            ) : null}
-          </div>
+                </div>
+              </div>
+            ) : (
+              <Button type="text" disabled={wizardBusy} onClick={handleExitWizard}>
+                {t('configPage.setupGuide.exitWizard')}
+              </Button>
+            )}
+          </header>
+          <Modal open={resetOpen} title={t('configPage.resetWorkspaceDefaults')}
+            okText={t('configPage.resetWorkspaceDefaults')} okButtonProps={{ danger: true }}
+            cancelText={t('initConfig.cancel')} onCancel={() => setResetOpen(false)}
+            onOk={() => { setResetOpen(false); handleResetWorkspaceDefaults(); }}>
+            {t('configPage.resetHint')}
+          </Modal>
 
           {!workspaceInfo.hasWorkspace && (
             <Alert
@@ -2009,305 +1844,112 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
           {wizardMode ? (
             <Form form={form} style={{ marginBottom: 20 }}>
-              <ConfigSetupWizard
-                t={t}
-                palette={palette}
-                step={wizardStep}
-                hasWorkspace={workspaceInfo.hasWorkspace}
-                hasLlmKey={hasDefaultLlmKey}
-                defaultValidation={validationState.default}
-                backendStatus={backendStatus}
-                canSave={canSave}
-                canSaveAndStart={canSaveAndStart}
-                saving={loading}
-                savingEasyPaper={savingEasyPaper}
-                startingBackend={startingBackend}
-                onStepChange={handleWizardStepChange}
-                onExitWizard={handleExitWizard}
-                onCompleteWizard={handleCompleteWizard}
-                onSave={() => void handleSave()}
-                onSaveAndStart={() => void handleSaveAndStart()}
-                onSaveEasyPaper={saveEasyPaperConfig}
-                onValidateDefault={handleValidateDefault}
-              >
-                <div ref={pageSectionRef}>
-                  <ConfigWizardStepPanel
-                    stepKey={WIZARD_STEPS[wizardStep]?.key ?? 'simulation'}
-                    t={t}
-                    palette={palette}
-                    isDark={isDark}
-                    form={form}
-                    effectiveConfigValues={effectiveConfigValues}
-                    hasDefaultLlmKey={hasDefaultLlmKey}
-                    backendStatus={backendStatus}
-                    backendStarting={startingBackend}
-                    validationState={validationState}
-                    defaultValidateDisabledReason={defaultValidateDisabledReason}
-                    literatureValidateDisabledReason={literatureValidateDisabledReason}
-                    pythonValidateDisabledReason={pythonValidateDisabledReason}
-                    onValidate={handleValidate}
-                    onFetchDefaultLlmModels={handleFetchDefaultLlmModels}
-                    modelsByProvider={modelsByProvider}
-                    modelsLoadingByProvider={modelsLoadingByProvider}
-                    modelsErrorByProvider={modelsErrorByProvider}
-                    webImportPanel={webImportPanel('wizard')}
-                    pythonEnvironmentOptions={pythonEnvironmentOptions}
-                    pythonEnvironmentScanning={pythonEnvironmentScanning}
-                    onScanPythonEnvironments={handleScanPythonEnvironments}
-                    literatureSectionRef={literatureSectionRef}
-                    claudeSectionRef={claudeSectionRef}
-                    claudeCliStatus={claudeCliStatus}
-                    claudeSettingsPath={claudeSettingsPath}
-                    onResetClaude={handleResetClaudeDefaults}
-                    gatewayStatus={aiCliGatewayStatus}
-                    gatewayToggling={gatewayToggling}
-                    onRouteClaudeToggle={(enabled) => handleGatewayRouteToggle('claude', enabled)}
-                    onRouteCodexToggle={(enabled) => handleGatewayRouteToggle('codex', enabled)}
-                    claudeProviders={claudeProviders}
-                    claudeProvidersLoading={claudeProvidersLoading}
-                    providerAvailabilityResults={providerAvailabilityResults}
-                    onSaveProvider={handleSaveClaudeProvider}
-                    onAddProvider={handleAddClaudeProvider}
-                    onRemoveProvider={handleRemoveClaudeProvider}
-                    onActivateProvider={handleActivateClaudeProvider}
-                    onToggleFailoverProvider={handleToggleFailoverProvider}
-                    onSpeedtestProvider={handleCheckClaudeProvider}
-                    isProviderChecking={isProviderChecking}
-                    onShowGatewayLog={handleShowClaudeGatewayLog}
-                    onFetchProviderModels={handleFetchProviderModels}
-                    gatewayUsageRecords={gatewayUsageRecords}
-                    gatewayUsageLoading={gatewayUsageLoading}
-                    onRefreshUsage={handleRefreshUsage}
-                    onClearUsage={handleClearUsage}
-                    codexRouting={codexRouting}
-                    failoverEnabled={failoverEnabled}
-                    onFailoverToggle={handleFailoverToggle}
-                    gatewayPrices={gatewayPrices}
-                    onGetPricing={handleGetPricing}
-                    onRefreshPricing={handleRefreshPricing}
-                    onSavePricing={handleSavePricing}
-                    onClearPricing={handleClearPricing}
-                    providerUsage={providerUsage}
-                    onQueryProviderUsage={handleQueryProviderUsage}
-                    onRestartCodex={handleRestartCodex}
-                    onRestartClaude={handleRestartClaude}
-                    onSyncClaudeConfig={handleSyncClaudeConfig}
-                    onSyncCodexConfig={handleSyncCodexConfig}
-                    onSaveOutboundProxy={handleSaveOutboundProxy}
-                    onRectifierChange={handleRectifierChange}
-                    onOptimizerChange={handleOptimizerChange}
-                    easyPaperForm={easyPaperForm}
-                    onSaveEasyPaper={saveEasyPaperConfig}
-                  />
-                </div>
-              </ConfigSetupWizard>
+              {wizard}
             </Form>
           ) : (
           <Form form={form} style={{ marginBottom: 20 }}>
             <div ref={pageSectionRef}>
-              {isDashboardMode ? (
-                <Collapse
-                  bordered={false}
-                  activeKey={configCollapseKeys}
-                  onChange={(keys) => setConfigCollapseKeys(Array.isArray(keys) ? keys : [keys])}
-                  style={{ background: 'transparent' }}
-                  items={[
-                    {
-                      key: 'config',
-                      label: (
-                        <Space size={8}>
-                          <Text strong>{t('configPage.dashboard.editConfig')}</Text>
-                          <Tooltip title={t('configPage.dashboard.editConfigHint')}>
-                            <QuestionCircleOutlined style={{ color: palette.descriptionForeground }} />
-                          </Tooltip>
-                        </Space>
-                      ),
-                      children: (
-                        <Tabs
-                          activeKey={pageTab}
-                          onChange={(key) => setPageTab(key as ConfigPageTab)}
-                          size="middle"
-                          destroyInactiveTabPane={false}
-                          style={{ marginBottom: 8 }}
-                          items={[
-                            {
-                              key: 'cli',
-                              label: t('configPage.pageTabs.cli'),
-                              children: (
-                                <div ref={claudeSectionRef} style={advancedPanelInnerStyle(palette)}>
-                                  <AiCliConfigSection
-                                    t={t}
-                                    palette={palette}
-                                    cliStatus={claudeCliStatus}
-                                    settingsPath={claudeSettingsPath}
-                                    onResetClaude={handleResetClaudeDefaults}
-                                    gatewayStatus={aiCliGatewayStatus}
-                                    gatewayToggling={gatewayToggling}
-                                    onRouteClaudeToggle={(enabled) => handleGatewayRouteToggle('claude', enabled)}
-                                    onRouteCodexToggle={(enabled) => handleGatewayRouteToggle('codex', enabled)}
-                                    providers={claudeProviders}
-                                    providersLoading={claudeProvidersLoading}
-                                    speedtestResults={providerAvailabilityResults}
-                                    onSaveProvider={handleSaveClaudeProvider}
-                                    onAddProvider={handleAddClaudeProvider}
-                                    onRemoveProvider={handleRemoveClaudeProvider}
-                                    onActivateProvider={handleActivateClaudeProvider}
-                                    onToggleFailoverProvider={handleToggleFailoverProvider}
-                                    onSpeedtestProvider={handleCheckClaudeProvider}
-                                    isProviderChecking={isProviderChecking}
-                                    onShowGatewayLog={handleShowClaudeGatewayLog}
-                                    modelsByProvider={modelsByProvider}
-                                    modelsLoadingByProvider={modelsLoadingByProvider}
-                                    modelsErrorByProvider={modelsErrorByProvider}
-                                    onFetchProviderModels={handleFetchProviderModels}
-                                    usageRecords={gatewayUsageRecords}
-                                    usageLoading={gatewayUsageLoading}
-                                    onRefreshUsage={handleRefreshUsage}
-                                    onClearUsage={handleClearUsage}
-                                    codexRouting={codexRouting}
-                                    failoverEnabled={failoverEnabled}
-                                    onFailoverToggle={handleFailoverToggle}
-                                    gatewayPrices={gatewayPrices}
-                                    onGetPricing={handleGetPricing}
-                                    onRefreshPricing={handleRefreshPricing}
-                                    onSavePricing={handleSavePricing}
-                                    onClearPricing={handleClearPricing}
-                                    providerUsage={providerUsage}
-                                    onQueryProviderUsage={handleQueryProviderUsage}
-                                    onRestartCodex={handleRestartCodex}
-                                    onRestartClaude={handleRestartClaude}
-                                    onSyncClaudeConfig={handleSyncClaudeConfig}
-                                    onSyncCodexConfig={handleSyncCodexConfig}
-                                    onSaveOutboundProxy={handleSaveOutboundProxy}
-                                    onRectifierChange={handleRectifierChange}
-                                    onOptimizerChange={handleOptimizerChange}
-                                  />
-                                </div>
-                              ),
-                            },
-                            {
-                              key: 'simulation',
-                              label: t('configPage.pageTabs.simulation'),
-                              children: (
-                                <DefaultLlmConfigCard
-                                  t={t}
-                                  palette={palette}
-                                  isDark={isDark}
-                                  form={form}
-                                  baseUrl={effectiveConfigValues.llmApiBase ?? ''}
-                                  apiKey={effectiveConfigValues.llmApiKey ?? ''}
-                                  models={modelsByProvider[ENV_LLM_SLOT.default] ?? []}
-                                  modelsLoading={modelsLoadingByProvider[ENV_LLM_SLOT.default] ?? false}
-                                  modelsError={modelsErrorByProvider[ENV_LLM_SLOT.default] ?? null}
-                                  onFetchModels={handleFetchDefaultLlmModels}
-                                  validationState={validationState.default}
-                                  validateDisabledReason={defaultValidateDisabledReason}
-                                  onValidate={() => handleValidate('default')}
-                                  showIntro={false}
-                                />
-                              ),
-                            },
-                            {
-                              key: 'specialized',
-                              label: t('configPage.pageTabs.specialized'),
-                              children: (
-                                <div style={advancedPanelInnerStyle(palette)}>
-                                  <AdvancedConfigSection
-                                    t={t}
-                                    palette={palette}
-                                    hasDefaultLlmKey={hasDefaultLlmKey}
-                                    defaultLlmApiBase={defaultLlmApiBase}
-                                    defaultLlmModel={defaultLlmModel}
-                                    activeTopTab={advancedTopTab}
-                                    onActiveTopTabChange={setAdvancedTopTab}
-                                    validationState={validationState}
-                                    validateDisabledByKind={{
-                                      coder: coderValidateDisabledReason,
-                                      embedding: embeddingValidateDisabledReason,
-                                    }}
-                                    pythonValidateDisabledReason={pythonValidateDisabledReason}
-                                    onValidate={handleValidate}
-                                    pythonSectionRef={pythonSectionRef}
-                                    form={form}
-                                    modelsBySlot={modelsByProvider}
-                                    modelsLoadingBySlot={modelsLoadingByProvider}
-                                    modelsErrorBySlot={modelsErrorByProvider}
-                                    onFetchSlotModels={handleFetchEnvModels}
-                                    effectiveValues={effectiveConfigValues}
-                                    pythonEnvironmentOptions={pythonEnvironmentOptions}
-                                    pythonEnvironmentScanning={pythonEnvironmentScanning}
-                                    onScanPythonEnvironments={handleScanPythonEnvironments}
-                                    easyPaperForm={easyPaperForm}
-                                    onSaveEasyPaper={saveEasyPaperConfig}
-                                  />
-                                </div>
-                              ),
-                            },
-                            {
-                              key: 'literature',
-                              label: t('configPage.pageTabs.literature'),
-                              children: (
-                                <div style={advancedPanelInnerStyle(palette)}>
-                                  <LiteratureConfigSection
-                                    t={t}
-                                    palette={palette}
-                                    validationState={validationState.literature}
-                                    disabledReason={literatureValidateDisabledReason}
-                                    onValidate={() => handleValidate('literature')}
-                                    sectionRef={literatureSectionRef}
-                                    showIntro={false}
-                                  >
-                                    <Form.Item name="literatureSearchMcpUrl" label={t('configPage.advanced.literature.apiUrl')}>
-                                      <Input placeholder={t('configPage.advanced.literature.apiUrlPlaceholder')} />
-                                    </Form.Item>
-                                    <Form.Item name="literatureSearchApiKey" label={t('configPage.advanced.literature.apiKey')}>
-                                      <Input.Password placeholder={t('configPage.advanced.literature.apiKeyPlaceholder')} autoComplete="off" />
-                                    </Form.Item>
-                                  </LiteratureConfigSection>
-                                </div>
-                              ),
-                            },
-                          ]}
-                        />
-                      ),
-                    },
-                  ]}
-                />
-              ) : (
+                {guideTarget && (
+                  <FeatureWalkthrough
+                    t={t}
+                    target={guideTarget}
+                    verified={validationState[guideTarget === 'models' ? 'coder' : guideTarget]?.valid === true}
+                    onExit={() => setGuideTarget(null)}
+                    onReturn={() => {
+                      setGuideTarget(null);
+                      setWizardMode(true);
+                    }}
+                  />
+                )}
                 <Tabs
+                  className="as-settings-tabs"
+                  centered
                   activeKey={pageTab}
-                  onChange={(key) => setPageTab(key as ConfigPageTab)}
+                  onChange={(key) => jumpToPage(key as ConfigPageTab)}
                   size="middle"
-                  destroyInactiveTabPane={false}
                   style={{ marginBottom: 8 }}
                   items={[
                     {
-                      key: 'simulation',
-                      label: t('configPage.pageTabs.simulation'),
-                      children: (
-                        <DefaultLlmConfigCard
+                      key: 'overview',
+                      label: t('configPage.pageTabs.overview'),
+                      children: firstConnection ? wizard : (
+                        <ConfigStatusDashboard
                           t={t}
                           palette={palette}
-                          isDark={isDark}
-                          form={form}
-                          baseUrl={effectiveConfigValues.llmApiBase ?? ''}
-                          apiKey={effectiveConfigValues.llmApiKey ?? ''}
-                          models={modelsByProvider[ENV_LLM_SLOT.default] ?? []}
-                          modelsLoading={modelsLoadingByProvider[ENV_LLM_SLOT.default] ?? false}
-                          modelsError={modelsErrorByProvider[ENV_LLM_SLOT.default] ?? null}
-                          onFetchModels={handleFetchDefaultLlmModels}
-                          validationState={validationState.default}
-                          validateDisabledReason={defaultValidateDisabledReason}
-                          onValidate={() => handleValidate('default')}
-                          showIntro={!wizardMode}
+                          hasWorkspace={workspaceInfo.hasWorkspace}
+                          hasLlmKey={hasDefaultLlmKey}
+                          llmModel={defaultLlmModel}
+                          defaultValidation={validationState.default}
+                          backendStatus={backendStatus}
+                          gatewayStatus={aiCliGatewayStatus}
+                          gatewayUsageRecords={gatewayUsageRecords}
+                          showUsageChart={showUsageChart}
+                          usageLoading={gatewayUsageLoading}
+                          onUsage={() => setUsageScope('all')}
+                          onOpenSimulation={() => jumpToPage('simulation')}
+                          onOpenBackendUrl={() => vscode.postMessage({ command: 'openBackendInBrowser' })}
+                          onStartBackend={handleStartBackend}
+                          backendStarting={startingBackend}
+                          onOpenCli={() => jumpToPage('cli')}
                         />
                       ),
+                    },
+                    {
+                      key: 'cli',
+                      label: t('configPage.pageTabs.cli'),
+                      children: (
+                        <div ref={claudeSectionRef} className="as-settings-section">
+                          <AiCliConfigSection
+                            t={t}
+                            palette={palette}
+                            cliStatus={claudeCliStatus}
+                            settingsPath={claudeSettingsPath}
+                            gatewayStatus={aiCliGatewayStatus}
+                            gatewayToggling={gatewayToggling}
+                            onRouteClaudeToggle={(enabled) => handleGatewayRouteToggle('claude', enabled)}
+                            onRouteCodexToggle={(enabled) => handleGatewayRouteToggle('codex', enabled)}
+                            providers={claudeProviders}
+                            providersLoading={claudeProvidersLoading}
+                            speedtestResults={providerAvailabilityResults}
+                            onSaveProvider={handleSaveClaudeProvider}
+                            onAddProvider={handleAddClaudeProvider}
+                            onRemoveProvider={handleRemoveClaudeProvider}
+                            onActivateProvider={handleActivateClaudeProvider}
+                            onToggleFailoverProvider={handleToggleFailoverProvider}
+                            onSpeedtestProvider={handleCheckClaudeProvider}
+                            isProviderChecking={isProviderChecking}
+                            onShowGatewayLog={handleShowClaudeGatewayLog}
+                            modelsByProvider={modelsByProvider}
+                            modelsLoadingByProvider={modelsLoadingByProvider}
+                            modelsErrorByProvider={modelsErrorByProvider}
+                            onFetchProviderModels={handleFetchProviderModels}
+                            onOpenUsage={() => setUsageScope('routed')}
+                            codexRouting={codexRouting}
+                            failoverEnabled={failoverEnabled}
+                            onFailoverToggle={handleFailoverToggle}
+                            providerUsage={providerUsage}
+                            onQueryProviderUsage={handleQueryProviderUsage}
+                            onRestartCodex={handleRestartCodex}
+                            onRestartClaude={handleRestartClaude}
+                            onSyncClaudeConfig={handleSyncClaudeConfig}
+                            onSyncCodexConfig={handleSyncCodexConfig}
+                            onSaveOutboundProxy={handleSaveOutboundProxy}
+                            onRectifierChange={handleRectifierChange}
+                            onOptimizerChange={handleOptimizerChange}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'simulation',
+                      label: t('configPage.pageTabs.simulation'),
+                      children: defaultModel,
                     },
                     {
                       key: 'specialized',
                       label: t('configPage.pageTabs.specialized'),
                       children: (
-                        <div style={advancedPanelInnerStyle(palette)}>
+                        <div className="as-settings-section">
                           <AdvancedConfigSection
                             t={t}
                             palette={palette}
@@ -2315,7 +1957,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                             defaultLlmApiBase={defaultLlmApiBase}
                             defaultLlmModel={defaultLlmModel}
                             activeTopTab={advancedTopTab}
-                            onActiveTopTabChange={setAdvancedTopTab}
+                            onActiveTopTabChange={tab => jumpToPage('specialized', tab)}
                             validationState={validationState}
                             validateDisabledByKind={{
                               coder: coderValidateDisabledReason,
@@ -2343,7 +1985,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                       key: 'literature',
                       label: t('configPage.pageTabs.literature'),
                       children: (
-                        <div style={advancedPanelInnerStyle(palette)}>
+                        <div className="as-settings-section as-literature">
                           <LiteratureConfigSection
                             t={t}
                             palette={palette}
@@ -2351,76 +1993,19 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                             disabledReason={literatureValidateDisabledReason}
                             onValidate={() => handleValidate('literature')}
                             sectionRef={literatureSectionRef}
-                            showIntro={!wizardMode}
                           >
-                            <Form.Item name="literatureSearchMcpUrl" label={t('configPage.advanced.literature.apiUrl')}>
+                            <Form.Item layout="vertical" name="literatureSearchMcpUrl" label={t('configPage.advanced.literature.apiUrl')}>
                               <Input placeholder={t('configPage.advanced.literature.apiUrlPlaceholder')} />
                             </Form.Item>
-                            <Form.Item name="literatureSearchApiKey" label={t('configPage.advanced.literature.apiKey')}>
+                            <Form.Item layout="vertical" name="literatureSearchApiKey" label={t('configPage.advanced.literature.apiKey')}>
                               <Input.Password placeholder={t('configPage.advanced.literature.apiKeyPlaceholder')} autoComplete="off" />
                             </Form.Item>
                           </LiteratureConfigSection>
                         </div>
                       ),
                     },
-                    {
-                      key: 'cli',
-                      label: t('configPage.pageTabs.cli'),
-                      children: (
-                        <div ref={claudeSectionRef} style={advancedPanelInnerStyle(palette)}>
-                          <AiCliConfigSection
-                            t={t}
-                            palette={palette}
-                            cliStatus={claudeCliStatus}
-                            settingsPath={claudeSettingsPath}
-                            onResetClaude={handleResetClaudeDefaults}
-                            gatewayStatus={aiCliGatewayStatus}
-                            gatewayToggling={gatewayToggling}
-                            onRouteClaudeToggle={(enabled) => handleGatewayRouteToggle('claude', enabled)}
-                            onRouteCodexToggle={(enabled) => handleGatewayRouteToggle('codex', enabled)}
-                            providers={claudeProviders}
-                            providersLoading={claudeProvidersLoading}
-                            speedtestResults={providerAvailabilityResults}
-                            onSaveProvider={handleSaveClaudeProvider}
-                            onAddProvider={handleAddClaudeProvider}
-                            onRemoveProvider={handleRemoveClaudeProvider}
-                            onActivateProvider={handleActivateClaudeProvider}
-                            onToggleFailoverProvider={handleToggleFailoverProvider}
-                            onSpeedtestProvider={handleCheckClaudeProvider}
-                            isProviderChecking={isProviderChecking}
-                            onShowGatewayLog={handleShowClaudeGatewayLog}
-                            modelsByProvider={modelsByProvider}
-                            modelsLoadingByProvider={modelsLoadingByProvider}
-                            modelsErrorByProvider={modelsErrorByProvider}
-                            onFetchProviderModels={handleFetchProviderModels}
-                            usageRecords={gatewayUsageRecords}
-                            usageLoading={gatewayUsageLoading}
-                            onRefreshUsage={handleRefreshUsage}
-                            onClearUsage={handleClearUsage}
-                            codexRouting={codexRouting}
-                            failoverEnabled={failoverEnabled}
-                            onFailoverToggle={handleFailoverToggle}
-                            gatewayPrices={gatewayPrices}
-                            onGetPricing={handleGetPricing}
-                            onRefreshPricing={handleRefreshPricing}
-                            onSavePricing={handleSavePricing}
-                            onClearPricing={handleClearPricing}
-                            providerUsage={providerUsage}
-                            onQueryProviderUsage={handleQueryProviderUsage}
-                            onRestartCodex={handleRestartCodex}
-                            onRestartClaude={handleRestartClaude}
-                            onSyncClaudeConfig={handleSyncClaudeConfig}
-                            onSyncCodexConfig={handleSyncCodexConfig}
-                            onSaveOutboundProxy={handleSaveOutboundProxy}
-                            onRectifierChange={handleRectifierChange}
-                            onOptimizerChange={handleOptimizerChange}
-                          />
-                        </div>
-                      ),
-                    },
                   ]}
                 />
-              )}
             </div>
           </Form>
           )}

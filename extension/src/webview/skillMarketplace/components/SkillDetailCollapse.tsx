@@ -22,8 +22,8 @@ export const SkillDetailCollapse: React.FC<SkillDetailCollapseProps> = ({
   <Collapse
     ghost
     size="small"
-    style={{ marginTop: 8, borderTop: `1px solid ${borderColor}`, paddingTop: 8 }}
-    destroyInactivePanel
+    style={{ marginTop: 8, borderTop: `1px solid ${borderColor}`, paddingTop: 4, borderRadius: 0 }}
+    destroyOnHidden
     onChange={(keys) => {
       const arr = Array.isArray(keys) ? keys : keys != null ? [keys as string] : [];
       if (arr.includes('detail')) {
@@ -33,7 +33,7 @@ export const SkillDetailCollapse: React.FC<SkillDetailCollapseProps> = ({
     items={[
       {
         key: 'detail',
-        label: <span style={{ fontSize: 12 }}>{panelLabel}</span>,
+        label: <span style={{ fontSize: 14 }}>{panelLabel}</span>,
         children: loading ? (
           <div style={{ padding: 8 }}>
             <Spin size="small" />

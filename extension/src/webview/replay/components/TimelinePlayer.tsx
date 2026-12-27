@@ -1,161 +1,56 @@
-/**
- * Timeline Player Component
- * Controls for timeline navigation and playback
- */
-
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Flex, Select, Slider, Space, Tooltip } from 'antd';
-import { PlayCircleOutlined, PauseCircleOutlined, FastForwardOutlined, FastBackwardOutlined, ReloadOutlined } from '@ant-design/icons';
-import { useReplay } from '../store';
+import { Button, Select, Slider } from 'antd';
+import { CaretRightOutlined, PauseOutlined, StepForwardOutlined, StepBackwardOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useReplay } from '../store';
 
-// Flickering dot component (simulating V1's FlickeringDot)
-const FlickeringDot: React.FC<{ active?: boolean }> = ({ active }) => {
-  return (
-    <span
-      className={`flickering-dot ${active ? 'active' : ''}`}
-      style={{
-        display: 'inline-block',
-        width: '10px',
-        height: '10px',
-        borderRadius: '50%',
-        backgroundColor: active
-          ? 'var(--vscode-testing-iconPassed, #52c41a)'
-          : 'var(--vscode-panel-border, #d9d9d9)',
-        animation: active ? 'flicker 1s infinite' : 'none',
-      }}
-    />
-  );
-};
+const speeds = [0.5, 1, 2, 4, 10].map(rate => ({ value: 1000 / rate, label: `${rate}×` }));
 
-export const TimelinePlayer: React.FC = () => {
+export const TimelinePlayer: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
   const { t } = useTranslation();
   const { state, actions } = useReplay();
   const { timeline, currentStep, playback, experimentInfo } = state;
-
-  const currentTimelinePoint = timeline[currentStep];
-  const currentTime = currentTimelinePoint ? dayjs(currentTimelinePoint.t) : null;
-  const currentStepNumber = currentTimelinePoint?.step ?? 0;
-
-  const handleSliderChange = (value: number) => {
-    actions.setCurrentStep(value);
-  };
-
-  const handleSpeedChange = (value: number) => {
-    actions.setPlaybackSpeed(value);
-  };
-
+  const point = timeline[currentStep];
+  const last = timeline.length - 1;
+  const playing = playback.isPlaying;
+  const playLabel = t(playing ? 'replay.timeline.pause' : 'replay.timeline.play');
   const togglePlay = () => {
-    if (playback.isPlaying) {
+    if (playing) {
       actions.pause();
     } else {
-      // If at the end, restart from beginning
-      if (currentStep >= timeline.length - 1) {
-        actions.setCurrentStep(0);
-      }
+      if (currentStep === last) actions.setCurrentStep(0);
       actions.play();
     }
   };
-
-  const totalSteps = experimentInfo?.total_steps ?? timeline.length;
-
-  // Slider tooltip formatter like V1
-  const sliderFormatter = (value: number | undefined) => {
-    if (value === undefined || timeline[value] === undefined) {
-      return '';
-    }
-    const point = timeline[value];
-    return t('replay.timeline.stepTooltip', { step: point.step, time: dayjs(point.t).format('HH:mm:ss') });
-  };
-
-  // Speed options like V1
-  const speedOptions = [
-    { value: 2000, label: '0.5x' },
-    { value: 1000, label: '1x' },
-    { value: 500, label: '2x' },
-    { value: 250, label: '4x' },
-    { value: 100, label: '10x' },
-  ];
+  const formatStep = (index = currentStep) => t('replay.timeline.stepTooltip', {
+    step: timeline[index]?.step,
+    time: dayjs(timeline[index]?.t).format('HH:mm:ss'),
+  });
 
   return (
-    <Flex align="center" gap="small" className="timeline-player">
-      {/* Status indicator */}
-      <Flex className="status" align="center">
-        <Tooltip title={t('replay.timeline.status')}>
-          <Space style={{ paddingLeft: '4px' }}>
-            <FlickeringDot active={timeline.length > 0} />
-            <Button
-              shape="circle"
-              type="text"
-              icon={<ReloadOutlined />}
-              size="small"
-              title={t('replay.timeline.refresh')}
-            />
-          </Space>
-        </Tooltip>
-      </Flex>
-
-      {/* Player controls - width fits content like status bar, no extra space on right */}
-      <Flex align="center" className="player" style={{ flex: '0 0 auto', width: 'fit-content', maxWidth: 'fit-content' }}>
-        <Button
-          shape="circle"
-          size="small"
-          type="text"
-          onClick={actions.prevStep}
-          disabled={currentStep === 0 || playback.isPlaying}
-          icon={<FastBackwardOutlined />}
-        />
-        <Button
-          shape="circle"
-          type="text"
-          onClick={togglePlay}
-          disabled={timeline.length === 0}
-          icon={playback.isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-        />
-        <Button
-          shape="circle"
-          size="small"
-          type="text"
-          onClick={actions.nextStep}
-          disabled={currentStep === timeline.length - 1 || playback.isPlaying}
-          icon={<FastForwardOutlined />}
-        />
-      </Flex>
-
-      {/* Slider - take remaining width (avoid idle space to the right of fast-forward) */}
-      <Flex className="timeline-slider-wrap" style={{ flex: 1, minWidth: 0 }}>
-        <Slider
-          min={0}
-          max={Math.max(0, timeline.length - 1)}
-          value={currentStep}
-          onChange={handleSliderChange}
-          disabled={playback.isPlaying || timeline.length === 0}
-          tooltip={{ formatter: sliderFormatter }}
-          style={{ width: '100%' }}
-        />
-      </Flex>
-
-      {/* Current time display */}
-      <Flex>
-        <Flex vertical align="center">
-          <strong>{t('replay.timeline.step', { current: currentStepNumber, total: totalSteps })}</strong>
-          <span style={{ fontSize: '11px', color: 'var(--vscode-descriptionForeground)' }}>
-            {currentTime ? currentTime.format('HH:mm:ss') : '--:--:--'}
-          </span>
-        </Flex>
-      </Flex>
-
-      {/* Speed selector */}
-      <Flex className="circle-wrap">
-        <Select
-          value={playback.speed}
-          onChange={handleSpeedChange}
-          placement="topLeft"
-          style={{ width: '80px' }}
-          options={speedOptions}
-        />
-      </Flex>
-    </Flex>
+    <div className="replay-timeline">
+      <div className="replay-transport">
+        <Button type="text" aria-label={t('replay.timeline.previous')} title={t('replay.timeline.previous')}
+          onClick={actions.prevStep} disabled={!currentStep || playing} icon={<StepBackwardOutlined />} />
+        <Button type="primary" shape="circle" aria-label={playLabel} title={playLabel}
+          onClick={togglePlay} disabled={last < 1} icon={playing ? <PauseOutlined /> : <CaretRightOutlined />} />
+        <Button type="text" aria-label={t('replay.timeline.next')} title={t('replay.timeline.next')}
+          onClick={actions.nextStep} disabled={currentStep === last || playing} icon={<StepForwardOutlined />} />
+      </div>
+      <Slider className="replay-slider" ariaLabelForHandle={t('replay.timeline.seek')} ariaValueTextFormatterForHandle={formatStep}
+        min={0} max={last} value={currentStep} onChange={actions.setCurrentStep}
+        disabled={playing || last < 1} tooltip={{ formatter: formatStep }} />
+      <div className="replay-time">
+        <strong>{t('replay.timeline.step', { current: point?.step, total: experimentInfo?.total_steps ?? timeline.length })}</strong>
+        <time>{dayjs(point?.t).format('HH:mm:ss')}</time>
+      </div>
+      <div className="replay-options">
+        <Select aria-label={t('replay.timeline.speed')} value={playback.speed}
+          onChange={actions.setPlaybackSpeed} placement="topLeft" options={speeds} style={{ width: 82 }} />
+        <Button type="text" aria-label={t('replay.timeline.refresh')} title={t('replay.timeline.refresh')}
+          icon={<ReloadOutlined />} onClick={onRefresh} />
+      </div>
+    </div>
   );
 };
