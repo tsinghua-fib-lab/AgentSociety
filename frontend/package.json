@@ -16,7 +16,7 @@
     "@ant-design/pro-components": "^3.0.0",
     "@ant-design/x": "^2.10.0",
     "@deck.gl/aggregation-layers": "^9.4.0",
-    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/core": "^9.4.3",
     "@deck.gl/layers": "^9.4.1",
     "@deck.gl/react": "^9.4.0",
     "@deck.gl/widgets": "^9.4.2",
