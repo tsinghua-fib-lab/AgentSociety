@@ -507,9 +507,7 @@ class PersonMemoryRuntime:
                 for keyword in episode.get("keywords", [])
                 if str(keyword).strip()
             }
-            related: list[dict[str, Any]] = []
-            for keyword in sorted(keywords)[:12]:
-                related.extend(store.search(keyword, limit=3))
+            related = store._search_many(sorted(keywords)[:12], limit=3)
             related_by_id = {str(item.get("id")): item for item in related}
             current_md = store.read_memory_md(max_chars=self.config.context_max_chars)
             return new_eps, list(related_by_id.values())[:30], current_md

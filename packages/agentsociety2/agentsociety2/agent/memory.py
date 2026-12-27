@@ -7,6 +7,7 @@ English: Provides workspace-file storage for PersonAgent core memory.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 MEMORY_MD_PATH = "MEMORY.md"
 MEMORY_DIR = "memory"
+_RECENT_BYTES = 16 * 1024
 EPISODES_PATH = f"{MEMORY_DIR}/episodes.jsonl"
 MEMORY_STATE_PATH = f"{MEMORY_DIR}/state.json"
 MEMORY_STABLE_TYPES = {
@@ -432,18 +434,27 @@ class AgentMemoryStore:
         """
         if self._episodes_cache is None:
             self.ensure()
-            records: list[dict[str, Any]] = []
-            for line in self.episodes_path.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    item = json.loads(line)
-                except Exception:
-                    continue
-                if isinstance(item, dict):
-                    records.append(item)
-            self._episodes_cache = records
+            self._episodes_cache = list(
+                self._parse_episodes(self.episodes_path.read_text(encoding="utf-8"))
+            )
         return self._episodes_cache
+
+    @staticmethod
+    def _parse_episodes(text: str) -> Iterator[dict[str, Any]]:
+        """解析 JSONL，跳过损坏或未写完的记录。
+
+        :param text: 从完整行开始的记忆文件内容。
+        :yields: 文件顺序中的有效记忆字典。
+        """
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(item, dict):
+                yield item
 
     def recent(self, *, limit: int = 8) -> list[dict[str, Any]]:
         """读取最近的记忆 episodes。
@@ -452,7 +463,24 @@ class AgentMemoryStore:
         :returns: 按时间先后排列的最新 episode 字典。
         """
         limit = max(1, int(limit or 8))
-        return self.iter_episodes()[-limit:]
+        if self._episodes_cache is not None:
+            return self._episodes_cache[-limit:]
+
+        # Ray 每步会从工作区重建 agent。只取近期上下文时避免解析整个历史。
+        self.ensure()
+        with self.episodes_path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            if size <= _RECENT_BYTES:
+                stream.seek(0)
+                self._episodes_cache = list(self._parse_episodes(stream.read().decode()))
+                return self._episodes_cache[-limit:]
+            stream.seek(-_RECENT_BYTES, 2)
+            # 先在字节层跳过可能被截断的首行，再解码 UTF-8。
+            tail = stream.read().partition(b"\n")[2].decode()
+        recent = list(self._parse_episodes(tail))
+        if len(recent) >= limit:
+            return recent[-limit:]
+        return self._load_episodes_cache()[-limit:]
 
     def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         """按子串搜索记忆 episodes。
@@ -466,13 +494,45 @@ class AgentMemoryStore:
             return []
         limit = max(1, int(limit or 20))
         matches: list[dict[str, Any]] = []
-        for item in reversed(self.iter_episodes()):
-            haystack = json.dumps(item, ensure_ascii=False).lower()
+        for item, haystack in self._search_candidates():
             if q in haystack:
                 matches.append(item)
-            if len(matches) >= limit:
-                break
+                if len(matches) >= limit:
+                    break
         return matches
+
+    def _search_candidates(self) -> Iterator[tuple[dict[str, Any], str]]:
+        """从新到旧生成记忆及其可检索文本，避免跨请求缓存序列化结果。
+
+        :yields: 原始记忆字典及其小写 JSON 文本。
+        """
+        for item in reversed(self._load_episodes_cache()):
+            yield item, json.dumps(item, ensure_ascii=False).lower()
+
+    def _search_many(self, queries: list[str], *, limit: int) -> list[dict[str, Any]]:
+        """在一次倒序扫描中分别检索多个关键词，每条记忆只序列化一次。
+
+        :param queries: 按输出顺序排列的子串，忽略大小写和首尾空白。
+        :param limit: 每个关键词独立的匹配上限。
+        :returns: 按输入顺序拼接各词的匹配结果，每组内最新在前，允许重复。
+        """
+        if len(queries) == 1:
+            return self.search(queries[0], limit=limit)
+        terms = [query.strip().lower() for query in queries]
+        groups: dict[str, list[dict[str, Any]]] = {term: [] for term in terms if term}
+        if not groups:
+            return []
+        limit = max(1, int(limit or 20))
+        remaining = len(groups)
+        for item, haystack in self._search_candidates():
+            for term, matches in groups.items():
+                if len(matches) < limit and term in haystack:
+                    matches.append(item)
+                    if len(matches) == limit:
+                        remaining -= 1
+            if not remaining:
+                break
+        return [item for term in terms if term for item in groups[term]]
 
     def read_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """按 id 精确读取记忆 episodes。
