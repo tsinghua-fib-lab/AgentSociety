@@ -1041,7 +1041,7 @@
     "@ant-design/x-markdown": "^2.10.0",
     "@deck.gl/core": "^9.4.2",
     "@deck.gl/layers": "^9.4.2",
-    "@deck.gl/react": "^9.4.0",
+    "@deck.gl/react": "^10.0.0",
     "@deck.gl/widgets": "^9.4.0",
     "@luma.gl/webgpu": "^9.4.1",
     "antd": "~6.7.0",
