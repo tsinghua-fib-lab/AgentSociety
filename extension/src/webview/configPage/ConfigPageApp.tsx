@@ -17,29 +17,30 @@ import {
 } from 'antd';
 import type { BudgetStatus } from '../../shared/gatewayBudget';
 import { GatewayUsagePanel } from './GatewayUsagePanel';
-import { BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, MoreOutlined, CompassOutlined, SkinOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BarChartOutlined, SaveOutlined, RocketOutlined, ReloadOutlined, MoreOutlined, CompassOutlined, SkinOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import type {
   AiCliGatewayStatus,
-  ClaudeCodeCliStatus,
   ClaudeModelOption,
-  ProviderAvailabilityResult,
 } from './claudeCodeTypes';
 import type { TokenUsageRecord } from './gatewayUsageTypes';
 import type { GatewayPrices, ModelPricingMap, PricingEditorState } from './modelPricing';
-import type { VSCodeAPI, ConfigValues, WorkspaceInfo, BackendStatus, ValidationState, ImportedModelOptions, EasyPaperConfigValues } from './types';
+import type { VSCodeAPI, ConfigValues, WorkspaceInfo, BackendStatus, ValidationState, WebImportTargets, EasyPaperConfigValues } from './types';
 import { AdvancedConfigSection, type AdvancedTopTab } from './AdvancedConfigSection';
 import type { PythonEnvironmentOption } from './PythonEnvironmentPicker';
 import { DefaultLlmConfigCard } from './DefaultLlmConfigCard';
 import { LiteratureConfigSection } from './LiteratureConfigSection';
 import { CodexDeviceLoginProvider } from './CodexDeviceLoginPanel';
-import { inferProviderAuthMode, providerSupportsRole } from '../../aiCli/providerAuth';
-import { EMPTY_PROVIDER_DRAFT } from './aiCliProviderTypes';
-import { OFFICIAL_OPENAI_BASE_URL } from '../../aiCli/officialEndpoints';
+import { inferProviderAuthMode } from '../../aiCli/providerAuth';
+import { agentTools, CODEX_ACCOUNT_ID, type AgentTool } from '../../aiCli/agentTools';
+import { AgentPreferences } from './agentPreferences';
+import type { SetupClient } from '../../aiCli/providerSetup';
+import { subscriptionTarget } from '../../aiCli/providerSetup';
+import { ClaudeAccountProvider } from './ClaudeAccountPanel';
+import type { AgentSection } from './AgentHub';
 import { AiCliConfigSection } from './AiCliConfigSection';
 import {
   WebConfigImportPanel,
-  type WebImportCliTargets,
   type DeviceAuthState,
   type PendingWebImport,
 } from './WebConfigImportPanel';
@@ -48,7 +49,6 @@ import { ConfigSetupWizard, type GuideTarget, type WizardStep } from './ConfigSe
 import { ConfigStatusDashboard } from './ConfigStatusDashboard';
 import { ENV_LLM_SLOT } from './envLlmSlots';
 import { supportsProviderUsageQuery } from '../../shared/providerUsage';
-import { normalizeProviderBaseUrl } from './providerBaseUrl';
 import {
   ADVANCED_VALIDATION_KEYS,
   type AdvancedValidationKey,
@@ -56,6 +56,7 @@ import {
 } from './advancedValidation';
 import { modelValidationInput } from '../../shared/defaultModelConfig';
 import { PageHeading } from '../PageHeading';
+import { ThemePicker } from './ThemePicker';
 import { useVscodeTheme } from '../theme';
 import 'antd/dist/reset.css';
 
@@ -113,7 +114,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const watchedValues = Form.useWatch([], { form, preserve: true }) as Partial<ConfigValues> | undefined;
   const currentValues = watchedValues || {};
   const [savedEnvConfig, setSavedEnvConfig] = React.useState<Partial<ConfigValues>>({});
-  const [envDraftOverrides, setEnvDraftOverrides] = React.useState<Partial<ConfigValues>>({});
   const hasText = (value?: string) => Boolean(value && value.trim());
 
   const effectiveConfigValues = React.useMemo(
@@ -121,11 +121,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       ({
         ...DEFAULT_VALUES,
         ...savedEnvConfig,
-        ...envDraftOverrides,
         ...form.getFieldsValue(true),
         ...currentValues,
       }) as ConfigValues,
-    [currentValues, envDraftOverrides, form, savedEnvConfig]
+    [currentValues, form, savedEnvConfig]
   );
 
   const effectiveConfigRef = React.useRef(effectiveConfigValues);
@@ -210,8 +209,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [autoStart, setAutoStart] = React.useState<{ enabled: boolean; workspace: boolean }>();
   const [updatingAutoStart, setUpdatingAutoStart] = React.useState(false);
   const [backendStatus, setBackendStatus] = React.useState<BackendStatus>({ isRunning: false });
-  const [claudeCliStatus, setClaudeCliStatus] = React.useState<ClaudeCodeCliStatus>({ installed: false });
-  const [claudeSettingsPath, setClaudeSettingsPath] = React.useState('~/.claude/settings.json');
   const [aiCliGatewayStatus, setAiCliGatewayStatus] = React.useState<AiCliGatewayStatus>({
     enabled: false,
     running: false,
@@ -227,24 +224,52 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [modelsByProvider, setModelsByProvider] = React.useState<Record<string, ClaudeModelOption[]>>({});
   const [modelsLoadingByProvider, setModelsLoadingByProvider] = React.useState<Record<string, boolean>>({});
   const [modelsErrorByProvider, setModelsErrorByProvider] = React.useState<Record<string, string | null>>({});
-  const [providerAvailabilityResults, setProviderAvailabilityResults] = React.useState<
-    Record<string, ProviderAvailabilityResult>
-  >({});
   const [claudeProvidersLoading, setClaudeProvidersLoading] = React.useState(false);
-  const [usageScope, setUsageScope] = React.useState<'all' | 'routed' | null>(null);
+  const [gatewaySection, setGatewaySection] = React.useState<AgentSection>('providers');
+  const [enabled, setEnabledAgents] = React.useState<readonly AgentTool[]>(agentTools);
+  const [selectedClient, setSelectedClient] = React.useState<AgentTool>();
+  const clients = enabled.filter((tool): tool is SetupClient => tool !== 'antigravity');
+  const tool = selectedClient && enabled.includes(selectedClient) ? selectedClient : enabled[0];
+  const client = tool === 'antigravity' ? clients[0] : tool;
+  const selectClient = (role: AgentTool) => {
+    setSelectedClient(role);
+    vscode.postMessage({ command: 'gatewaySelectClient', role });
+  };
+  const [usageOpen, setUsageOpen] = React.useState(false);
+  const [gatewayNotice, setGatewayNotice] = React.useState<{ text: string; error?: boolean }>();
+  const [usageNotice, setUsageNotice] = React.useState<{ text: string; error?: boolean }>();
+  const usagePage = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!usageOpen) { return; }
+    const source = document.activeElement;
+    const scrollTop = window.scrollY;
+    usagePage.current?.focus();
+    window.scrollTo(0, 0);
+    return () => {
+      window.requestAnimationFrame(() => {
+        if (source instanceof HTMLElement) { source.focus({preventScroll: true}); }
+        window.scrollTo(0, scrollTop);
+      });
+    };
+  }, [usageOpen]);
+  React.useEffect(() => {
+    if (!gatewayNotice || gatewayNotice.error) { return; }
+    const timer = window.setTimeout(() => setGatewayNotice(undefined), 8000);
+    return () => window.clearTimeout(timer);
+  }, [gatewayNotice]);
   const [budget, setBudget] = React.useState<BudgetStatus | null>();
   const [savingBudget, setSavingBudget] = React.useState(false);
   const [gatewayUsageRecords, setGatewayUsageRecords] = React.useState<TokenUsageRecord[]>([]);
+  const visibleUsage = React.useMemo(() => enabled.length
+    ? gatewayUsageRecords.filter(row => enabled.includes(row.app)) : gatewayUsageRecords, [gatewayUsageRecords, enabled]);
+  const [lastUsageScan, setLastUsageScan] = React.useState<number>();
   const [gatewayUsageLoading, setGatewayUsageLoading] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(true);
-  const [codexRouting, setCodexRouting] = React.useState<{ configPath: string; routed: boolean; directUrl?: string } | null>(null);
-  const [failoverEnabled, setFailoverEnabled] = React.useState(false);
   const [providerUsage, setProviderUsage] = React.useState<
     Record<string, import('./claudeCodeTypes').ProviderUsageQueryResult & { loading?: boolean }>
   >({});
   const usageRequestCounter = React.useRef(0);
   const latestUsageRequest = React.useRef(new Map<string, number>());
-  const [providerCheckingUrls, setProviderCheckingUrls] = React.useState<Set<string>>(() => new Set());
   const [refreshingPricing, setRefreshingPricing] = React.useState(false);
   const [pricingEditor, setPricingEditor] = React.useState<PricingEditorState>('closed');
   const [gatewayPrices, setGatewayPrices] = React.useState<GatewayPrices>({ custom: {}, remote: {} });
@@ -252,6 +277,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const [pageTab, setPageTab] = React.useState<ConfigPageTab>('overview');
   const [pythonEnvironmentOptions, setPythonEnvironmentOptions] = React.useState<PythonEnvironmentOption[]>([]);
   const [pythonEnvironmentScanning, setPythonEnvironmentScanning] = React.useState(false);
+  const [pickTheme, setPickTheme] = React.useState(false);
   const [resetOpen, setResetOpen] = React.useState(false);
   const [guideTarget, setGuideTarget] = React.useState<GuideTarget | null>(null);
   const [wizardMode, setWizardMode] = React.useState(false);
@@ -287,7 +313,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   );
 
   React.useEffect(() => {
-    const valid = defaultValidFingerprintRef.current === getDefaultLlmFingerprint() ? true : null;
+    const fingerprint = getDefaultLlmFingerprint();
+    if (pendingValidationRef.current.default?.fingerprint !== fingerprint) {
+      delete pendingValidationRef.current.default;
+    }
+    const valid = defaultValidFingerprintRef.current === fingerprint ? true : null;
     setValidationState((previous) => {
       const current = previous.default;
       if (current.valid === valid && !current.validating && !current.error) { return previous; }
@@ -333,30 +363,28 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [effectiveConfigValues, getDefaultLlmFingerprint, validationState]
   );
 
-  const scrollToRef = (ref: React.RefObject<HTMLDivElement | null>) => {
-    ref.current?.scrollIntoView({ block: 'nearest' });
-  };
-
-  const jumpToPage = (tab: ConfigPageTab, subTab?: AdvancedTopTab) => {
+  const jumpToPage = React.useCallback((tab: ConfigPageTab, subTab?: AdvancedTopTab) => {
     setGuideTarget(null);
     setPageTab(tab);
     if (tab === 'specialized' && subTab) {
       setAdvancedTopTab(subTab);
     }
-    window.requestAnimationFrame(() => scrollToRef(pageSectionRef));
-  };
+    window.requestAnimationFrame(() => pageSectionRef.current?.scrollIntoView({ block: 'nearest' }));
+  }, []);
 
-  const jumpToAdvanced = (tab: AdvancedTopTab | 'literature' | 'claude' = 'models') => {
+  const jumpToAdvanced = React.useCallback((tab: AdvancedTopTab | 'literature' | 'claude' = 'models') => {
     if (tab === 'literature') {
       jumpToPage('literature');
       return;
     }
     if (tab === 'claude') {
+      setUsageOpen(false);
+      setGatewaySection(enabled.length ? 'providers' : 'agents');
       jumpToPage('cli');
       return;
     }
     jumpToPage('specialized', tab);
-  };
+  }, [enabled.length, jumpToPage]);
 
   const saveDisabledReason = React.useMemo((): string | null => {
     if (!workspaceInfo.hasWorkspace) {
@@ -371,6 +399,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     return null;
   }, [effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, t, workspaceInfo.hasWorkspace]);
 
+  const editingGateway = pageTab === 'cli' && !wizardMode;
   const editingLiterature = pageTab === 'literature' && !wizardMode;
   const literatureDirty = (['literatureSearchMcpUrl', 'literatureSearchApiKey'] as const)
     .some(key => effectiveConfigValues[key] !== (savedEnvConfig[key] ?? DEFAULT_VALUES[key]));
@@ -415,26 +444,17 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const firstConnection = overviewVisible && workspaceInfo.hasWorkspace &&
     !workspaceInfo.hasCompletedInitialSetup && !hasPersistedLlmConfig;
 
-  const requestBackendStatus = React.useCallback(() => {
-    vscode.postMessage({ command: 'requestBackendStatus' });
-  }, [vscode]);
+  const watchBackend = pageVisible && (startingBackend ||
+    (overviewVisible && workspaceInfo.hasWorkspace && !firstConnection) ||
+    (wizardMode && ['save', 'backend', 'done'].includes(wizardStep)));
 
   React.useEffect(() => {
-    if (!pageVisible) {
-      return;
-    }
-    requestBackendStatus();
-    const intervalMs = startingBackend ? 1000 : 3000;
-    const intervalId = window.setInterval(requestBackendStatus, intervalMs);
+    if (!watchBackend) { return; }
+    const refresh = () => vscode.postMessage({ command: 'requestBackendStatus' });
+    refresh();
+    const intervalId = window.setInterval(refresh, startingBackend ? 1000 : 3000);
     return () => window.clearInterval(intervalId);
-  }, [pageVisible, requestBackendStatus, startingBackend]);
-
-  React.useEffect(() => {
-    if (!wizardMode || wizardStep !== 'backend' || startingBackend) {
-      return;
-    }
-    requestBackendStatus();
-  }, [requestBackendStatus, startingBackend, wizardMode, wizardStep]);
+  }, [watchBackend, startingBackend, vscode]);
 
   const handleScanPythonEnvironments = React.useCallback(() => {
     setPythonEnvironmentScanning(true);
@@ -472,18 +492,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   const handleResetWorkspaceDefaults = () => {
     resetWorkspaceValidationState();
     setSavedEnvConfig({});
-    setEnvDraftOverrides({});
     form.setFieldsValue(DEFAULT_VALUES);
     notification.info({
       message: t('configPage.resetWorkspaceDefaults'),
       placement: 'top',
     });
   };
-
-  const toModelOptions = React.useCallback(
-    (names: string[]): ClaudeModelOption[] => names.map((id) => ({ id, name: id })),
-    []
-  );
 
   const clearWebImportApplyTimer = React.useCallback(() => {
     if (webImportApplyTimerRef.current) {
@@ -492,76 +506,15 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     }
   }, []);
 
-  const applyImportedWebConfig = React.useCallback(
-    (imported: PendingWebImport, targets: WebImportCliTargets) => {
-      const importedConfig = imported.config ?? {};
-      const importedEasyPaper = imported.easyPaperConfig ?? {};
-      const mergedEnvConfig = {
-        ...form.getFieldsValue(true),
-        ...importedConfig,
-      } as ConfigValues;
-
-      if (imported.modelOptions) {
-        const models = toModelOptions(imported.modelOptions.openaiCompatible);
-        delete modelRequestIds.current[ENV_LLM_SLOT.default];
-        setDefaultModelsConnection(models.length ? modelListConnection(mergedEnvConfig) : '');
-        setModelsLoadingByProvider(prev => ({ ...prev, [ENV_LLM_SLOT.default]: false }));
-        setModelsErrorByProvider(prev => ({ ...prev, [ENV_LLM_SLOT.default]: null }));
-        setModelsByProvider((prev) => ({
-          ...prev,
-          [ENV_LLM_SLOT.default]: models,
-        }));
-      }
-      setEnvDraftOverrides((prev) => ({ ...prev, ...importedConfig }));
-      form.setFieldsValue(mergedEnvConfig);
-      easyPaperForm.setFieldsValue({
-        ...easyPaperForm.getFieldsValue(true),
-        ...importedEasyPaper,
-      });
-      if (imported.gatewayProvider) {
-        setWebImportApplying(true);
-        clearWebImportApplyTimer();
-        webImportApplyTimerRef.current = setTimeout(() => {
-          webImportApplyTimerRef.current = null;
-          setWebImportApplying(false);
-          notification.error({
-            message: t('configPage.webImport.failed'),
-            description: t('configPage.webImport.applyTimeout'),
-            placement: 'top',
-            duration: 8,
-          });
-        }, WEB_IMPORT_APPLY_TIMEOUT_MS);
-        vscode.postMessage({ command: 'gatewayUpsertWebImportProvider', applyClaude: targets.claude, applyCodex: targets.codex });
-        return;
-      }
-      resetWorkspaceValidationState();
-      setPendingWebImport(null);
-      setDeviceAuth({ status: 'idle', authPath: imported.authPath });
-      if (wizardMode && wizardStep === 'import') {
-        handleWizardStepChange('credentials');
-      }
-      notification.success({
-        message: t('configPage.webImport.success'),
-        description: imported.authPath
-          ? t('configPage.webImport.successWithAuthPath', { path: imported.authPath })
-          : t('configPage.webImport.successDesc'),
-        key: 'web-import',
-        placement: 'bottomRight',
-        duration: 4,
-      });
-    },
-    [
-      clearWebImportApplyTimer,
-      easyPaperForm,
-      form,
-      handleWizardStepChange,
-      t,
-      toModelOptions,
-      vscode,
-      wizardMode,
-      wizardStep,
-    ]
-  );
+  const applyImportedWebConfig = React.useCallback((targets: WebImportTargets) => {
+    setWebImportApplying(true);
+    clearWebImportApplyTimer();
+    webImportApplyTimerRef.current = setTimeout(() => {
+      setWebImportApplying(false);
+      notification.error({ message: t('configPage.webImport.applyTimeout') });
+    }, WEB_IMPORT_APPLY_TIMEOUT_MS);
+    vscode.postMessage({ command: 'applyWebImport', targets });
+  }, [clearWebImportApplyTimer, t, vscode]);
 
   const saveEasyPaperConfig = React.useCallback(() => {
     setSavingEasyPaper(true);
@@ -603,12 +556,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         onConfirm={applyImportedWebConfig}
         guided={variant === 'wizard'}
         onDismissConfirm={() => {
-          const authPath = pendingWebImport?.authPath;
           vscode.postMessage({ command: 'dismissWebConfigImport' });
           clearWebImportApplyTimer();
           setWebImportApplying(false);
           setPendingWebImport(null);
-          setDeviceAuth({ status: 'idle', authPath });
+          setDeviceAuth({ status: 'idle', cached: true });
         }}
       />
     ),
@@ -635,15 +587,16 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
   );
 
   const handleGatewayRouteToggle = React.useCallback(
-    (target: 'claude' | 'codex', enabled: boolean) => {
+    (target: 'claude' | 'codex', enabled: boolean, providerId?: string) => {
       setGatewayToggling(true);
-      vscode.postMessage({ command: 'gatewaySetRoute', routeTarget: target, enabled });
+      vscode.postMessage({ command: 'gatewaySetRoute', routeTarget: target, enabled, ...(providerId && { providerId }) });
     },
     [vscode]
   );
 
   const handleQueryProviderUsage = React.useCallback(
     (providerId: string, force = false) => {
+      if (latestUsageRequest.current.has(providerId)) { return; }
       const requestId = ++usageRequestCounter.current;
       latestUsageRequest.current.set(providerId, requestId);
       setProviderUsage((prev) => ({
@@ -669,10 +622,15 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [vscode]
   );
 
+  const addRequest = React.useRef(0);
+  const pendingAdd = React.useRef<{ requestId: number; created?: (id: string) => void } | undefined>(undefined);
   const handleAddClaudeProvider = React.useCallback(
-    (draft: Omit<import('./aiCliProviderTypes').AiCliProviderRecord, 'id'>) => {
+    (draft: Omit<import('./aiCliProviderTypes').AiCliProviderRecord, 'id'>, created?: (id: string) => void) => {
+      if (pendingAdd.current) { return; }
+      const requestId = ++addRequest.current;
+      pendingAdd.current = { requestId, created };
       setClaudeProvidersLoading(true);
-      vscode.postMessage({ command: 'gatewaySaveProvider', provider: draft });
+      vscode.postMessage({ command: 'gatewaySaveProvider', provider: draft, requestId });
     },
     [vscode]
   );
@@ -693,23 +651,30 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     [vscode]
   );
 
-  const handleToggleFailoverProvider = React.useCallback(
-    (id: string, role: 'claude' | 'codex') => {
-      vscode.postMessage({ command: 'gatewayToggleFailover', providerId: id, role });
+  const activateSubscription = (role: 'claude' | 'codex') => {
+    const target = subscriptionTarget(claudeProviders, role);
+    if (target.draft) { handleAddClaudeProvider(target.draft); }
+    else { handleActivateClaudeProvider(target.existingId, role); }
+  };
+
+  const handleFailoverChange = React.useCallback(
+    (role: SetupClient, change: { order: string[] } | { enabled: boolean }) => {
+      setGatewayToggling(true);
+      vscode.postMessage({ command: 'gatewaySetFailover', role, ...change });
     },
     [vscode]
   );
 
   const handleFetchProviderModels = React.useCallback(
-    (providerId: string, baseUrl: string, apiKey: string, apiKind?: 'anthropic' | 'openai') => {
+    (providerId: string, baseUrl: string, apiKey: string, apiKind?: 'anthropic' | 'openai', keyRef?: string) => {
       const requestId = ++nextModelRequestId.current;
       modelRequestIds.current[providerId] = requestId;
       setModelsByProvider((prev) => ({ ...prev, [providerId]: [] }));
       setModelsErrorByProvider((prev) => ({ ...prev, [providerId]: null }));
-      const canFetch = Boolean(apiKey?.trim() && baseUrl?.trim());
+      const canFetch = Boolean((keyRef || apiKey?.trim()) && baseUrl?.trim());
       setModelsLoadingByProvider((prev) => ({ ...prev, [providerId]: canFetch }));
       if (canFetch) {
-        vscode.postMessage({ command: 'fetchClaudeModels', baseUrl, apiKey, providerId, apiKind, requestId });
+        vscode.postMessage({ command: 'fetchClaudeModels', baseUrl, apiKey, providerId, apiKind, requestId, keyRef });
       }
     },
     [vscode]
@@ -733,20 +698,6 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     );
   }, [currentConnection, effectiveConfigValues.llmApiBase, effectiveConfigValues.llmApiKey, effectiveConfigValues.llmApiType, handleFetchEnvModels]);
 
-  const handleCheckClaudeProvider = React.useCallback(
-    (baseUrl: string, apiKey: string, apiKind?: 'anthropic' | 'openai') => {
-      const key = normalizeProviderBaseUrl(baseUrl);
-      setProviderCheckingUrls((prev) => new Set(prev).add(key));
-      vscode.postMessage({ command: 'gatewayCheckProvider', baseUrl, apiKey, apiKind });
-    },
-    [vscode]
-  );
-
-  const isProviderChecking = React.useCallback(
-    (baseUrl: string) => providerCheckingUrls.has(normalizeProviderBaseUrl(baseUrl)),
-    [providerCheckingUrls]
-  );
-
   const handleShowClaudeGatewayLog = React.useCallback(() => {
     vscode.postMessage({ command: 'gatewayShowLog' });
   }, [vscode]);
@@ -756,26 +707,40 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     vscode.postMessage({ command: 'gatewayGetUsage' });
   }, [vscode]);
 
+  const checkCodex = pageVisible && editingGateway && enabled.includes('codex') &&
+    (gatewaySection === 'providers' || gatewaySection === 'accounts');
+  React.useEffect(() => {
+    if (checkCodex) { vscode.postMessage({ command: 'checkCodexLogin' }); }
+  }, [checkCodex, vscode]);
+
   const providerUsageVisible = pageVisible && !wizardMode && (showUsageChart || pageTab === 'cli');
-  const usageVisible = pageVisible && (showUsageChart || usageScope !== null);
+  const inlineUsage = editingGateway && gatewaySection === 'usage';
+  const usageVisible = pageVisible && (showUsageChart || usageOpen || inlineUsage);
+  React.useEffect(() => {
+    if (!usageOpen && gatewaySection !== 'usage') { setUsageNotice(undefined); }
+  }, [gatewaySection, usageOpen]);
   React.useEffect(() => {
     if (!usageVisible) {
       return;
     }
-    handleRefreshUsage();
+    const refresh = () => {
+      vscode.postMessage({ command: 'gatewayUsageVisibility', visible: !document.hidden });
+      if (!document.hidden) { handleRefreshUsage(); }
+    };
+    refresh();
     const timer = window.setInterval(() => {
-      handleRefreshUsage();
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [usageVisible, handleRefreshUsage]);
+      if (!document.hidden) { vscode.postMessage({ command: 'gatewayGetUsage' }); }
+    }, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      vscode.postMessage({ command: 'gatewayUsageVisibility', visible: false });
+    };
+  }, [usageVisible, handleRefreshUsage, vscode]);
 
   const handleClearUsage = React.useCallback(() => {
     vscode.postMessage({ command: 'gatewayClearUsage' });
-  }, [vscode]);
-
-  const handleFailoverToggle = React.useCallback((enabled: boolean) => {
-    vscode.postMessage({ command: 'gatewaySetFailover', enabled });
-    setFailoverEnabled(enabled);
   }, [vscode]);
 
   React.useEffect(() => {
@@ -783,7 +748,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     const refresh = () => {
       if (document.hidden) { return; }
       for (const provider of claudeProviders) {
-        if ((provider.activeClaude || provider.activeCodex) && supportsProviderUsageQuery(provider.baseUrl, {
+        const active = (provider.activeClaude && enabled.includes('claude')) ||
+          (provider.activeCodex && enabled.includes('codex'));
+        if (active && supportsProviderUsageQuery(provider.baseUrl, {
           apiKind: provider.apiKind, authMode: inferProviderAuthMode(provider), usageQuery: provider.usageQuery,
         })) { handleQueryProviderUsage(provider.id); }
       }
@@ -792,7 +759,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     const timer = window.setInterval(refresh, 60_000);
     document.addEventListener('visibilitychange', refresh);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, [providerUsageVisible, claudeProviders, handleQueryProviderUsage]);
+  }, [providerUsageVisible, enabled, claudeProviders, handleQueryProviderUsage]);
 
   const handleGetPricing = React.useCallback(() => {
     setPricingEditor('editing');
@@ -1039,11 +1006,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       const message = event.data as { command: string;[key: string]: any };
 
       if (message.command === 'showGatewayUsage') {
-        setUsageScope('all');
+        setUsageOpen(true);
+      } else if (message.command === 'gatewayFeedback') {
+        setGatewayNotice({ text: message.text, error: message.error });
       } else if (message.command === 'initialConfig') {
         const config = message.config || {};
         setSavedEnvConfig(config);
-        setEnvDraftOverrides({});
         form.setFieldsValue({
           ...DEFAULT_VALUES,
           ...config,
@@ -1061,88 +1029,46 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             default: { validating: false, valid: null, error: null },
           }));
         }
-      } else if (message.command === 'initialClaudeConfig') {
-        const msg = message as {
-          settingsPath?: string;
-          cliStatus?: ClaudeCodeCliStatus;
-          gatewayStatus?: AiCliGatewayStatus;
-          codexRouting?: { configPath: string; routed: boolean; directUrl?: string };
-          failoverEnabled?: boolean;
-        };
-        if (msg.settingsPath) {
-          setClaudeSettingsPath(msg.settingsPath);
+      } else if (message.command === 'gatewayAgentPreferences') {
+        setEnabledAgents(message.enabled);
+        if (!message.enabled.length) {
+          setGatewaySection(section => section === 'usage' ? section : 'agents');
         }
-        if (msg.cliStatus) {
-          setClaudeCliStatus(msg.cliStatus);
-        }
-        const gatewayMsg = message as { gatewayStatus?: AiCliGatewayStatus };
-        if (gatewayMsg.gatewayStatus) {
-          setAiCliGatewayStatus(gatewayMsg.gatewayStatus);
-        }
-        if (msg.codexRouting) {
-          setCodexRouting(msg.codexRouting);
-        }
-        if (typeof msg.failoverEnabled === 'boolean') {
-          setFailoverEnabled(msg.failoverEnabled);
-        }
-        vscode.postMessage({ command: 'gatewayListProviders' });
+        setSelectedClient(message.client);
       } else if (message.command === 'aiCliGatewayStatus') {
-        setGatewayToggling(false);
+        if (!message.background) { setGatewayToggling(false); }
         const statusMsg = message as { status?: AiCliGatewayStatus };
         if (statusMsg.status) {
           setAiCliGatewayStatus(statusMsg.status);
         }
-        vscode.postMessage({ command: 'gatewayListProviders' });
-      } else if (message.command === 'codexRoutingStatus') {
-        const routeMsg = message as { codexRouting?: { configPath: string; routed: boolean; directUrl?: string } };
-        if (routeMsg.codexRouting) {
-          setCodexRouting(routeMsg.codexRouting);
-        }
       } else if (message.command === 'gatewayProvidersList') {
         const provMsg = message as { providers?: import('./aiCliProviderTypes').AiCliProviderRecord[] };
-        setClaudeProviders(provMsg.providers ?? []);
-        setClaudeProvidersLoading(false);
-      } else if (
-        message.command === 'gatewayCheckProviderResult' ||
-        message.command === 'gatewaySpeedtestResult'
-      ) {
-        const stMsg = message as unknown as { baseUrl: string; result: ProviderAvailabilityResult };
-        const key = normalizeProviderBaseUrl(stMsg.baseUrl);
-        setProviderCheckingUrls((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
+        const received = provMsg.providers ?? [];
+        const fresh = new Map(received.map(p => [p.id, p]));
+        const changed = claudeProviders.filter(p => {
+          const next = fresh.get(p.id);
+          return !next || p.keyRef !== next.keyRef || p.apiKey !== next.apiKey || p.baseUrl !== next.baseUrl || p.apiKind !== next.apiKind ||
+            p.authMode !== next.authMode || p.authHeaderMode !== next.authHeaderMode ||
+            JSON.stringify(p.usageQuery) !== JSON.stringify(next.usageQuery);
         });
-        setProviderAvailabilityResults((prev) => ({ ...prev, [key]: stMsg.result }));
-        if (stMsg.result.ok) {
-          notification.success({
-            message: t('claudeCodeConfig.providerCheckSuccess'),
-            description: t('claudeCodeConfig.providerAvailableWithProtocol', {
-              count: stMsg.result.models,
-              protocol:
-                stMsg.result.apiKind === 'openai'
-                  ? t('claudeCodeConfig.providerProtocolOpenAiDetected')
-                  : t('claudeCodeConfig.providerProtocolAnthropicDetected'),
-            }),
-            placement: 'top',
-            duration: 3,
-          });
-        } else {
-          const errorKey = stMsg.result.error
-            ? `claudeCodeConfig.modelsFetchErrors.${stMsg.result.error}`
-            : '';
-          const errorText =
-            errorKey && t(errorKey) !== errorKey
-              ? t(errorKey)
-              : stMsg.result.error ?? t('claudeCodeConfig.providerUnavailable');
-          notification.error({
-            message: t('claudeCodeConfig.providerCheckFailed'),
-            description: stMsg.result.detail
-              ? `${errorText}: ${stMsg.result.detail}`
-              : errorText,
-            placement: 'top',
+        if (changed.length) {
+          for (const p of changed) { latestUsageRequest.current.delete(p.id); }
+          setProviderUsage(previous => {
+            const next = { ...previous };
+            for (const p of changed) { delete next[p.id]; }
+            return next;
           });
         }
+        setClaudeProviders(received);
+        const pending = pendingAdd.current;
+        if (pending && pending.requestId === message.requestId && message.createdId) {
+          pendingAdd.current = undefined;
+          if (pending.created) {
+            pending.created(message.createdId);
+            setGatewayNotice({ text: t('providerSetup.saved') });
+          }
+        }
+        setClaudeProvidersLoading(Boolean(pendingAdd.current));
       } else if (message.command === 'casdoorDeviceAuthStarted') {
         const authMsg = message as {
           userCode?: string;
@@ -1163,71 +1089,37 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         const msg = message as { error?: string };
         setDeviceAuth({ status: 'failed', error: msg.error });
       } else if (message.command === 'webConfigAuthCached') {
-        const msg = message as { authPath?: string };
-        if (msg.authPath) {
-          setDeviceAuth((prev) => ({ ...prev, status: 'idle', authPath: msg.authPath }));
-        }
+        setDeviceAuth(prev => ({ ...prev, cached: true }));
       } else if (message.command === 'webConfigImported') {
-        const msg = message as {
-          config?: Partial<ConfigValues>;
-          easyPaperConfig?: Partial<EasyPaperConfigValues>;
-          gatewayProvider?: PendingWebImport['gatewayProvider'];
-          gatewayProviderHasApiKey?: boolean;
-          modelOptions?: ImportedModelOptions;
-          authPath?: string;
-        };
-        setPendingWebImport({
-          config: msg.config,
-          easyPaperConfig: msg.easyPaperConfig,
-          gatewayProvider: msg.gatewayProvider,
-          gatewayProviderHasApiKey: msg.gatewayProviderHasApiKey,
-          modelOptions: msg.modelOptions,
-          authPath: msg.authPath,
-        });
-        setDeviceAuth({ status: 'idle', authPath: msg.authPath });
+        setPendingWebImport(message as PendingWebImport & { command: 'webConfigImported' });
+        setDeviceAuth({ status: 'idle', cached: true });
       } else if (message.command === 'webConfigApplyResult') {
-        const msg = message as {
-          success?: boolean;
-          error?: string;
-          provider?: {
-            name?: string;
-            hasApiKey?: boolean;
-            model?: string;
-            sonnetModel?: string;
-            opusModel?: string;
-            haikuModel?: string;
-            activeClaude?: boolean;
-            activeCodex?: boolean;
-          };
-        };
+        const msg = message as { command: 'webConfigApplyResult'; success: boolean; config?: Partial<ConfigValues>; models?: string[];
+          easyPaperConfig?: Partial<EasyPaperConfigValues> };
         clearWebImportApplyTimer();
         setWebImportApplying(false);
         if (msg.success) {
-          const authPath = pendingWebImport?.authPath;
-          resetWorkspaceValidationState();
-          setPendingWebImport(null);
-          setDeviceAuth({ status: 'idle', authPath });
-          if (wizardMode && wizardStep === 'import') {
-            handleWizardStepChange('credentials');
+          if (msg.config) {
+            const merged = { ...form.getFieldsValue(true), ...msg.config };
+            form.setFieldsValue(merged);
+            setSavedEnvConfig(prev => ({ ...prev, ...msg.config }));
+            resetWorkspaceValidationState();
+            const slot = ENV_LLM_SLOT.default;
+            delete modelRequestIds.current[slot];
+            setDefaultModelsConnection(modelListConnection(merged));
+            setModelsLoadingByProvider(prev => ({ ...prev, [slot]: false }));
+            setModelsErrorByProvider(prev => ({ ...prev, [slot]: null }));
+            setModelsByProvider(prev => ({ ...prev, [slot]: (msg.models ?? []).map(id => ({ id, name: id })) }));
           }
-          notification.success({
-            message: t('configPage.webImport.success'),
-            description: t('configPage.webImport.successWithGateway', {
-              name: msg.provider?.name ?? 'Fiblab',
-            }),
-            key: 'web-import',
-            placement: 'bottomRight',
-            duration: 4,
-          });
+          if (msg.easyPaperConfig) { easyPaperForm.setFieldsValue(msg.easyPaperConfig); }
+          setPendingWebImport(null);
+          if (wizardMode && wizardStep === 'import') {
+            handleWizardStepChange(msg.config ? 'simulation' : 'credentials');
+          }
+          notification.success({ message: t('configPage.webImport.success'), key: 'web-import', placement: 'bottomRight' });
         } else {
-          notification.error({
-            message: t('configPage.webImport.failed'),
-            description:
-              msg.error ??
-              t('configPage.webImport.gatewayApplyInvalid'),
-            placement: 'top',
-            duration: 8,
-          });
+          notification.error({ message: t('configPage.webImport.failed'),
+            description: t('configPage.webImport.gatewayApplyInvalid'), placement: 'top' });
         }
       } else if (message.command === 'initialEasyPaperConfig') {
         const msg = message as { config?: EasyPaperConfigValues; error?: string };
@@ -1257,11 +1149,18 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'gatewayBudgetSaved') {
         setSavingBudget(false);
         if (message.failed) {
-          notification.error({ message: t('claudeCodeConfig.budgetFailed') });
+          setUsageNotice({ text: t('claudeCodeConfig.budgetFailed'), error: true });
         } else {
+          setUsageNotice(undefined);
           setBudget(message.budget);
         }
+      } else if (message.command === 'gatewayUsageFailed') {
+        setGatewayUsageLoading(false);
+        setUsageNotice({ text: t('agentHub.loadFailed'), error: true });
+      } else if (message.command === 'gatewayAccountSiteFailed') {
+        setGatewayNotice({ text: t('agentHub.openFailed'), error: true });
       } else if (message.command === 'gatewayUsageData') {
+        setUsageNotice(current => current?.text === t('agentHub.loadFailed') ? undefined : current);
         setBudget(message.budget ?? null);
         setGatewayUsageLoading(false);
         const usageMsg = message as {
@@ -1269,14 +1168,14 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           prices?: GatewayPrices;
           gatewayStatus?: AiCliGatewayStatus;
         };
-        setGatewayUsageRecords(usageMsg.records ?? []);
+        if (usageMsg.records) { setGatewayUsageRecords(usageMsg.records); }
+        if (message.scannedAt) { setLastUsageScan(message.scannedAt); }
         if (usageMsg.prices) {
           setGatewayPrices(usageMsg.prices);
         }
         if (usageMsg.gatewayStatus) {
           setAiCliGatewayStatus(usageMsg.gatewayStatus);
         }
-        vscode.postMessage({ command: 'gatewayGetPricing' });
       } else if (message.command === 'configPageVisibility') {
         setPageVisible((message as { visible?: boolean }).visible !== false);
       } else if (message.command === 'gatewayPricingData' || message.command === 'gatewayPricingSaved') {
@@ -1287,14 +1186,20 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             return;
           }
           setPricingEditor('closed');
-          notification.success({ message: t('claudeCodeConfig.usagePricingSaved') });
+          setUsageNotice({ text: t('claudeCodeConfig.usagePricingSaved') });
         }
         if ('budget' in message) { setBudget(message.budget); }
         const priceMsg = message as Partial<GatewayPrices>;
-        setGatewayPrices({ remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources, configured: priceMsg.configured });
-      } else if (message.command === 'gatewayFailoverStatus') {
-        const foMsg = message as { enabled?: boolean };
-        setFailoverEnabled(foMsg.enabled ?? false);
+        setGatewayPrices({ fiblab: priceMsg.fiblab, remote: priceMsg.remote ?? {}, custom: priceMsg.custom ?? {}, sources: priceMsg.sources, configured: priceMsg.configured });
+      } else if (message.command === 'codexAccountChanged') {
+        const clear = [CODEX_ACCOUNT_ID, ...claudeProviders.filter(p =>
+          p.apiKind === 'openai' && inferProviderAuthMode(p) === 'subscription').map(p => p.id)];
+        for (const id of clear) { latestUsageRequest.current.delete(id); }
+        setProviderUsage(previous => {
+          const next = { ...previous };
+          for (const id of clear) { delete next[id]; }
+          return next;
+        });
       } else if (message.command === 'gatewayProviderUsageResult') {
         const uMsg = message as {
           providerId?: string;
@@ -1302,6 +1207,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           requestId?: number;
         };
         if (uMsg.providerId && uMsg.result && uMsg.requestId === latestUsageRequest.current.get(uMsg.providerId)) {
+          latestUsageRequest.current.delete(uMsg.providerId);
           setProviderUsage((prev) => ({
             ...prev,
             [uMsg.providerId!]: {
@@ -1317,7 +1223,11 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'navigateAdvanced') {
         const tab = message.tab ?? 'models';
         handleExitWizard();
-        jumpToAdvanced(tab);
+        if (tab === 'agents') {
+          setUsageOpen(false);
+          setGatewaySection('agents');
+          jumpToPage('cli');
+        } else { jumpToAdvanced(tab); }
       } else if (message.command === 'workspaceInfo') {
         const info = (message.workspaceInfo || { hasWorkspace: false }) as WorkspaceInfo;
         setWorkspaceInfo(info);
@@ -1330,8 +1240,9 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       } else if (message.command === 'backendStatus') {
         setBackendStatus(message.backendStatus || { isRunning: false });
       } else if (message.command === 'gatewayProviderSaveFailed') {
-        setClaudeProvidersLoading(false);
-        notification.error({ message: t('claudeCodeConfig.saveFailed') });
+        if (pendingAdd.current?.requestId === message.requestId) { pendingAdd.current = undefined; }
+        setClaudeProvidersLoading(Boolean(pendingAdd.current));
+        setGatewayNotice({ text: t('claudeCodeConfig.saveFailed'), error: true });
       } else if (message.command === 'claudeModelsResult') {
         const msg = message as {
           success?: boolean;
@@ -1351,20 +1262,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         if (msg.success && msg.models) {
           setModelsByProvider((prev) => ({ ...prev, [pid]: msg.models! }));
           setModelsErrorByProvider((prev) => ({ ...prev, [pid]: null }));
-          if (msg.baseUrl && msg.apiKind) {
-            const normalizedBaseUrl = String(msg.baseUrl).trim().replace(/\/+$/, '');
-            setProviderAvailabilityResults((prev) => ({
-              ...prev,
-              [normalizedBaseUrl]: { ok: true, models: msg.models?.length ?? 0, apiKind: msg.apiKind },
-            }));
-          }
         } else {
-          if (msg.baseUrl) {
-            setProviderAvailabilityResults((prev) => ({
-              ...prev,
-              [normalizeProviderBaseUrl(msg.baseUrl!)]: { ok: false, models: 0, error: msg.error ?? 'unknown', detail: msg.detail },
-            }));
-          }
           const errorText = resolveClaudeModelsFetchError(String(msg.error ?? 'unknown'));
           setModelsErrorByProvider((prev) => ({
             ...prev,
@@ -1492,6 +1390,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             });
           }
         } else if (msg.llmType === 'default') {
+          defaultValidFingerprintRef.current = null;
           vscode.postMessage({ command: 'clearDefaultLlmValidation' });
         }
       } else if (message.command === 'literatureValidationResult') {
@@ -1514,7 +1413,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, openWizard, guideTarget, pendingWebImport, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
+  }, [clearWebImportApplyTimer, form, getDefaultLlmFingerprint, handleWizardStepChange, jumpToAdvanced, markValidFingerprint, openWizard, guideTarget, t, vscode, claudeProviders, handleFetchProviderModels, resolveClaudeModelsFetchError, wizardMode, wizardStep, backendStatus.isRunning]);
 
   const handleSave = (startAfterSave = false) => {
     if (loading || startingBackend) { return; }
@@ -1573,7 +1472,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     : canSave;
   const editingEasyPaper = pageTab === 'specialized' && advancedTopTab === 'easypaper';
   useSaveShortcut(
-    !wizardMode && pageTab !== 'cli' && pageTab !== 'overview' &&
+    !usageOpen && !wizardMode && pageTab !== 'cli' && pageTab !== 'overview' &&
     (editingEasyPaper ? !savingEasyPaper : canSaveCurrent && !loading),
     editingEasyPaper ? saveEasyPaperConfig : handleSave
   );
@@ -1664,6 +1563,10 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
       busy={wizardBusy}
       onStepChange={wizardMode ? handleWizardStepChange : openWizard}
       onComplete={handleCompleteWizard}
+      onAgents={() => {
+        handleExitWizard();
+        jumpToAdvanced('claude');
+      }}
       onSave={handleSave}
       onStart={() => {
         setWizardError(null);
@@ -1688,47 +1591,67 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
     </ConfigSetupWizard>
   );
 
+  const notice = (value: typeof gatewayNotice, dismiss: () => void) => value && (
+    <Alert key={value.text} className="as-gateway-notice" role={value.error ? 'alert' : 'status'}
+      type={value.error ? 'error' : 'info'} showIcon title={value.text}
+      closable={{ onClose: dismiss, 'aria-label': t('agentHub.dismiss') }} />
+  );
+
+  const usagePanel = (
+    <>
+      {notice(usageNotice, () => setUsageNotice(undefined))}
+      <GatewayUsagePanel enabledApps={enabled}
+        t={t} palette={palette} gatewayStatus={aiCliGatewayStatus}
+        budget={budget} savingBudget={savingBudget}
+        onSaveBudget={value => {
+          setSavingBudget(true);
+          vscode.postMessage({ command: 'gatewaySaveBudget', budget: value });
+        }}
+        records={visibleUsage} scannedAt={lastUsageScan} loading={gatewayUsageLoading}
+        onRefresh={handleRefreshUsage} onClear={handleClearUsage}
+        gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}
+        onRefreshPricing={handleRefreshPricing} onSavePricing={handleSavePricing}
+        pricingEditor={pricingEditor} refreshingPricing={refreshingPricing} onClosePricing={() => setPricingEditor('closed')}
+      />
+    </>
+  );
+
   return (
     <ConfigProvider theme={themeConfig} button={{ autoInsertSpace: false }}>
+      <AgentPreferences.Provider value={{ enabled, clients, tool, client, selectClient }}>
+      <ClaudeAccountProvider vscode={vscode} visible={pageVisible && editingGateway && enabled.includes('claude')}
+        applying={claudeProvidersLoading} useAccount={() => activateSubscription('claude')}
+        usingAccount={!aiCliGatewayStatus.routeClaude && claudeProviders.some(p => p.activeClaude && inferProviderAuthMode(p) === 'subscription')}>
       <CodexDeviceLoginProvider t={t} vscode={vscode}
         loggedIn={aiCliGatewayStatus.codexOfficialLoginPresent ?? false}
         usingAccount={claudeProviders.some((provider) => provider.activeCodex && inferProviderAuthMode(provider) === 'subscription') && !aiCliGatewayStatus.routeCodex}
         applying={claudeProvidersLoading}
         onRefresh={handleRefreshCodexOfficialLogin}
         onOpenSettings={() => jumpToPage('cli')}
-        onUseAccount={() => {
-          const official = claudeProviders.find((provider) => inferProviderAuthMode(provider) === 'subscription' && providerSupportsRole(provider, 'codex'));
-          if (official) { handleActivateClaudeProvider(official.id, 'codex'); }
-          else { handleAddClaudeProvider({ ...EMPTY_PROVIDER_DRAFT, name: 'OpenAI', baseUrl: OFFICIAL_OPENAI_BASE_URL, apiKey: '', apiKind: 'openai', authMode: 'subscription', activeClaude: false, activeCodex: true }); }
-        }}>
+        onUseAccount={() => activateSubscription('codex')}>
       <Layout style={{ minHeight: '100vh', background: palette.editorBackground }}>
-        <Modal
-          title={t('claudeCodeConfig.usageOpen')}
-          open={usageScope !== null} onCancel={() => {
-            if (pricingEditor === 'closed') { setUsageScope(null); }
-          }}
-          width={940} footer={null} destroyOnHidden style={{ top: 24 }}
-        >
-          <GatewayUsagePanel
-            t={t} palette={palette} gatewayStatus={aiCliGatewayStatus}
-            enabledApps={usageScope === 'routed' ? [
-              ...(aiCliGatewayStatus.routeClaude ? ['claude' as const] : []),
-              ...(aiCliGatewayStatus.routeCodex ? ['codex' as const] : []),
-            ] : undefined}
-            budget={budget} savingBudget={savingBudget}
-            onSaveBudget={value => {
-              setSavingBudget(true);
-              vscode.postMessage({ command: 'gatewaySaveBudget', budget: value });
-            }}
-            records={gatewayUsageRecords} loading={gatewayUsageLoading}
-            onRefresh={handleRefreshUsage} onClear={handleClearUsage}
-            gatewayPrices={gatewayPrices} onGetPricing={handleGetPricing}
-            onRefreshPricing={handleRefreshPricing} onSavePricing={handleSavePricing}
-            pricingEditor={pricingEditor} refreshingPricing={refreshingPricing} onClosePricing={() => setPricingEditor('closed')}
-          />
-        </Modal>
+        {usageOpen && (
+          <section className="as-usage-page as-page-content" tabIndex={-1} ref={usagePage}
+            aria-label={t('claudeCodeConfig.usageOpen')}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && pricingEditor === 'closed' && !event.defaultPrevented &&
+                  !(event.target as HTMLElement).closest('[aria-expanded="true"]') &&
+                  !document.querySelector('.ant-popover:not(.ant-popover-hidden)')) {
+                setUsageOpen(false);
+              }
+            }}>
+            {pricingEditor === 'closed' && (
+              <div className="as-hub-line">
+                <Button icon={<ArrowLeftOutlined />} onClick={() => setUsageOpen(false)}>{t('agentHub.back')}</Button>
+                <strong>{t('claudeCodeConfig.usageOpen')}</strong>
+              </div>
+            )}
+            {usagePanel}
+          </section>
+        )}
         <Content
-          className="as-page-content as-editor as-config" lang={i18n.language}
+          hidden={usageOpen}
+          className="as-page-content as-editor as-config" data-gateway={editingGateway} lang={i18n.language}
           style={{
             color: palette.editorForeground,
           }}
@@ -1736,7 +1659,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
           <header className="as-config-head">
             <PageHeading
               title={t(wizardMode ? 'configPage.setupGuide.wizardTitle' : 'configPage.title')}
-              description={wizardMode
+              description={wizardMode || editingGateway
                 ? undefined
                 : workspaceInfo.envFilePath
                   ? t('configPage.envFileLoaded', { path: workspaceInfo.envFilePath })
@@ -1744,17 +1667,19 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             />
             {!wizardMode ? (
               <div className="as-settings-actions">
-                <Button type="text" icon={<BarChartOutlined />} onClick={() => setUsageScope('all')}>
-                  {t('claudeCodeConfig.usageOpen')}
-                </Button>
+                {!editingGateway && (
+                  <Button type="text" icon={<BarChartOutlined />} onClick={() => setUsageOpen(true)}>
+                    {t('claudeCodeConfig.usageOpen')}
+                  </Button>
+                )}
                 {!firstConnection && webImportPanel('header')}
                 <div className="as-settings-save">
-                  {!firstConnection && <Tooltip styles={saveHintStyles} title={editingLiterature ? undefined : saveDisabledReason}>
+                  {!firstConnection && !editingGateway && <Tooltip styles={saveHintStyles} title={editingLiterature ? undefined : saveDisabledReason}>
                     <Button data-guide="save" icon={<SaveOutlined />} disabled={!canSaveCurrent || startingBackend} loading={loading} onClick={() => handleSave()}>
                       {t(editingLiterature ? 'configPage.literature.save' : 'configPage.saveWorkspace')}
                     </Button>
                   </Tooltip>}
-                  {!firstConnection && !editingLiterature && <Tooltip styles={saveHintStyles} title={saveDisabledReason || ''}>
+                  {!firstConnection && !editingGateway && !editingLiterature && <Tooltip styles={saveHintStyles} title={saveDisabledReason || ''}>
                     <Button
                       type="primary"
                       icon={<RocketOutlined />}
@@ -1768,6 +1693,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                   <Dropdown trigger={['click']}
                     menu={{
                       items: [
+                        ...(editingGateway && !firstConnection ? [
+                          { key: 'saveWorkspace', label: t('configPage.saveWorkspace'), icon: <SaveOutlined />,
+                            disabled: !canSaveCurrent || startingBackend || loading, onClick: () => handleSave() },
+                          { key: 'saveAndStart', label: t('configPage.saveAndStart'), icon: <RocketOutlined />,
+                            disabled: !canSaveAndStart || loading, onClick: () => handleSave(true) },
+                        ] : []),
                         {
                           key: 'rerunWizard',
                           label: t('configPage.setupGuide.rerunWizard'),
@@ -1778,7 +1709,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                           key: 'colorTheme',
                           label: t('configPage.colorTheme'),
                           icon: <SkinOutlined />,
-                          onClick: () => vscode.postMessage({ command: 'selectColorTheme' }),
+                          onClick: () => setPickTheme(true),
                         },
                         {
                           key: 'reset',
@@ -1800,6 +1731,7 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
               </Button>
             )}
           </header>
+          {pickTheme && <ThemePicker vscode={vscode} t={t} close={() => setPickTheme(false)} />}
           <Modal open={resetOpen} title={t('configPage.resetWorkspaceDefaults')}
             okText={t('configPage.resetWorkspaceDefaults')} okButtonProps={{ danger: true }}
             cancelText={t('initConfig.cancel')} onCancel={() => setResetOpen(false)}
@@ -1835,6 +1767,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
             <div ref={pageSectionRef}>
                 {guideTarget && (
                   <FeatureWalkthrough
+                    key={guideTarget === 'claude' ? gatewaySection : guideTarget}
+                    gatewaySection={gatewaySection}
                     t={t}
                     target={guideTarget}
                     verified={validationState[guideTarget === 'models' ? 'coder' : guideTarget]?.valid === true}
@@ -1867,12 +1801,12 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                           backendStatus={backendStatus}
                           autoStartControl={autoStartControl}
                           gatewayStatus={aiCliGatewayStatus}
-                          gatewayUsageRecords={gatewayUsageRecords}
+                          gatewayUsageRecords={visibleUsage}
                           showUsageChart={showUsageChart}
                           usageLoading={gatewayUsageLoading}
-                          onUsage={() => setUsageScope('all')}
+                          onUsage={() => setUsageOpen(true)}
                           onOpenSimulation={() => jumpToPage('simulation')}
-                          onOpenBackendUrl={() => vscode.postMessage({ command: 'openBackendInBrowser' })}
+                          onOpenBackendUrl={() => vscode.postMessage({ command: 'openBackendDocs' })}
                           onStartBackend={handleStartBackend}
                           backendStarting={startingBackend}
                           onOpenCli={() => jumpToPage('cli')}
@@ -1885,33 +1819,30 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
                       children: (
                         <div ref={claudeSectionRef} className="as-settings-section">
                           <AiCliConfigSection
+                            visible={pageVisible && pageTab === 'cli'}
+                            feedback={notice(gatewayNotice, () => setGatewayNotice(undefined))}
+                            vscode={vscode}
                             t={t}
                             palette={palette}
-                            cliStatus={claudeCliStatus}
-                            settingsPath={claudeSettingsPath}
                             gatewayStatus={aiCliGatewayStatus}
                             gatewayToggling={gatewayToggling}
-                            onRouteClaudeToggle={(enabled) => handleGatewayRouteToggle('claude', enabled)}
-                            onRouteCodexToggle={(enabled) => handleGatewayRouteToggle('codex', enabled)}
+                            onRouteChange={handleGatewayRouteToggle}
                             providers={claudeProviders}
                             providersLoading={claudeProvidersLoading}
-                            speedtestResults={providerAvailabilityResults}
                             onSaveProvider={handleSaveClaudeProvider}
                             onAddProvider={handleAddClaudeProvider}
                             onRemoveProvider={handleRemoveClaudeProvider}
                             onActivateProvider={handleActivateClaudeProvider}
-                            onToggleFailoverProvider={handleToggleFailoverProvider}
-                            onSpeedtestProvider={handleCheckClaudeProvider}
-                            isProviderChecking={isProviderChecking}
                             onShowGatewayLog={handleShowClaudeGatewayLog}
                             modelsByProvider={modelsByProvider}
                             modelsLoadingByProvider={modelsLoadingByProvider}
                             modelsErrorByProvider={modelsErrorByProvider}
                             onFetchProviderModels={handleFetchProviderModels}
-                            onOpenUsage={() => setUsageScope('routed')}
-                            codexRouting={codexRouting}
-                            failoverEnabled={failoverEnabled}
-                            onFailoverToggle={handleFailoverToggle}
+                            section={gatewaySection}
+                            selectSection={setGatewaySection}
+                            usagePanel={!usageOpen && (gatewaySection === 'usage' || pricingEditor !== 'closed') && usagePanel}
+                            editingPrices={pricingEditor !== 'closed'}
+                            onFailoverChange={handleFailoverChange}
                             providerUsage={providerUsage}
                             onQueryProviderUsage={handleQueryProviderUsage}
                             onRestartCodex={handleRestartCodex}
@@ -1995,6 +1926,8 @@ export const ConfigPageApp: React.FC<ConfigPageAppProps> = ({ vscode }) => {
         </Content>
       </Layout>
       </CodexDeviceLoginProvider>
+      </ClaudeAccountProvider>
+      </AgentPreferences.Provider>
     </ConfigProvider>
   );
 };

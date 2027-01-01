@@ -1,48 +1,21 @@
-## Claude Code 与 Codex
+## 选择 AI 助手
 
-**Claude Code** / **Codex** 是 AI Social Scientist 的两类终端与编辑器协作入口。初始化项目后，工作区会带上：
+[打开 Agent 网关](command:aiSocialScientist.openClaudeCodeConfig)，在 **工具管理** 中启用常用助手。回到 **供应商**，选择 Claude Code、Codex 或 Antigravity。只启用一款时会直接显示它的名称。
 
-```text
-workspace-root/
-├── .claude/skills/   # 开发技能
-├── CLAUDE.md
-└── AGENTS.md
-```
+![Codex 正在使用官方账户，OpenRouter 已保存，右上角可临时用 API](../images/gateway-zh-CN.png)
 
-### 先选择连接方式
+### 已有官方账户
 
-| 使用方式 | 配置建议 |
-|----------|----------|
-| **官方 Claude / Codex 账户** | 保持对应的本地代理开关关闭，在 CLI 中完成官方登录，或在配置页用 **「登录 Codex 官方账户」** 设备登录面板直接登录 |
-| **第三方 API 直连** | 在配置页添加带 API Key 的供应商并设为对应默认项 |
-| **第三方 API 经 Gateway** | 添加供应商后开启 Claude / Codex 路由，用于协议转换、故障转移和用量统计 |
+- **Claude Code / Codex**　按当前助手的提示登录。看到「正在使用此账户」就可以[打开 AI 对话](command:aiSocialScientist.openChat)。官方订阅直接连接，无需开启本地代理。
+- **Antigravity**　使用 Google 账户登录，再[打开 Antigravity 对话](command:aiSocialScientist.openAntigravityChat)。如果单独使用 Gemini API 密钥开启对话，费用由该密钥承担。
 
-官方登录与第三方供应商配置可以共存。Codex 将登录凭据保存在 `auth.json` 或系统凭据库中，供应商路由则位于 `config.toml`；AgentSociety 只改写自己负责的路由字段，不覆盖官方登录缓存。
+### 想试用一个 API
 
-### Codex 切换与重启行为
+以图中的 Codex 为例。点 **添加供应商**，选择 OpenRouter 等预设，填写密钥、选择模型，然后点 **仅保存**。
 
-- **切到官方模式：** 自动关闭 Codex Gateway 路由，并删除 AgentSociety 管理的供应商字段；已有官方凭据继续保留。
-- **开启 Gateway 路由：** 实时 `config.toml` 指向本地 Gateway，同时用受保护的恢复快照记录直连配置。
-- **路由中切换供应商：** 本地路由保持工作，恢复目标会同步为新选中的供应商。
-- **关闭路由或卸载扩展：** 恢复一份可直接使用的配置；若路由状态仍为开启，下次扩展激活会启动 Gateway 并重新应用本地路由。
-- **Gateway 启动失败：** Codex 回退到直连配置，不会停留在不可用的 localhost 地址。
+- **临时使用**　点 **临时用 API** 选择刚保存的供应商。关闭本地代理时恢复之前的连接。已打开的终端可能需要重新打开。
+- **切换供应商**　点供应商旁的 **切换**。如果按钮显示 **代理使用**，选中时会自动开启本地代理并转换协议。
 
-Codex 会在启动时读取供应商与模型目录等设置。修改供应商、模型、目录或出站代理后，应从配置页重启 Codex。只有仿真 `.env` 发生变化时，才需要重启 AgentSociety 后端。
+### 查看用量
 
-### 推荐配置路径
-
-1. **配置页** — 仿真 LLM、可选 CLI Gateway、供应商与出站代理
-2. **技能管理 → MCP** — 同步文献 MCP 到 Claude / Codex
-3. 在终端启动 `claude` 或 `codex`，用 `/status`、`/mcp` 检查连接
-
-[打开配置页](command:aiSocialScientist.openConfigPage) · [打开技能管理](command:aiSocialScientist.openSkillMarketplace) · [Claude 技能源设置](command:aiSocialScientist.openClaudeSkillSourcesSettings)
-
-### 接下来还可以做什么
-
-| 功能 | 入口 |
-|------|------|
-| 仿真回放 | 在侧边栏右键实验目录 |
-| 论文 / 分析结果 | `paper/`、`presentation/`、`synthesis/` |
-| 术语附录 | 本快速入门最后一步 |
-
-文档：[agentsociety2.readthedocs.io](https://agentsociety2.readthedocs.io/) · 论文：[arXiv:2607.11895](https://arxiv.org/abs/2607.11895) · 反馈：[GitHub Issues](https://github.com/tsinghua-fib-lab/agentsociety/issues)
+**余额与额度** 显示供应商可查询的余额和订阅限额。[用量统计](command:aiSocialScientist.showGatewayUsage) 按助手显示已记录的请求和 Token。按 API 单价估算的费用不代表实际订阅扣款。

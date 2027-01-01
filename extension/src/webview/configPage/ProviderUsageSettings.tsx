@@ -13,7 +13,7 @@ export function ProviderUsageSettings({ value, onChange, allowCustom }: {
     key: 'usage', label: t('claudeCodeConfig.accountUsage.settings'), children: <>
       <Select
         aria-label={t('claudeCodeConfig.accountUsage.mode')} value={value?.mode ?? 'auto'} style={{ width: '100%', marginBottom: 8 }}
-        options={(['auto', 'off', 'custom'] as const).filter((mode) => mode !== 'custom' || allowCustom).map((mode) => ({ value: mode, label: t(`claudeCodeConfig.accountUsage.mode_${mode}`) }))}
+        options={(['auto', 'off', 'magpie', 'litellm', 'custom'] as const).filter((mode) => allowCustom || mode === 'auto' || mode === 'off').map((mode) => ({ value: mode, label: t(`claudeCodeConfig.accountUsage.mode_${mode}`) }))}
         onChange={(mode) => patch({ mode })}
       />
       <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>{t('claudeCodeConfig.accountUsage.settingsHint')}</Typography.Text>

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as yaml from 'js-yaml';
-import writeFileAtomic from 'write-file-atomic';
+import { writeCliConfig } from './cliConfigFiles';
 import type { EasyPaperConfigValues } from '../webview/configPage/types';
 
 interface AgentConfig {
@@ -91,7 +91,5 @@ export function writeEasyPaperConfig(configPath: string, config: EasyPaperConfig
     api_key: config.vlmApiKey?.trim() || '',
     base_url: config.vlmBaseUrl?.trim() || '',
   };
-  writeFileAtomic.sync(configPath, yaml.dump(document, { lineWidth: 120, noRefs: true }), {
-    encoding: 'utf8', mode: 0o600,
-  });
+  writeCliConfig(configPath, yaml.dump(document, { lineWidth: 120, noRefs: true }));
 }

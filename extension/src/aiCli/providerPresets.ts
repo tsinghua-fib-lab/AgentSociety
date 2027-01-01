@@ -1,15 +1,14 @@
-import type { AiCliApiKind } from './officialEndpoints';
 import {
-  OFFICIAL_ANTHROPIC_BASE_URL,
-  OFFICIAL_OPENAI_BASE_URL,
-  isOfficialOpenAiBaseUrl,
-} from './officialEndpoints';
+  GEMINI_BASE_URL, OFFICIAL_ANTHROPIC_BASE_URL, OFFICIAL_OPENAI_BASE_URL, normalizeProviderBaseUrl, type AiCliApiKind,
+} from './providerBaseUrl';
 
 /** How Codex should talk to this OpenAI-compatible endpoint. */
 export type CodexWireHint = 'openai_responses' | 'openai_chat';
 
 export type AiCliProviderPreset = {
   id: string;
+  /** Shared name and icon for paired endpoints, even when a host has several plans. */
+  brand?: string;
   url: string;
   apiKind: AiCliApiKind;
   official?: boolean;
@@ -23,7 +22,7 @@ export type AiCliProviderPreset = {
 /**
  * Built-in dropdown presets (aligned with cc-switch cn_official / official set).
  * These do not auto-create cards — they only fill Base URL and protocol when selected.
- * Fiblab still comes from Web import. Partner aggregators are intentionally omitted.
+ * Fiblab still comes from Web import.
  */
 export const CLAUDE_PROVIDER_PRESETS: AiCliProviderPreset[] = [
   { id: 'anthropic', url: OFFICIAL_ANTHROPIC_BASE_URL, apiKind: 'anthropic', official: true, roles: ['claude'] },
@@ -160,6 +159,12 @@ export const CLAUDE_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     roles: ['claude'],
   },
   {
+    id: 'vercel', url: 'https://ai-gateway.vercel.sh/claude-code', apiKind: 'anthropic', roles: ['claude'],
+  },
+  {
+    id: 'siliconflowClaude', brand: 'siliconflow', url: 'https://api.siliconflow.cn', apiKind: 'anthropic', roles: ['claude'],
+  },
+  {
     id: 'openrouter',
     url: 'https://openrouter.ai/api',
     apiKind: 'anthropic',
@@ -170,21 +175,21 @@ export const CLAUDE_PROVIDER_PRESETS: AiCliProviderPreset[] = [
 export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
   { id: 'openai', url: OFFICIAL_OPENAI_BASE_URL, apiKind: 'openai', official: true, roles: ['codex'], codexWire: 'openai_responses' },
   {
-    id: 'xaiCodex',
+    id: 'xaiCodex', brand: 'xaiClaude',
     url: 'https://api.x.ai/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_responses',
   },
   {
-    id: 'mimoCodex',
+    id: 'mimoCodex', brand: 'mimo',
     url: 'https://api.xiaomimimo.com/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_responses',
   },
   {
-    id: 'mimoTokenPlanCodex',
+    id: 'mimoTokenPlanCodex', brand: 'mimoTokenPlan',
     url: 'https://token-plan-cn.xiaomimimo.com/v1',
     apiKind: 'openai',
     planKind: 'token',
@@ -192,14 +197,14 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_responses',
   },
   {
-    id: 'longcatCodex',
+    id: 'longcatCodex', brand: 'longcat',
     url: 'https://api.longcat.chat/openai/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_responses',
   },
   {
-    id: 'zhipuCodex',
+    id: 'zhipuCodex', brand: 'bigmodel',
     url: 'https://open.bigmodel.cn/api/coding/paas/v4',
     apiKind: 'openai',
     planKind: 'coding',
@@ -207,7 +212,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'zhipuCodexEn',
+    id: 'zhipuCodexEn', brand: 'zhipuEn',
     url: 'https://api.z.ai/api/coding/paas/v4',
     apiKind: 'openai',
     planKind: 'coding',
@@ -215,7 +220,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'kimiCodex',
+    id: 'kimiCodex', brand: 'kimi',
     url: 'https://api.kimi.com/coding/v1',
     apiKind: 'openai',
     planKind: 'coding',
@@ -223,14 +228,14 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'moonshotCodex',
+    id: 'moonshotCodex', brand: 'moonshot',
     url: 'https://api.moonshot.cn/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_chat',
   },
   {
-    id: 'minimaxOpenAi',
+    id: 'minimaxOpenAi', brand: 'minimax',
     url: 'https://api.minimaxi.com/v1',
     apiKind: 'openai',
     planKind: 'coding',
@@ -239,7 +244,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_responses',
   },
   {
-    id: 'minimaxOpenAiEn',
+    id: 'minimaxOpenAiEn', brand: 'minimaxEn',
     url: 'https://api.minimax.io/v1',
     apiKind: 'openai',
     planKind: 'coding',
@@ -247,14 +252,14 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_responses',
   },
   {
-    id: 'deepseekOpenAi',
+    id: 'deepseekOpenAi', brand: 'deepseek',
     url: 'https://api.deepseek.com',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_responses',
   },
   {
-    id: 'volcengineAgentplanCodex',
+    id: 'volcengineAgentplanCodex', brand: 'volcengine',
     url: 'https://ark.cn-beijing.volces.com/api/coding/v3',
     apiKind: 'openai',
     planKind: 'agent',
@@ -262,7 +267,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'byteplusCodex',
+    id: 'byteplusCodex', brand: 'byteplus',
     url: 'https://ark.ap-southeast.bytepluses.com/api/coding/v3',
     apiKind: 'openai',
     planKind: 'agent',
@@ -270,7 +275,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'doubaoSeedCodex',
+    id: 'doubaoSeedCodex', brand: 'doubaoSeed',
     url: 'https://ark.cn-beijing.volces.com/api/v3',
     apiKind: 'openai',
     roles: ['codex'],
@@ -284,14 +289,14 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'bailianCodex',
+    id: 'bailianCodex', brand: 'bailian',
     url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_responses',
   },
   {
-    id: 'stepfun',
+    id: 'stepfun', brand: 'stepfunClaude',
     url: 'https://api.stepfun.com/step_plan/v1',
     apiKind: 'openai',
     planKind: 'token',
@@ -299,7 +304,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'stepfunEn',
+    id: 'stepfunEn', brand: 'stepfunClaudeEn',
     url: 'https://api.stepfun.ai/step_plan/v1',
     apiKind: 'openai',
     planKind: 'token',
@@ -307,7 +312,7 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'qianfanCodex',
+    id: 'qianfanCodex', brand: 'qianfan',
     url: 'https://qianfan.baidubce.com/v2/coding',
     apiKind: 'openai',
     planKind: 'coding',
@@ -315,34 +320,51 @@ export const CODEX_PROVIDER_PRESETS: AiCliProviderPreset[] = [
     codexWire: 'openai_chat',
   },
   {
-    id: 'bailingCodex',
+    id: 'bailingCodex', brand: 'bailing',
     url: 'https://api.tbox.cn/api/llm/v1',
     apiKind: 'openai',
     roles: ['codex'],
     codexWire: 'openai_chat',
   },
   {
-    id: 'openrouterOpenAi',
-    url: 'https://openrouter.ai/api/v1',
-    apiKind: 'openai',
-    roles: ['codex'],
-    codexWire: 'openai_chat',
+    id: 'gemini', url: GEMINI_BASE_URL, apiKind: 'openai', roles: ['codex'], codexWire: 'openai_chat',
+  },
+  {
+    id: 'groq', url: 'https://api.groq.com/openai/v1', apiKind: 'openai', roles: ['codex'], codexWire: 'openai_chat',
+  },
+  {
+    id: 'mistral', url: 'https://api.mistral.ai/v1', apiKind: 'openai', roles: ['codex'], codexWire: 'openai_chat',
+  },
+  {
+    id: 'together', url: 'https://api.together.ai/v1', apiKind: 'openai', roles: ['codex'], codexWire: 'openai_chat',
+  },
+  {
+    id: 'vercelCodex', brand: 'vercel', url: 'https://ai-gateway.vercel.sh/codex/v1',
+    apiKind: 'openai', roles: ['codex'], codexWire: 'openai_responses',
+  },
+  {
+    id: 'openrouterOpenAi', brand: 'openrouter', url: 'https://openrouter.ai/api/v1',
+    apiKind: 'openai', roles: ['codex'], codexWire: 'openai_responses',
   },
 ];
 
-const ALL_PRESETS: AiCliProviderPreset[] = [...CLAUDE_PROVIDER_PRESETS, ...CODEX_PROVIDER_PRESETS];
-
-export function getProviderPresetsForRole(role: 'claude' | 'codex'): AiCliProviderPreset[] {
-  return role === 'claude' ? CLAUDE_PROVIDER_PRESETS : CODEX_PROVIDER_PRESETS;
+const presetsById = new Map<string, AiCliProviderPreset>();
+const presetsByUrl = new Map<string, AiCliProviderPreset[]>();
+for (const preset of [...CLAUDE_PROVIDER_PRESETS, ...CODEX_PROVIDER_PRESETS]) {
+  presetsById.set(preset.id, preset);
+  const url = normalizeProviderBaseUrl(preset.url);
+  const matches = presetsByUrl.get(url);
+  if (matches) { matches.push(preset); }
+  else { presetsByUrl.set(url, [preset]); }
 }
 
 export function findPresetByUrl(baseUrl: string, apiKind?: AiCliApiKind): AiCliProviderPreset | undefined {
-  const normalized = baseUrl.trim().replace(/\/+$/, '');
-  return ALL_PRESETS.find((preset) => preset.url.replace(/\/+$/, '') === normalized && (!apiKind || preset.apiKind === apiKind));
+  const matches = presetsByUrl.get(normalizeProviderBaseUrl(baseUrl));
+  return apiKind ? matches?.find(preset => preset.apiKind === apiKind) : matches?.[0];
 }
 
 export function findPresetById(id: string): AiCliProviderPreset | undefined {
-  return ALL_PRESETS.find((preset) => preset.id === id);
+  return presetsById.get(id);
 }
 
 /** Hosts that natively speak OpenAI Responses (Codex can skip Chat bridge). */
@@ -358,12 +380,9 @@ const NATIVE_RESPONSES_HOST_MARKERS = [
 ];
 
 export function inferCodexWireFromBaseUrl(baseUrl: string): CodexWireHint {
-  const preset = findPresetByUrl(baseUrl);
+  const preset = findPresetByUrl(baseUrl, 'openai');
   if (preset?.codexWire) {
     return preset.codexWire;
-  }
-  if (isOfficialOpenAiBaseUrl(baseUrl)) {
-    return 'openai_responses';
   }
   try {
     const host = new URL(baseUrl.trim()).hostname.toLowerCase();

@@ -3,9 +3,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter, once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
-const path = require('node:path');
 const vm = require('node:vm');
-const ts = require('typescript');
 
 const WORKSPACE = '/fixture/experiments';
 const TOKEN = 'as2-fixture-token';
@@ -16,11 +14,8 @@ const moduleCache = new Map();
 function load(relative, dependencies = {}, globals = {}) {
   let compiled = moduleCache.get(relative);
   if (!compiled) {
-    const file = path.join(__dirname, '../src', relative);
-    const { outputText } = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    });
-    compiled = new vm.Script(outputText, { filename: file });
+    const file = require.resolve('../out/' + relative);
+    compiled = new vm.Script(fs.readFileSync(file, 'utf8'), { filename: file });
     moduleCache.set(relative, compiled);
   }
   const exported = {};
@@ -33,7 +28,7 @@ function load(relative, dependencies = {}, globals = {}) {
   return exported;
 }
 
-const { ApiClient } = load('apiClient.ts');
+const { ApiClient } = load('apiClient');
 
 function harness({ env = '', inheritedEnv = {}, fetchImpl, spawn, vscodeOverrides } = {}) {
   const vscode = {
@@ -60,17 +55,21 @@ function harness({ env = '', inheritedEnv = {}, fetchImpl, spawn, vscodeOverride
     getSharedOutputChannel: () => channel,
     appendSharedOutputLine() {},
   };
-  const i18n = load('i18n.ts', { vscode });
-  const envModule = load('envManager.ts', { './shared/configDefaults': require('../out/shared/configDefaults'), vscode, fs: fakeFs, './shared/outputChannels': outputChannels });
-  const runtimeConfig = load('runtimeConfig.ts', { vscode, './envManager': envModule });
+  const i18n = load('i18n', { vscode });
+  const envModule = load('envManager', {
+    './services/cliConfigFiles': { writeCliConfig: fakeFs.writeFileSync },
+    './shared/configDefaults': require('../out/shared/configDefaults'),
+    vscode, fs: fakeFs, './shared/outputChannels': outputChannels,
+  });
+  const runtimeConfig = load('runtimeConfig', { vscode, './envManager': envModule });
   const shared = { '../envManager': envModule, '../runtimeConfig': runtimeConfig, '../i18n': i18n };
   const process = { env: inheritedEnv };
-  const transport = load('services/backendService.ts', shared, { fetch: fetchImpl, process });
-  const { BackendManager } = load('services/backendManager.ts', {
+  const transport = load('services/backendService', shared, { fetch: fetchImpl, process });
+  const { BackendManager } = load('services/backendManager', {
     ...shared, vscode, fs: fakeFs, child_process: { spawn }, './backendService': transport,
     '../portUtils': { isPortAvailable: async () => true },
     '../shared/outputChannels': outputChannels,
-    '../shared/formatDuration': load('shared/formatDuration.ts'),
+    '../shared/formatDuration': load('shared/formatDuration'),
     '../configPageViewProvider': { ConfigPageViewProvider: { refreshBackendStatusIfOpen() {} } },
     './agentsocietyPythonResolver': {
       resolveAgentsocietyPython: () => 'fixture-python',
@@ -258,7 +257,7 @@ test('replay requests stay authenticated in the host without exposing the token 
       postMessage: (message) => { messages.push(message); },
     },
   });
-  const { ReplayWebviewProvider } = load('replayWebviewProvider.ts', { vscode, './webviewTheme': load('webviewTheme.ts', { vscode, './i18n': {} }), './i18n': load('i18n.ts', { vscode }), './services/backendService': transport });
+  const { ReplayWebviewProvider } = load('replayWebviewProvider', { vscode, './webviewTheme': load('webviewTheme', { vscode, './i18n': {} }), './i18n': load('i18n', { vscode }), './services/backendService': transport });
   ReplayWebviewProvider.create({ extensionUri: { fsPath: '/fixture/extension' } }, backend, WORKSPACE, '1', '2');
 
   for (const command of ['ready', 'fetchExperimentInfo']) {
@@ -307,7 +306,7 @@ test('Swagger retains the backend prefix when Coder forwards a port', async () =
   const opened = [];
   const { BackendManager, vscode } = harness({ vscodeOverrides: { Uri: { parse: uri }, UIKind: { Web: 2 } } });
   const manager = Object.create(BackendManager.prototype);
-  manager.backend = { getBrowserUrl: async () => `http://127.0.0.1:${FIXTURE_PORT}/api` };
+  manager.backend = { getBrowserUrl: async () => `http://127.0.0.1:${FIXTURE_PORT}/api///` };
   vscode.env.uiKind = vscode.UIKind.Web;
   vscode.env.asExternalUri = async origin => {
     assert.equal(origin.href, `http://127.0.0.1:${FIXTURE_PORT}/`);

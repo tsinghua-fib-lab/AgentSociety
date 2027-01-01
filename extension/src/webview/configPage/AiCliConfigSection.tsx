@@ -1,17 +1,61 @@
 import * as React from 'react';
-import { Space, Switch, Tooltip, Typography, Button, Tag, Input, Collapse, Tabs } from 'antd';
-import { FileTextOutlined, BarChartOutlined, QuestionCircleOutlined, ReloadOutlined, SyncOutlined, CheckOutlined } from '@ant-design/icons';
-import { ClaudeCodeConfigSection, type ProviderSectionCommonProps } from './ClaudeCodeConfigSection';
-import { tabBodyStyle } from './configPageStyles';
-import { countApiUpstreamsForRole, providerEligibleForRoleUpstream } from '../../aiCli/providerAuth';
+import { Dropdown, Space, Switch, Tooltip, Typography, Button, Input, Collapse, Segmented } from 'antd';
+import { FileTextOutlined, DownOutlined, QuestionCircleOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import { AntigravityPanel } from './AntigravityPanel';
+import { agents, type AgentTool } from '../../aiCli/agentTools';
+import { useAgentPreferences } from './agentPreferences';
+import { FailoverControls } from './FailoverControls';
+import { isOfficialSubscriptionProvider, providerEligibleForRoleUpstream } from '../../aiCli/providerAuth';
+import { ProviderIcon } from './ProviderIcon';
+import { QuickSwitch, activationIssue, providerModel, AgentActions, AgentPanel, type AgentSection } from './AgentHub';
+import type { VSCodeAPI } from './types';
+import { needsTranslation, providerIdentity } from '../../aiCli/providerSetup';
+import { ClaudeAccountPanel } from './ClaudeAccountPanel';
 import { CodexDeviceLoginPanel, useCodexDeviceLogin } from './CodexDeviceLoginPanel';
+
+import type { TFunction } from 'i18next';
+import type { VscodeThemePalette } from '../theme';
+import type {
+  AiCliGatewayStatus,
+  ClaudeModelOption,
+  ProviderUsageQueryResult,
+} from './claudeCodeTypes';
+import { AiCliProviderGroup } from './AiCliProviderGroup';
+import type { AiCliProviderRecord } from './aiCliProviderTypes';
+
+export type ProviderSectionCommonProps = {
+  t: TFunction;
+  palette: VscodeThemePalette;
+  gatewayStatus: AiCliGatewayStatus;
+  gatewayToggling: boolean;
+  onRouteChange: (role: 'claude' | 'codex', enabled: boolean, providerId?: string) => void;
+  providers: AiCliProviderRecord[];
+  providersLoading: boolean;
+  onSaveProvider: (provider: AiCliProviderRecord) => void;
+  onAddProvider: (draft: Omit<AiCliProviderRecord, 'id'>, created?: (id: string) => void) => void;
+  onActivateProvider: (id: string, role: 'claude' | 'codex') => void;
+  onRemoveProvider: (id: string) => void;
+  modelsByProvider: Record<string, ClaudeModelOption[]>;
+  modelsLoadingByProvider: Record<string, boolean>;
+  modelsErrorByProvider: Record<string, string | null>;
+  onFetchProviderModels: (
+    providerId: string,
+    baseUrl: string,
+    apiKey: string,
+    apiKind?: 'anthropic' | 'openai',
+    keyRef?: string
+  ) => void;
+  providerUsage: Record<string, ProviderUsageQueryResult & { loading?: boolean }>;
+  onQueryProviderUsage: (id: string, force?: boolean) => void;
+};
 
 const { Text } = Typography;
 
 export interface AiCliConfigSectionProps extends ProviderSectionCommonProps {
-  failoverEnabled: boolean;
-  onFailoverToggle: (enabled: boolean) => void;
-  onToggleFailoverProvider: (id: string, role: 'claude' | 'codex') => void;
+  vscode: VSCodeAPI;
+  visible: boolean;
+  feedback?: React.ReactNode;
+  onFailoverChange: (role: 'claude' | 'codex', change: { order: string[] } | { enabled: boolean }) => void;
   onShowGatewayLog: () => void;
   onRestartClaude?: () => void;
   onRestartCodex?: () => void;
@@ -20,19 +64,17 @@ export interface AiCliConfigSectionProps extends ProviderSectionCommonProps {
   onSaveOutboundProxy?: (url: string, username?: string, password?: string) => void;
   onRectifierChange?: (settings: Record<string, boolean>) => void;
   onOptimizerChange?: (settings: Record<string, boolean>) => void;
-  onOpenUsage: () => void;
+  section: AgentSection;
+  selectSection: (section: AgentSection) => void;
+  usagePanel: React.ReactNode;
+  editingPrices: boolean;
 }
 
 export function AiCliConfigSection(props: AiCliConfigSectionProps) {
   const {
     gatewayStatus,
     gatewayToggling,
-    onRouteClaudeToggle,
-    onRouteCodexToggle,
-    failoverEnabled,
-    onFailoverToggle,
-    onToggleFailoverProvider,
-    onOpenUsage,
+    onRouteChange,
     onShowGatewayLog,
     onRestartClaude,
     onRestartCodex,
@@ -41,10 +83,10 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
     onSaveOutboundProxy,
     onRectifierChange,
     onOptimizerChange,
-    ...providerSectionCommon
+    t, palette, providers, selectSection,
   } = props;
-  const { t, palette, providers } = providerSectionCommon;
-  const { toolTab, selectToolTab, networkRequested, completeNetworkRequest } = useCodexDeviceLogin();
+  const { enabled, clients, tool, client: toolTab, selectClient } = useAgentPreferences();
+  const { networkRequested, completeNetworkRequest } = useCodexDeviceLogin();
 
   const routeClaude = gatewayStatus.routeClaude ?? false;
   const routeCodex = gatewayStatus.routeCodex ?? false;
@@ -64,10 +106,15 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
     thinkingOptimizer: true,
     cacheInjection: true,
   };
+  const agy = tool === 'antigravity';
+  const section = !enabled.length && props.section !== 'usage' ? 'agents' : props.section;
+  const closeSection = React.useCallback(() => selectSection('providers'), [selectSection]);
+  const [overviewOpen, setOverviewOpen] = React.useState(false);
   const [advancedKeys, setAdvancedKeys] = React.useState<string[]>([]);
   const networkInput = React.useRef<import('antd').InputRef>(null);
   React.useEffect(() => {
     if (!networkRequested) { return; }
+    selectSection('providers');
     setAdvancedKeys(['advanced']);
     const timer = window.setTimeout(() => {
       networkInput.current?.focus();
@@ -75,19 +122,37 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
       completeNetworkRequest();
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [networkRequested, completeNetworkRequest]);
+  }, [networkRequested, completeNetworkRequest, selectSection]);
   const [proxyDraft, setProxyDraft] = React.useState(gatewayStatus.outboundProxyUrl ?? '');
   React.useEffect(() => {
     setProxyDraft(gatewayStatus.outboundProxyUrl ?? '');
   }, [gatewayStatus.outboundProxyUrl]);
-  const failoverHealth = gatewayStatus.failoverHealth ?? {};
-  const claudeUpstreamCount = countApiUpstreamsForRole(providers, 'claude');
-  const codexUpstreamCount = countApiUpstreamsForRole(providers, 'codex');
-  const showFailoverToggle =
-    (routeClaude && claudeUpstreamCount >= 2) || (routeCodex && codexUpstreamCount >= 2);
   const anyRouteEnabled = routeClaude || routeCodex;
   const activeClaudeProvider = providers.find((p) => p.activeClaude);
   const activeCodexProvider = providers.find((p) => p.activeCodex);
+
+  const codex = toolTab === 'codex';
+  const routed = codex ? routeCodex : routeClaude;
+  const active = codex ? activeCodexProvider : activeClaudeProvider;
+  const proxyAvailable = Boolean(active && providerEligibleForRoleUpstream(active, toolTab) &&
+    (codex ? codexProxyAvailable : claudeProxyAvailable));
+  const routeLabel = (role: 'claude' | 'codex') => {
+    const selected = role === 'codex' ? activeCodexProvider : activeClaudeProvider;
+    if (role === 'codex' ? routeCodex : routeClaude) {
+      return t(gatewayRunning ? 'claudeCodeConfig.gatewayRouteProxy' : 'claudeCodeConfig.gatewayRouteNotDetected');
+    }
+    if (!selected) { return ''; }
+    if (isOfficialSubscriptionProvider(selected)) { return t('claudeCodeConfig.gatewayRouteDirect'); }
+    return t(needsTranslation(selected, role) ? 'claudeCodeConfig.gatewayRouteRequired' : 'claudeCodeConfig.gatewayRouteApi');
+  };
+  const official = active && !routed && isOfficialSubscriptionProvider(active);
+  const temporaryApis = !routed && (official || !active)
+    ? providers.filter(p => providerEligibleForRoleUpstream(p, toolTab) && !activationIssue(p, toolTab))
+    : [];
+  const showBridge = active && !routed && !props.providersLoading && needsTranslation(active, toolTab);
+  const proxyLabel = t(codex ? 'claudeCodeConfig.gatewayCodexProxyEnable' : 'claudeCodeConfig.gatewayClaudeProxyEnable');
+  const onSync = codex ? onSyncCodexConfig : onSyncClaudeConfig;
+  const onRestart = codex ? onRestartCodex : onRestartClaude;
 
   const summaryItems = [
     {
@@ -108,33 +173,55 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
     {
       key: 'claude',
       label: t('claudeCodeConfig.gatewayClaudeBlockTitle'),
-      value: routeClaude ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteDirect'),
+      value: routeLabel('claude'),
       tone: routeClaude ? palette.linkForeground : palette.descriptionForeground,
       detail: activeClaudeProvider?.name || activeClaudeProvider?.baseUrl || t('claudeCodeConfig.providerNoneActive'),
     },
     {
       key: 'codex',
       label: t('claudeCodeConfig.gatewayCodexBlockTitle'),
-      value: routeCodex ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteDirect'),
+      value: routeLabel('codex'),
       tone: routeCodex ? palette.linkForeground : palette.descriptionForeground,
       detail: activeCodexProvider?.name || activeCodexProvider?.baseUrl || t('claudeCodeConfig.providerNoneActive'),
     },
-  ];
+  ].filter(item => item.key === 'gateway' || clients.some(role => role === item.key));
 
   return (
-    <div style={tabBodyStyle}>
+    <div className="as-agent-hub" onKeyDown={event => {
+      if (section !== 'providers' && event.key === 'Escape' && !event.defaultPrevented &&
+          !(section === 'usage' && props.editingPrices) &&
+          !document.querySelector('.ant-popover:not(.ant-popover-hidden)') &&
+          !(event.target as HTMLElement).closest('[aria-expanded="true"]')) {
+        closeSection();
+      }
+    }}>
       <div className="as-gateway-head">
-        <details>
-          <summary>
-            <strong>{t('claudeCodeConfig.gatewayTopologyTitle')}</strong>
-            <span style={{ color: summaryItems[0].tone }}>{summaryItems[0].value}</span>
-          </summary>
+        <AgentActions settings={props} section={section} select={selectSection} />
+        {clients.length > 0 && <>
+          <button
+            type="button"
+            className="as-gateway-status"
+            aria-expanded={overviewOpen}
+            aria-label={t('claudeCodeConfig.gatewayTopologyTitle') + ' · ' + summaryItems[0].value}
+            title={t('claudeCodeConfig.gatewayTopologyTitle') + ' · ' + summaryItems[0].value}
+            onClick={() => setOverviewOpen(open => !open)}
+          >
+            <i style={{ background: summaryItems[0].tone }} />
+            <span>{summaryItems[0].value}</span>
+            <DownOutlined aria-hidden rotate={overviewOpen ? 180 : 0} />
+          </button>
+          <Button type="text" size="small" icon={<FileTextOutlined />} title={t('claudeCodeConfig.showGatewayLog')}
+            aria-label={t('claudeCodeConfig.showGatewayLog')} onClick={onShowGatewayLog} />
+        </>}
+      </div>
+      {clients.length > 0 && overviewOpen && (
+        <section className="as-gateway-summary" aria-label={t('claudeCodeConfig.gatewayTopologyTitle')}>
           <Text type="secondary">{t('claudeCodeConfig.gatewayTopologyHint')}</Text>
           <dl className="as-routes">
             {summaryItems.map(item => (
               <div key={item.key}>
                 <dt>{item.label}</dt>
-                <dd style={{ color: item.tone }}>{item.value}</dd>
+                {item.value && <dd style={{ color: item.tone }}>{item.value}</dd>}
                 <dd><Text type="secondary">{item.detail}</Text></dd>
               </div>
             ))}
@@ -171,213 +258,100 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
               ))}
             </div>
           ) : null}
-        </details>
-        <div className="as-gateway-actions">
-          {anyRouteEnabled && (
-            <Button type="text" icon={<BarChartOutlined />} onClick={onOpenUsage}>
-              {t('claudeCodeConfig.usageDivider')}
-            </Button>
+        </section>
+      )}
+
+      {props.feedback}
+      {props.usagePanel && (
+        <section className="as-usage-page" aria-label={t('claudeCodeConfig.usageOpen')} hidden={section !== 'usage'}>
+          {props.usagePanel}
+        </section>
+      )}
+      <AgentPanel settings={props} section={section} close={closeSection} />
+      {enabled.length > 0 && <div className="as-provider-workspace" hidden={section !== 'providers'}>
+      <div className="as-cli-tools">
+        <div data-guide="client" className="as-client-bar">
+          {enabled.length === 1 ? (
+            <strong className="as-single-client"><ProviderIcon brand={agents[tool].brand} />{agents[tool].name}</strong>
+          ) : (
+            <Segmented<AgentTool>
+              aria-label={t('claudeCodeConfig.cliSettingsTitle')}
+              value={tool}
+              onChange={selectClient}
+              options={enabled.map(role => ({
+                value: role, label: role === 'antigravity' ? 'Antigravity' : agents[role].name, icon: <ProviderIcon brand={agents[role].brand} />,
+              }))}
+            />
           )}
-          <Button icon={<FileTextOutlined />} onClick={onShowGatewayLog}>
-            {t('claudeCodeConfig.showGatewayLog')}
-          </Button>
-        </div>
-      </div>
-
-      <div data-guide="client" className="as-cli-tools">
-        <Tabs aria-label={t('claudeCodeConfig.cliSettingsTitle')} size="small" activeKey={toolTab} onChange={(key) => selectToolTab(key as 'claude' | 'codex')} destroyOnHidden items={[
-          { key: 'claude', label: 'Claude Code', children: (
-            <div style={routeRowStyle(routeClaude, palette)}>
-              <Space size={6} wrap style={{ minWidth: 0 }}>
-                <span style={dotStyle(routeClaude, gatewayRunning, palette)} />
-                <strong className="as-active-provider" title={summaryItems[1].detail}>{summaryItems[1].detail}</strong>
-                <Tag color={routeStatusColor(routeClaude, gatewayRunning)} style={{ margin: 0, fontSize: 13 }}>
-                  {routeClaude
-                    ? gatewayRunning ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteNotDetected')
-                    : t('claudeCodeConfig.gatewayRouteDirect')}
-                </Tag>
-                <Tooltip title={t('claudeCodeConfig.modelHotSwitchClaudeHint')}>
-                  <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.5, cursor: 'help', fontSize: 13 }} />
-                </Tooltip>
-              </Space>
-              <div style={routeActionsStyle}>
-                {onSyncClaudeConfig ? (
-                  <Tooltip title={t('claudeCodeConfig.syncClaudeConfigHint')}>
-                    <Button type="text" size="small" icon={<SyncOutlined />} onClick={onSyncClaudeConfig} aria-label={t('claudeCodeConfig.syncClaudeConfig')} />
-                  </Tooltip>
-                ) : null}
-                {onRestartClaude ? (
-                  <Tooltip title={t('claudeCodeConfig.restartClaudeHint')}>
-                    <Button type="text" size="small" icon={<ReloadOutlined />} onClick={onRestartClaude} aria-label={t('claudeCodeConfig.restartClaude')} />
-                  </Tooltip>
-                ) : null}
-                <Tooltip title={t('claudeCodeConfig.gatewayClaudeProxyEnable')}>
-                  <Switch data-guide="routing"
-                    aria-label={t('claudeCodeConfig.gatewayClaudeProxyEnable')} size="small"
-                    checked={routeClaude}
-                    loading={gatewayToggling}
-                    disabled={!claudeProxyAvailable && !routeClaude}
-                    onChange={onRouteClaudeToggle}
-                  />
-                </Tooltip>
-              </div>
-            </div>
-          ) },
-          { key: 'codex', label: 'Codex', children: (
-            <section aria-label={t('claudeCodeConfig.codexSettingsTitle')}>
-              <div style={routeRowStyle(routeCodex, palette)}>
-                <Space size={6} wrap style={{ minWidth: 0 }}>
-                  <span style={dotStyle(routeCodex, gatewayRunning, palette)} />
-                  <strong className="as-active-provider" title={summaryItems[2].detail}>{summaryItems[2].detail}</strong>
-                  <Tag color={routeStatusColor(routeCodex, gatewayRunning)} style={{ margin: 0, fontSize: 13 }}>
-                    {routeCodex
-                      ? gatewayRunning ? t('claudeCodeConfig.gatewayRouteProxy') : t('claudeCodeConfig.gatewayRouteNotDetected')
-                      : t('claudeCodeConfig.gatewayRouteDirect')}
-                  </Tag>
-                  <Tooltip title={t('claudeCodeConfig.modelHotSwitchCodexHint')}>
-                    <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.5, cursor: 'help', fontSize: 13 }} />
-                  </Tooltip>
-                </Space>
-                <div style={routeActionsStyle}>
-                  {onSyncCodexConfig ? (
-                    <Tooltip title={t('claudeCodeConfig.syncCodexConfigHint')}>
-                      <Button type="text" size="small" icon={<SyncOutlined />} onClick={onSyncCodexConfig} aria-label={t('claudeCodeConfig.syncCodexConfig')} />
-                    </Tooltip>
-                  ) : null}
-                  {onRestartCodex ? (
-                    <Tooltip title={t('claudeCodeConfig.restartCodexHint')}>
-                      <Button type="text" size="small" icon={<ReloadOutlined />} onClick={onRestartCodex} aria-label={t('claudeCodeConfig.restartCodex')} />
-                    </Tooltip>
-                  ) : null}
-                  <Tooltip title={t('claudeCodeConfig.gatewayCodexProxyEnable')}>
-                    <Switch data-guide="routing"
-                      aria-label={t('claudeCodeConfig.gatewayCodexProxyEnable')} size="small"
-                      checked={routeCodex}
-                      loading={gatewayToggling}
-                      disabled={!codexProxyAvailable && !routeCodex}
-                      onChange={onRouteCodexToggle}
-                    />
-                  </Tooltip>
-                </div>
-              </div>
-              <CodexDeviceLoginPanel t={t} />
-            </section>
-          ) },
-        ]} />
-
-        {(routeClaude || routeCodex) ? (
-          <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${palette.panelBorder}` }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <Space size={6} wrap>
-                <Switch
-                  size="small"
-                  checked={failoverEnabled && showFailoverToggle}
-                  disabled={!showFailoverToggle}
-                  onChange={onFailoverToggle}
-                />
-                <Text style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverEnable')}</Text>
-                <Tag color={failoverEnabled && showFailoverToggle ? 'blue' : 'default'} style={{ margin: 0, fontSize: 13 }}>
-                  {t(showFailoverToggle ? (failoverEnabled ? 'claudeCodeConfig.failoverReady' : 'claudeCodeConfig.failoverNeedBackup') : 'claudeCodeConfig.failoverNeedBackup')}
-                </Tag>
-                {Object.entries(failoverHealth).map(([baseUrl, health]) => (
-                  <Tag
-                    key={baseUrl}
-                    color={health === 'healthy' ? 'green' : health === 'degraded' ? 'gold' : 'red'}
-                    style={{ margin: 0, fontSize: 13 }}
-                  >
-                    {t(`claudeCodeConfig.failoverHealth.${health}`)}
-                  </Tag>
-                ))}
-                <Tooltip title={t('claudeCodeConfig.failoverHint')}>
-                  <QuestionCircleOutlined tabIndex={0} style={{ opacity: 0.65, cursor: 'help' }} />
-                </Tooltip>
-              </Space>
-            </div>
-            {failoverEnabled && showFailoverToggle ? (
-              <div style={{ marginTop: 10, padding: '10px 12px', border: `1px solid ${palette.panelBorder}`, borderRadius: 8, background: palette.codeBlockBackground }}>
-                <Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
-                  {t('claudeCodeConfig.failoverSelectBackups')}
-                </Text>
-                {routeClaude ? (
-                  <div style={{ marginBottom: 8 }}>
-                    <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>
-                      {t('claudeCodeConfig.failoverBackupsFor', { role: 'Claude' })}
-                    </Text>
-                    {providers.filter((p) => !p.activeClaude && providerEligibleForRoleUpstream(p, 'claude')).map((p) => (
-                      <div
-                        key={p.id}
-                        onClick={() => onToggleFailoverProvider(p.id, 'claude')}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '3px 10px',
-                          margin: '2px 4px 2px 0',
-                          borderRadius: 4,
-                          cursor: 'pointer',
-                          border: `1px solid ${p.failoverClaude ? '#fa8c16' : palette.panelBorder}`,
-                          background: p.failoverClaude ? 'rgba(250, 140, 22, 0.08)' : 'transparent',
-                          fontSize: 13,
-                          color: p.failoverClaude ? '#fa8c16' : palette.descriptionForeground,
-                        }}
-                      >
-                        {p.failoverClaude ? <CheckOutlined style={{ fontSize: 13 }} /> : null}
-                        {p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}
-                      </div>
-                    ))}
-                    {providers.filter((p) => !p.activeClaude && providerEligibleForRoleUpstream(p, 'claude')).length === 0 ? (
-                      <Text type="secondary" style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
-                    ) : null}
-                  </div>
-                ) : null}
-                {routeCodex ? (
-                  <div>
-                    <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>
-                      {t('claudeCodeConfig.failoverBackupsFor', { role: 'Codex' })}
-                    </Text>
-                    {providers.filter((p) => !p.activeCodex && providerEligibleForRoleUpstream(p, 'codex')).map((p) => (
-                      <div
-                        key={p.id}
-                        onClick={() => onToggleFailoverProvider(p.id, 'codex')}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '3px 10px',
-                          margin: '2px 4px 2px 0',
-                          borderRadius: 4,
-                          cursor: 'pointer',
-                          border: `1px solid ${p.failoverCodex ? '#fa8c16' : palette.panelBorder}`,
-                          background: p.failoverCodex ? 'rgba(250, 140, 22, 0.08)' : 'transparent',
-                          fontSize: 13,
-                          color: p.failoverCodex ? '#fa8c16' : palette.descriptionForeground,
-                        }}
-                      >
-                        {p.failoverCodex ? <CheckOutlined style={{ fontSize: 13 }} /> : null}
-                        {p.name || p.baseUrl || t('claudeCodeConfig.providerUnnamed')}
-                      </div>
-                    ))}
-                    {providers.filter((p) => !p.activeCodex && providerEligibleForRoleUpstream(p, 'codex')).length === 0 ? (
-                      <Text type="secondary" style={{ fontSize: 13 }}>{t('claudeCodeConfig.failoverNoBackups')}</Text>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+          {!agy && <>
+          <div className="as-current-provider">
+            <QuickSwitch key={toolTab} role={toolTab} settings={props} />
+            <span className="as-route-mode"
+              style={{ color: showBridge || (routed && !gatewayRunning) ? palette.warningForeground : undefined }}>
+              {routeLabel(toolTab)}
+            </span>
           </div>
-        ) : null}
+          <div className="as-route-actions">
+            {onSync && (
+              <Button type="text" size="small" icon={<SyncOutlined />} onClick={onSync}
+                title={t(codex ? 'claudeCodeConfig.syncCodexConfigHint' : 'claudeCodeConfig.syncClaudeConfigHint')}
+                aria-label={t(codex ? 'claudeCodeConfig.syncCodexConfig' : 'claudeCodeConfig.syncClaudeConfig')} />
+            )}
+            {onRestart && (
+              <Button type="text" size="small" icon={<ReloadOutlined />} onClick={onRestart}
+                title={t(codex ? 'claudeCodeConfig.restartCodexHint' : 'claudeCodeConfig.restartClaudeHint')}
+                aria-label={t(codex ? 'claudeCodeConfig.restartCodex' : 'claudeCodeConfig.restartClaude')} />
+            )}
+            {temporaryApis.length ? (
+              <Dropdown trigger={['click']} disabled={gatewayToggling || props.providersLoading}
+                menu={{
+                  items: [{ key: 'apis', type: 'group', label: t('agentHub.temporaryHint'),
+                    children: temporaryApis.map(p => ({
+                      key: p.id, icon: <ProviderIcon brand={providerIdentity(p).brand} />,
+                      label: [p.name || p.baseUrl, providerModel(p, toolTab)].filter(Boolean).join(' · '),
+                    })),
+                  }],
+                  onClick: ({ key }) => onRouteChange(toolTab, true, key),
+                }}>
+                <Button size="small" className="as-temporary-api" title={t('agentHub.temporaryHint')}>
+                  {t('agentHub.temporary')} <DownOutlined />
+                </Button>
+              </Dropdown>
+            ) : !official && <>
+              <span className="as-proxy-label">
+                <span className="as-proxy-long">{t('agentHub.proxy')}</span>
+                <span className="as-proxy-short">{t('agentHub.proxyShort')}</span>
+              </span>
+              <Switch aria-label={proxyLabel} size="small"
+                title={routed ? t('agentHub.restoreDirect') : proxyLabel}
+                checked={routed} loading={gatewayToggling} disabled={!proxyAvailable && !routed}
+                onChange={enabled => onRouteChange(toolTab, enabled)} />
+            </>}
+          </div>
+          </>}
+        </div>
+        {agy ? (
+          <AntigravityPanel settings={props} visible={props.visible && section === 'providers'} />
+        ) : <>
+        {showBridge && (
+          <div className="as-bridge-needed">
+            <span>{t(codex ? 'providerSetup.codexApiProxy' : 'providerSetup.claudeApiProxy', {
+              provider: active.name || active.baseUrl || t('claudeCodeConfig.providerUnnamed'),
+            })}</span>
+            {codex && !active.codexModel && !active.model && <span>{t('providerSetup.modelNeeded')}</span>}
+          </div>
+        )}
+        {codex ? (
+          <CodexDeviceLoginPanel t={t} openBilling={() => props.vscode.postMessage({ command: 'gatewayAccountSite', site: 'codex' })} />
+        ) : <ClaudeAccountPanel t={t} />}
+
+        {routed && proxyAvailable && <FailoverControls key={toolTab} role={toolTab} settings={props} />}
+        </>}
       </div>
 
-      <ClaudeCodeConfigSection {...providerSectionCommon} mode="unified" gatewayStatus={gatewayStatus} gatewayToggling={gatewayToggling} onRouteClaudeToggle={onRouteClaudeToggle} onRouteCodexToggle={onRouteCodexToggle} />
-      <div
-        style={{
-          marginTop: 16,
-          padding: '0 4px',
-          borderRadius: 8,
-          border: `1px solid ${palette.panelBorder}`,
-          background: palette.codeBlockBackground,
-        }}
-      >
+      {!agy && <>
+      <AiCliProviderGroup key={clients.join()} {...props} />
+      <div className="as-gateway-advanced">
         <Collapse
           ghost
           size="small"
@@ -468,30 +442,11 @@ export function AiCliConfigSection(props: AiCliConfigSectionProps) {
           ]}
         />
       </div>
+      </>}
+      </div>}
     </div>
   );
 }
-
-function routeRowStyle(active: boolean, palette: ProviderSectionCommonProps['palette']): React.CSSProperties {
-  return {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: '8px 10px',
-    borderRadius: 8,
-    background: active ? `color-mix(in srgb, ${palette.linkForeground} 6%, transparent)` : 'transparent',
-    border: active ? `1px solid color-mix(in srgb, ${palette.linkForeground} 25%, transparent)` : '1px solid transparent',
-  };
-}
-
-const routeActionsStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  flexShrink: 0,
-};
 
 function AdvancedSectionHeader(props: {
   title: string;
@@ -557,19 +512,4 @@ function SettingRow(props: {
       <Switch size="small" checked={props.checked} disabled={props.disabled} onChange={props.onChange} />
     </div>
   );
-}
-
-function dotStyle(active: boolean, running: boolean, palette: ProviderSectionCommonProps['palette']): React.CSSProperties {
-  return {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    background: active ? (running ? palette.successForeground : palette.linkForeground) : palette.descriptionForeground,
-    flexShrink: 0,
-  };
-}
-
-function routeStatusColor(active: boolean, running: boolean): 'success' | 'processing' | 'default' {
-  if (!active) { return 'default'; }
-  return running ? 'success' : 'processing';
 }

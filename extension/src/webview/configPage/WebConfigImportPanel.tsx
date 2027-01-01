@@ -1,30 +1,10 @@
+import { useAgentPreferences } from './agentPreferences';
 import * as React from 'react';
-import { Alert, Button, Checkbox, Modal, Space, Spin, Tooltip, Typography } from 'antd';
+import { Alert, Button, Checkbox, Modal, Space, Spin, Tooltip } from 'antd';
 import { ArrowRightOutlined, CloudDownloadOutlined, CopyOutlined, LinkOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
-import { formatGatewayClaudeModels } from '../../services/webConfigGatewayImport';
-import type { ConfigValues, ImportedModelOptions, EasyPaperConfigValues, VSCodeAPI } from './types';
-
-const { Text } = Typography;
-
-export type WebImportGatewayProviderDraft = {
-  name: string;
-  baseUrl: string;
-  apiKey: string;
-  apiKind?: 'anthropic' | 'openai';
-  model?: string;
-  codexModel?: string;
-  sonnetModel?: string;
-  opusModel?: string;
-  fableModel?: string;
-  haikuModel?: string;
-  declareSonnet1m?: boolean;
-  declareOpus1m?: boolean;
-  declareFable1m?: boolean;
-  codexEnable1m?: boolean;
-};
-
-export type WebImportCliTargets = { claude: boolean; codex: boolean };
+import type { WebImportGatewayProviderDraft } from '../../services/webConfigGatewayImport';
+import type { ConfigValues, WebImportTargets, EasyPaperConfigValues, VSCodeAPI } from './types';
 
 export type DeviceAuthState = {
   status: 'idle' | 'starting' | 'waiting' | 'polling' | 'failed';
@@ -33,16 +13,20 @@ export type DeviceAuthState = {
   verificationUri?: string;
   verificationUriComplete?: string;
   expiresIn?: number;
-  authPath?: string;
+  cached?: boolean;
 };
 
 export type PendingWebImport = {
   config?: Partial<ConfigValues>;
   easyPaperConfig?: Partial<EasyPaperConfigValues>;
-  gatewayProvider?: WebImportGatewayProviderDraft;
-  gatewayProviderHasApiKey?: boolean;
-  modelOptions?: ImportedModelOptions;
-  authPath?: string;
+  gatewayProvider: Omit<WebImportGatewayProviderDraft, 'apiKey' | 'webAccountRef'>;
+  gatewayExists?: boolean;
+  gatewayProxyTargets?: { claude: boolean; codex: boolean };
+  gatewayRepair?: boolean;
+  gatewayDuplicates?: number;
+  hasWorkspace: boolean;
+  existingFiles?: { simulation: boolean; paper: boolean };
+  substituted?: boolean;
 };
 
 type Props = {
@@ -53,7 +37,7 @@ type Props = {
   applying: boolean;
   onStart: () => void;
   onCancel: () => void;
-  onConfirm: (imported: PendingWebImport, targets: WebImportCliTargets) => void;
+  onConfirm: (targets: WebImportTargets) => void;
   onDismissConfirm: () => void;
   guided?: boolean;
 };
@@ -83,14 +67,72 @@ export function WebConfigImportPanel({
     }
   };
 
+  const { clients } = useAgentPreferences();
   const gateway = pendingImport?.gatewayProvider;
+  const canConfigureClaude = clients.includes('claude') && Boolean(gateway?.model);
+  const canConfigureCodex = clients.includes('codex') && Boolean(gateway?.codexModel);
 
-  const [targets, setTargets] = React.useState<WebImportCliTargets>({ claude: false, codex: false });
+  const hasWorkspace = Boolean(pendingImport?.hasWorkspace);
+  const gatewayExists = Boolean(pendingImport?.gatewayExists);
+  const repair = Boolean(pendingImport?.gatewayRepair);
+  const duplicates = pendingImport?.gatewayDuplicates ?? 0;
+  const defaultTargets = React.useMemo<WebImportTargets>(() => ({
+    gateway: guided && !gatewayExists && !repair,
+    simulation: guided && hasWorkspace,
+    paper: guided && hasWorkspace,
+    claude: false,
+    codex: false,
+  }), [guided, hasWorkspace, gatewayExists, repair]);
+  const [overwrite, setOverwrite] = React.useState(false);
+  const [choices, setChoices] = React.useState(defaultTargets);
   React.useEffect(() => {
-    setTargets({ claude: false, codex: false });
-  }, [pendingImport]);
+    setOverwrite(false);
+    setChoices(defaultTargets);
+  }, [pendingImport, defaultTargets]);
 
-  const handleApply = () => { if (pendingImport) { onConfirm(pendingImport, targets); } };
+  // Selecting a CLI also saves its provider. Keep the user's own provider choice separate.
+  const claude = canConfigureClaude && choices.claude;
+  const codex = canConfigureCodex && choices.codex;
+  const proxy = (claude && pendingImport?.gatewayProxyTargets?.claude) ||
+    (codex && pendingImport?.gatewayProxyTargets?.codex);
+  const merge = gatewayExists && duplicates > 0 && choices.gateway;
+  const targets = {
+    ...choices, gateway: (!gatewayExists && choices.gateway) || merge || claude || codex, claude, codex,
+    ...(merge && { mergeDuplicates: true }),
+  };
+  const label = (name: string) => t('configPage.webImport.' + name);
+  const config = pendingImport?.config;
+  const paper = pendingImport?.easyPaperConfig;
+  const existing = pendingImport?.existingFiles;
+  const files = [targets.simulation && existing?.simulation && '.env',
+    targets.paper && existing?.paper && 'easypaper_config.yaml'].filter(Boolean);
+  const selected = targets.gateway || targets.simulation || targets.paper;
+  const confirmLabel = guided && files.length ? 'confirmUpdate' : 'confirmApply';
+
+  const roles = [
+    ['Sonnet', gateway?.sonnetModel],
+    ['Opus', gateway?.opusModel],
+    ['Fable', gateway?.fableModel],
+    ['Haiku', gateway?.haikuModel],
+  ];
+  const rows = [
+    { key: 'gateway', choice: repair ? 'repairGateway' : 'sectionGateway', available: Boolean(gateway),
+      detail: gateway?.name, fields: [[label('gatewayAddress'), gateway?.baseUrl]] },
+    { key: 'claude', choice: 'applyClaude', available: canConfigureClaude,
+      detail: gateway?.model, fields: roles },
+    { key: 'codex', choice: 'applyCodex', available: canConfigureCodex,
+      detail: gateway?.codexModel, fields: [[label('contextWindow'), gateway?.codexContextWindow?.toLocaleString()]] },
+    { key: 'simulation', choice: 'sectionSimulation', available: pendingImport?.hasWorkspace,
+      detail: config?.llmModel, fields: [
+        ['Coder', config?.coderLlmModel],
+        [label('embedding'), config?.embeddingModel
+          ? [config.embeddingModel, config.embeddingDims].filter(Boolean).join(' · ')
+          : label('skipVector')],
+        [label('search'), config?.literatureSearchMcpUrl || label('included')],
+      ] },
+    { key: 'paper', choice: 'sectionEasyPaper', available: pendingImport?.hasWorkspace,
+      detail: paper?.llmModelName, fields: [[label('vision'), paper?.vlmModel || label('visionOff')]] },
+  ] as const;
 
   return (
     <>
@@ -99,106 +141,78 @@ export function WebConfigImportPanel({
         width={660}
         centered
         open={Boolean(pendingImport)}
-        title={t('configPage.webImport.confirmTitle')}
-        okText={t('configPage.webImport.confirmApply')}
-        cancelText={t('configPage.webImport.confirmCancel')}
+        destroyOnHidden
+        title={label('confirmTitle')}
+        okText={label(confirmLabel)}
+        cancelText={label('confirmCancel')}
         confirmLoading={applying}
         cancelButtonProps={{ disabled: applying }}
         closable={!applying}
         maskClosable={!applying}
-        onOk={handleApply}
+        okButtonProps={{ disabled: !selected || (!guided && files.length > 0 && !overwrite) }}
+        onOk={() => onConfirm(targets)}
         onCancel={onDismissConfirm}
       >
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-          <Text type="secondary">{t('configPage.webImport.confirmDesc')}</Text>
-          {gateway ? <Space direction="vertical" size={6}>
-            <Text strong>{t('configPage.webImport.applyTargets')}</Text>
-            <Checkbox disabled={applying} checked={targets.claude} onChange={(event) => setTargets((previous) => ({ ...previous, claude: event.target.checked }))}>{t('configPage.webImport.applyClaude')}</Checkbox>
-            <Checkbox disabled={applying} checked={targets.codex} onChange={(event) => setTargets((previous) => ({ ...previous, codex: event.target.checked }))}>{t('configPage.webImport.applyCodex')}</Checkbox>
-            <Text type="secondary" style={{ fontSize: 14 }}>{t('configPage.webImport.inventoryHint')}</Text>
-          </Space> : null}
-          <Text strong style={{ fontSize: 14 }}>
-            {t('configPage.webImport.sectionSimulation')}
-          </Text>
-          <Text>
-            {t('configPage.llm.apiBase')}: <code>{pendingImport?.config?.llmApiBase || '-'}</code>
-          </Text>
-          <Text>
-            {t('configPage.llm.modelName')}: <code>{pendingImport?.config?.llmModel || '-'}</code>
-          </Text>
-          <Text>
-            {t('configPage.llm.apiKey')}:{' '}
-            <code>{pendingImport?.config?.llmApiKey ? '********' : '-'}</code>
-          </Text>
-          {gateway ? (
-            <>
-              <Text strong style={{ fontSize: 14, marginTop: 4 }}>
-                {t('configPage.webImport.sectionGateway')}
-              </Text>
-              <Text>
-                {t('configPage.webImport.gatewayName')}: <code>{gateway.name}</code>
-              </Text>
-              <Text>
-                {t('configPage.llm.apiBase')}: <code>{gateway.baseUrl}</code>
-              </Text>
-              <Text>
-                {t('configPage.llm.modelName')}: <code>{gateway.model || '-'}</code>
-              </Text>
-              <Text>
-                {t('configPage.webImport.codexModel')}: <code>{gateway.codexModel || '-'}</code>
-              </Text>
-              <Text>
-                {t('configPage.llm.apiKey')}:{' '}
-                <code>
-                  {pendingImport?.gatewayProviderHasApiKey || pendingImport?.config?.llmApiKey
-                    ? '********'
-                    : '-'}
-                </code>
-              </Text>
-              <Text>
-                Sonnet / Opus / Fable / Haiku:{' '}
-                <code>{formatGatewayClaudeModels(gateway)}</code>
-              </Text>
-              {gateway.declareSonnet1m || gateway.declareOpus1m || gateway.declareFable1m ? (
-                <Text>
-                  Claude 1M:{' '}
-                  <code>
-                    {[
-                      gateway.declareSonnet1m ? 'Sonnet' : '',
-                      gateway.declareOpus1m ? 'Opus' : '',
-                      gateway.declareFable1m ? 'Fable' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || '-'}
-                  </code>
-                </Text>
-              ) : null}
-              {gateway.codexEnable1m ? (
-                <Text>
-                  Codex 1M: <code>{t('configPage.webImport.codex1mEnabled')}</code>
-                </Text>
-              ) : null}
-            </>
-          ) : null}
-          <Text strong style={{ fontSize: 14, marginTop: 4 }}>
-            {t('configPage.webImport.sectionEasyPaper')}
-          </Text>
-          <Text>
-            EasyPaper LLM: <code>{pendingImport?.easyPaperConfig?.llmModelName || '-'}</code>
-          </Text>
-          <Text>
-            EasyPaper VLM: <code>{pendingImport?.easyPaperConfig?.vlmModel || '-'}</code>
-          </Text>
-        </Space>
+        {!guided && (targets.simulation || targets.paper
+          ? <p>{label('confirmDesc')}</p>
+          : !proxy && !gatewayExists && (canConfigureClaude || canConfigureCodex) && <p>{label('gatewayHint')}</p>)}
+        {proxy && <p>{label('proxyHint')}</p>}
+        {pendingImport?.substituted && <Alert showIcon type="info" title={label('substituted')} />}
+        <ul className="as-import-summary">
+          {rows.map(({ key, choice, available, detail, fields }) => available && (
+            <li key={key} className="as-import-row">
+              <div className="as-import-heading">
+                {key === 'gateway' && gatewayExists ? (
+                  duplicates > 0 ? (
+                    <Checkbox disabled={applying} checked={merge}
+                      onChange={event => setChoices({ ...choices, gateway: event.target.checked })}>
+                      {t('configPage.webImport.mergeDuplicates', { count: duplicates })}
+                    </Checkbox>
+                  ) : <span><CheckCircleOutlined /> {label('gatewayExists')}</span>
+                ) : (
+                  <Checkbox
+                    disabled={applying}
+                    checked={targets[key]}
+                    onChange={event => {
+                      const checked = event.target.checked;
+                      if (key === 'simulation' || key === 'paper') { setOverwrite(false); }
+                      setChoices(prev => key === 'gateway' && !checked
+                        ? { ...prev, gateway: false, claude: false, codex: false }
+                        : { ...prev, [key]: checked });
+                    }}
+                  >
+                    {label(choice)}
+                  </Checkbox>
+                )}
+                {detail && <code>{detail}</code>}
+              </div>
+              <dl className="as-import-fields">
+                {fields.map(([field, value]) => value && (
+                  <div key={field}><dt>{field}</dt><dd><code>{value}</code></dd></div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+        {pendingImport && !pendingImport.hasWorkspace && <p>{label('noWorkspace')}</p>}
+        {files.length > 0 && (
+          <div className="as-import-overwrite">
+            {guided
+              ? t('configPage.webImport.updateFiles', { files: files.join(', ') })
+              : <Checkbox checked={overwrite} disabled={applying} onChange={e => setOverwrite(e.target.checked)}>
+                  {t('configPage.webImport.overwrite', { files: files.join(', ') })}
+                </Checkbox>}
+          </div>
+        )}
       </Modal>
 
-      <Tooltip title={deviceAuth.authPath ? t('configPage.webImport.cachedTooltip', { path: deviceAuth.authPath }) : undefined}>
+      <Tooltip title={deviceAuth.cached ? label('cachedTooltip') : undefined}>
         <Button
           type="text"
-          icon={deviceAuth.authPath ? <CheckCircleOutlined /> : <CloudDownloadOutlined />}
+          icon={deviceAuth.cached ? <CheckCircleOutlined /> : <CloudDownloadOutlined />}
           onClick={onStart}
         >
-          <span>{t('configPage.webImport.button')}{guided && <small>{t('configPage.setupGuide.webHint')}</small>}</span>
+          <span>{label(guided ? 'guidedButton' : 'button')}</span>
           {guided && <ArrowRightOutlined />}
         </Button>
       </Tooltip>

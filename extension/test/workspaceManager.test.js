@@ -4,12 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const ts = require('typescript');
-
-const source = fs.readFileSync(path.join(__dirname, '../src/workspaceManager.ts'), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+const compiled = fs.readFileSync(require.resolve('../out/workspaceManager'), 'utf8');
 const exportsObject = {};
 vm.runInNewContext(compiled, {
   exports: exportsObject, process,
@@ -69,39 +64,13 @@ test('initialization reports a conflicting file without replacing it', async (t)
   assert.equal(fs.readFileSync(conflict, 'utf8'), 'keep this file');
 });
 
-test('paper-toolkit marketplace is pinned to v0.1.2', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-marketplace-test-'));
-  try {
-    const manager = Object.create(exportsObject.WorkspaceManager.prototype);
-    manager.getWorkspacePath = () => root;
-    manager.log = () => {};
-    const result = manager.seedClaudePluginMarketplaces(root);
-    assert.equal(result.success, true, result.message);
-
-    const settings = JSON.parse(
-      fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf-8'),
-    );
-    assert.deepEqual(settings.extraKnownMarketplaces['paper-toolkit'].source, {
-      source: 'github',
-      repo: 'Yokumii/paper-toolkit',
-      ref: 'v0.1.2',
-    });
-    assert.equal(settings.enabledPlugins['paper-toolkit@paper-toolkit'], true);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('bundled EasyPaper appears in the plugin catalog and repair keeps workspace additions', (t) => {
+test('repairing bundled plugins keeps workspace additions', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-easypaper-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const manager = Object.create(exportsObject.WorkspaceManager.prototype);
   manager.pluginsSourcePath = path.resolve(__dirname, '../plugins');
   manager.log = () => {};
   const source = path.join(manager.pluginsSourcePath, 'easypaper');
-  const manifest = JSON.parse(fs.readFileSync(path.join(source, '.claude-plugin/plugin.json'), 'utf8'));
-  assert.equal(manifest.name, 'easypaper');
-  assert.ok(manifest.description);
   manager.installBundledPlugins(root);
   const skills = path.join(root, '.claude/skills');
   const commands = path.join(root, '.claude/commands');

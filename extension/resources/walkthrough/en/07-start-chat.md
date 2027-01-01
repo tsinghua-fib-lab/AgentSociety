@@ -1,12 +1,16 @@
 ## Start your first research chat
 
-[Open AI Chat](command:aiSocialScientist.openChat), choose a connected assistant and try this prompt.
+[Open AI Chat](command:aiSocialScientist.openChat) uses your preferred assistant. You can [choose a default](command:aiSocialScientist.selectAiChat) or [open Antigravity directly](command:aiSocialScientist.openAntigravityChat).
+
+If an assistant is missing, open **Tools** in the [Agent gateway](command:aiSocialScientist.openClaudeCodeConfig). Check that it is enabled and installed in the current environment.
+
+![Tools shows the switch, version and Open action for each assistant](../images/tools-en.png)
+
+If the project has a research topic, try this prompt.
 
 > Read TOPIC.md and propose one testable hypothesis. Make a table of the treatment, control, fixed conditions and measurements. Show me the plan and wait for my approval before running anything.
 
 For the commuter example, check that only the weather changes, that fares and distances stay fixed and that the plan explains how to measure the share of bus riders.
-
-![Start a chat](../images/gif/start-chat.gif)
 
 ### From research question to first draft
 

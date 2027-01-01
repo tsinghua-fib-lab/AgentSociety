@@ -5,12 +5,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { once } = require('node:events');
+const { Readable } = require('node:stream');
+const { remoteUsageUrl, parseRemoteUsage } = require('../out/shared/remoteGatewayUsage');
+const { readGatewayEvents, trackStreamUsage } = require('../out/services/gatewayEvents');
 const {
   inferApiKindFromBaseUrl,
 } = require('../out/aiCli/officialEndpoints');
-const {
-  isFiblabLlmBase,
-} = require('../out/services/webConfigGatewayImport');
+const { providerIdentity } = require('../out/aiCli/providerSetup');
 const {
   pythonHasAgentsociety2,
 } = require('../out/services/agentsocietyPythonResolver');
@@ -20,18 +22,15 @@ const {
 } = require('../out/aiCli/upstreamAuthHeaders');
 const {
   clampProviderRoleFlags,
-  countApiUpstreamsForRole,
   providerEligibleForRoleUpstream,
 } = require('../out/aiCli/providerAuth');
 const {
   aggregateUsage,
+  extractRequestId,
   extractTokenUsage,
   sanitizeUsageRecords,
 } = require('../out/services/gatewayUsageTracker');
-const {
-  calculateCost,
-  getModelPrice,
-} = require('../out/services/gatewayModelPricing');
+const { requestCost } = require('../out/shared/gatewayUsageSummary');
 const {
   parseLiteLlmPricing,
   parseOpenRouterPricing,
@@ -61,6 +60,14 @@ test('balance query detection respects disable and custom modes and exact offici
   assert.equal(detectUsageTemplate('https://api.deepseek.com/v1'), 'deepseek');
   assert.equal(detectUsageTemplate('https://api.deepseek.com/v1', { usageQuery: { mode: 'off' } }), null);
   assert.equal(detectUsageTemplate('https://relay.example/v1', { usageQuery: { mode: 'custom' } }), 'custom');
+  const fiblab = 'https://LLMAPI.fiblab.net:443/v1/';
+  assert.equal(detectUsageTemplate(fiblab, { usageQuery: { mode: 'auto' } }), 'litellm');
+  assert.equal(detectUsageTemplate(fiblab, { usageQuery: { mode: 'off' } }), null);
+  assert.equal(detectUsageTemplate(fiblab, { usageQuery: { mode: 'custom' } }), 'custom');
+  for (const url of ['http://llmapi.fiblab.net', 'https://llmapi.fiblab.net:8443', 'https://llmapi.fiblab.net.example.com',
+    'https://user@llmapi.fiblab.net', 'https://llmapi.fiblab.net/v1?key=x', 'https://other.example/llmapi.fiblab.net']) {
+    assert.equal(detectUsageTemplate(url), null);
+  }
   for (const url of ['http://api.deepseek.com', 'https://api.deepseek.com:8443', 'https://relay.deepseek.com', 'https://evil.example/deepseek.com']) {
     assert.equal(detectUsageTemplate(url), null);
   }
@@ -84,10 +91,41 @@ test('custom balances preserve zero, convert units and reject missing or invalid
   }
 });
 
-test('custom balance requests reuse provider auth, reject redirects and hide response error bodies', async (t) => {
+test('quota queries reject insecure hosts and embedded credentials', () => {
+  for (const url of ['http://remote.example/v1', 'http://localhost.example', 'https://user@remote.example', 'https://remote.example/?key=secret']) {
+    assert.throws(() => remoteUsageUrl(url, 'magpie'));
+  }
+});
+
+test('remote quotas separate cost and token windows and distinguish missing budgets from zero', () => {
+  const magpie = parseRemoteUsage('magpie', {
+    limited: true,
+    limits: [
+      { period: 'day', costLimit: 20, cost: 2.1, costLeft: 17.9 },
+      { period: 'week', tokenLimit: 100, tokens: 40, tokensLeft: 60 },
+    ],
+    issuerLimits: [{ costLimit: 5, cost: 5, spent: true }],
+  });
+  assert.equal(magpie.available, false);
+  assert.deepEqual(magpie.plans.map(plan => plan.remaining), ['17.9', '60', '0']);
+  const plan = parseRemoteUsage('litellm', { info: { spend: 3, max_budget: null } }).plans[0];
+  assert.equal(plan.remaining, '—');
+  assert.equal(plan.used, '3');
+  assert.equal(plan.unit, 'USD');
+  assert.throws(() => parseRemoteUsage('litellm', { info: { spend: null } }));
+});
+
+test('balance requests preserve paths and auth, reject redirects and hide account details', async (t) => {
   const paths = [];
   const upstream = http.createServer((req, res) => {
     paths.push(req.url);
+    if (req.url.startsWith('/lab/')) {
+      assert.equal(req.headers.authorization, 'Bearer test-secret');
+      const data = req.url.endsWith('/key/info')
+        ? { info: { spend: 2, max_budget: 10, user_id: 'private' } }
+        : { limited: true, limit: { period: 'month', tokenLimit: 42, tokens: 2 }, key: 'test-secret' };
+      return res.end(JSON.stringify(data));
+    }
     assert.equal(req.headers['x-api-key'], 'test-secret');
     if (req.url === '/redirect') { res.writeHead(302, { location: '/balance' }); res.end(); return; }
     if (req.url === '/error') { res.writeHead(403); res.end('test-secret private account details'); return; }
@@ -95,7 +133,8 @@ test('custom balance requests reuse provider auth, reject redirects and hide res
   });
   await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => upstream.close(resolve)));
-  const base = `http://127.0.0.1:${upstream.address().port}/v1`;
+  const origin = 'http://127.0.0.1:' + upstream.address().port;
+  const base = origin + '/v1';
   const options = { authHeaderMode: 'x-api-key', usageQuery: { mode: 'custom', path: '/balance', remainingPath: 'account.balance', unit: 'USD' } };
   const result = await queryProviderUsage(base, 'test-secret', options);
   assert.equal(result.ok, true);
@@ -107,41 +146,64 @@ test('custom balance requests reuse provider auth, reject redirects and hide res
     assert.equal(failure.fetchedAt, undefined);
     assert.ok(!JSON.stringify(failure).includes('test-secret'));
   }
-  assert.deepEqual(paths, ['/balance', '/redirect', '/error']);
+  for (const [mode, expected] of [['magpie', '40'], ['litellm', '8']]) {
+    const result = await queryProviderUsage(origin + '/lab/v1', 'test-secret', { usageQuery: { mode } });
+    assert.equal(result.plans[0].remaining, expected);
+    assert.doesNotMatch(JSON.stringify(result), /test-secret|private/);
+  }
+  assert.deepEqual(paths, ['/balance', '/redirect', '/error', '/lab/v1/magpie/limit', '/lab/key/info']);
 });
 
 test('provider balance refreshes merge in-flight requests and honor cache expiry and manual refresh', async (t) => {
   let now = 1000;
   t.mock.method(Date, 'now', () => now);
   const cache = new ProviderUsageCache();
-  let resolve, calls = 0;
-  const load = () => { calls++; return new Promise((done) => { resolve = done; }); };
-  const first = cache.query('provider-and-credentials', load);
-  const second = cache.query('provider-and-credentials', load, true);
-  assert.equal(calls, 1);
-  resolve({ ok: true, plans: [{ name: 'Account', remaining: '5' }] });
+  let calls = 0;
+  const load = async () => ({ ok: true, plans: [{ name: 'Account', remaining: String(++calls) }] });
+  const first = cache.query('account', load);
+  const second = cache.query('account', load, true);
   assert.deepEqual(await first, await second);
-  await cache.query('provider-and-credentials', load);
+  await cache.query('account', load);
   assert.equal(calls, 1);
-  const manual = cache.query('provider-and-credentials', load, true);
-  assert.equal(calls, 2); resolve({ ok: true }); await manual;
+  await cache.query('account', load, true);
+  assert.equal(calls, 2);
   now += 60_001;
-  const expired = cache.query('provider-and-credentials', load);
-  assert.equal(calls, 3); resolve({ ok: false, error: 'http_429' }); await expired;
-  const changed = cache.query('changed-credentials', load);
-  assert.equal(calls, 4); resolve({ ok: true }); await changed;
+  await cache.query('account', load);
+  assert.equal(calls, 3);
+  await cache.query('changed-credentials', load);
+  assert.equal(calls, 4);
 });
 
-test('DeepSeek balance queries use official API and retain currency and balance components', async (t) => {
+test('quota checks are bounded and a failed lookup releases its slot', async () => {
+  const cache = new ProviderUsageCache();
+  let active = 0, peak = 0;
+  const request = key => cache.query(key, async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (key === 'a') throw Error('offline');
+    return { ok: true };
+  });
+  const results = await Promise.allSettled(['a', 'b', 'c', 'd'].map(request));
+  assert.equal(peak, 3);
+  assert.deepEqual(results.map(result => result.status), ['rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
+  assert.equal((await cache.query('a', async () => ({ ok: true }))).ok, true);
+});
+
+test('automatic balance checks use provider endpoints, units and key budgets', async t => {
+  const responses = new Map([
+    ['https://api.deepseek.com/user/balance', { is_available: false,
+      balance_infos: [{ currency: 'CNY', total_balance: '0.00', granted_balance: '0.00', topped_up_balance: '0.00' }] }],
+    ['https://ai-gateway.vercel.sh/v1/credits', { balance: '0.00', total_used: '17.50' }],
+    ['https://llmapi.fiblab.net/key/info', { key: 'test-key', info: { spend: 12.5, max_budget: null } }],
+  ]);
   const https = require('node:https');
   const { EventEmitter } = require('node:events');
-  const { Readable } = require('node:stream');
   t.mock.method(https, 'request', (url, options, callback) => {
-    assert.equal(url.href, 'https://api.deepseek.com/user/balance');
     assert.equal(options.headers.Authorization, 'Bearer test-key');
     const request = new EventEmitter();
     request.end = () => queueMicrotask(() => {
-      const response = Readable.from([Buffer.from(JSON.stringify({ is_available: false, balance_infos: [{ currency: 'CNY', total_balance: '0.00', granted_balance: '0.00', topped_up_balance: '0.00' }] }))]);
+      const response = Readable.from([Buffer.from(JSON.stringify(responses.get(url.href)))]);
       response.statusCode = 200;
       response.once('end', () => request.emit('close'));
       callback(response);
@@ -155,6 +217,16 @@ test('DeepSeek balance queries use official API and retain currency and balance 
   assert.equal(result.plans[0].unit, 'CNY');
   assert.equal(result.plans[0].remaining, '0.00');
   assert.deepEqual(result.plans[0].details, [{ label: 'toppedUp', value: '0.00' }, { label: 'granted', value: '0.00' }]);
+  const vercel = await queryProviderUsage('https://ai-gateway.vercel.sh/claude-code', 'test-key');
+  assert.deepEqual(vercel.plans, [{ name: 'Vercel AI Gateway', remaining: '0', used: '17.5', unit: 'USD' }]);
+  const usage = await queryProviderUsage('https://llmapi.fiblab.net/v1/', 'test-key');
+  assert.equal(usage.scope, 'key');
+  assert.deepEqual(usage.plans, [{ name: 'LiteLLM', remaining: '—', used: '12.5', unit: 'CNY' }]);
+  assert.doesNotMatch(JSON.stringify(usage), /test-key/);
+  responses.set('https://llmapi.fiblab.net/key/info', { info: { spend: 1, max_budget: 8 } });
+  const capped = await queryProviderUsage('https://llmapi.fiblab.net', 'test-key', { usageQuery: { mode: 'litellm' } });
+  assert.equal(capped.plans[0].unit, 'CNY');
+  assert.equal(capped.plans[0].remaining, '7');
 });
 
 test('URL classification only inspects parsed host and path components', () => {
@@ -164,8 +236,14 @@ test('URL classification only inspects parsed host and path components', () => {
   );
   assert.equal(inferApiKindFromBaseUrl('https://api.siliconflow.cn/v1'), 'openai');
   assert.equal(inferApiKindFromBaseUrl('https://llmapi.fiblab.net/v1'), 'openai');
-  assert.equal(isFiblabLlmBase('not-a-url-llmapi.fiblab.net'), false);
-  assert.equal(isFiblabLlmBase('https://llmapi.fiblab.net/v1'), true);
+  const provider = { name: 'Fiblab', authMode: 'api', apiKind: 'openai', apiKey: '' };
+  const identity = (baseUrl, source) => providerIdentity({ ...provider, baseUrl, source });
+  assert.deepEqual(identity('https://LLMAPI.fiblab.net:443/v1/'), { group: 'remote', brand: 'litellm' });
+  assert.equal(identity('https://llmapi.fiblab.net').group, 'remote');
+  assert.equal(identity('https://llmapi.fiblab.net.example.com').group, 'custom');
+  assert.equal(identity('https://example.com/llmapi.fiblab.net').group, 'custom');
+  assert.equal(identity('https://example.com/v1', 'web').group, 'remote');
+  assert.equal(identity('https://api.openai.com/v1', 'web').group, 'api');
 });
 
 test('Python discovery never evaluates configured paths in a shell', () => {
@@ -225,14 +303,12 @@ test('Codex role eligibility excludes Anthropic upstreams', () => {
 
   const clamped = clampProviderRoleFlags({
     ...anthropic,
-    failoverClaude: true,
-    failoverCodex: true,
+    failoverClaude: 1,
+    failoverCodex: 1,
   });
-  assert.equal(clamped.failoverClaude, true);
-  assert.equal(clamped.failoverCodex, false);
+  assert.equal(clamped.failoverClaude, 1);
+  assert.equal(clamped.failoverCodex, 0);
 
-  assert.equal(countApiUpstreamsForRole([anthropic, openai], 'claude'), 2);
-  assert.equal(countApiUpstreamsForRole([anthropic, openai], 'codex'), 1);
 });
 
 test('upstream URL joining does not double /v1', () => {
@@ -280,6 +356,16 @@ test('usage accounting requires an explicit claude/codex app', () => {
   assert.equal(agg.byApp.codex.requests, 1);
 });
 
+test('nonstandard cached prompt fields and response ids are normalized once', () => {
+  const usage = extractTokenUsage({
+    usage: { prompt_tokens: 25, prompt_cache_hit_tokens: 20, completion_tokens: 1 },
+  });
+  assert.equal(usage.cacheReadTokens, 20);
+  assert.equal(usage.inputTokens, 5);
+  assert.equal(extractRequestId({ response: { id: 'resp-1' } }), 'resp-1');
+  assert.equal(extractTokenUsage({ usage: { input_tokens: -1 } }), null);
+});
+
 test('OpenAI usage accounting keeps regular input, cache reads, and cache writes exclusive', () => {
   const usage = extractTokenUsage({
     model: 'gpt-5.5',
@@ -300,24 +386,16 @@ test('OpenAI usage accounting keeps regular input, cache reads, and cache writes
     serverToolUseTokens: 0,
     model: 'gpt-5.5',
   });
-  const cost = calculateCost(
-    usage.model,
-    usage.inputTokens,
-    usage.outputTokens,
-    usage.cacheReadTokens,
-    usage.cacheCreationTokens,
-    {
-      'gpt-5.5': {
-        inputPerMillion: 5,
-        outputPerMillion: 30,
-        cacheReadPerMillion: 0.5,
-        cacheCreationPerMillion: 6.25,
-      },
+  const cost = requestCost(usage, {
+    'gpt-5.5': {
+      inputPerMillion: 5,
+      outputPerMillion: 30,
+      cacheReadPerMillion: 0.5,
+      cacheCreationPerMillion: 6.25,
     },
-    { app: 'codex' },
-  );
+  });
   assert.ok(cost);
-  assert.ok(Math.abs(cost.total - 0.05075) < 1e-12);
+  assert.ok(Math.abs(cost.amount - 0.05075) < 1e-12);
 });
 
 test('cache-write lifetime buckets use separate standard and extended rates', () => {
@@ -339,24 +417,16 @@ test('cache-write lifetime buckets use separate standard and extended rates', ()
   assert.equal(usage.inputTokens, 1_000);
   assert.equal(usage.cacheCreationTokens, 7_000);
   assert.equal(usage.cacheCreationLongTokens, 4_000);
-  const cost = calculateCost(
-    usage.model,
-    usage.inputTokens,
-    usage.outputTokens,
-    usage.cacheReadTokens,
-    usage.cacheCreationTokens,
-    {
-      'test-model': {
-        inputPerMillion: 1,
-        outputPerMillion: 1,
-        cacheReadPerMillion: 0.1,
-        cacheCreationPerMillion: 1.25,
-        cacheCreationLongPerMillion: 2.5,
-      },
+  const cost = requestCost(usage, {
+    'test-model': {
+      inputPerMillion: 1,
+      outputPerMillion: 1,
+      cacheReadPerMillion: 0.1,
+      cacheCreationPerMillion: 1.25,
+      cacheCreationLongPerMillion: 2.5,
     },
-    { cacheCreationLongTokens: usage.cacheCreationLongTokens },
-  );
-  assert.ok(Math.abs(cost.total - 0.01515) < 1e-12);
+  });
+  assert.ok(Math.abs(cost.amount - 0.01515) < 1e-12);
 
   const anthropic = extractTokenUsage({
     model: 'claude-sonnet-4-6',
@@ -384,31 +454,7 @@ test('upstream-reported cost is preserved and takes precedence over local estima
     },
   });
   assert.equal(usage.reportedCostUsd, 0.123456);
-  const cost = calculateCost(
-    usage.model,
-    usage.inputTokens,
-    usage.outputTokens,
-    usage.cacheReadTokens,
-    usage.cacheCreationTokens,
-    undefined,
-    { app: 'codex', reportedCostUsd: usage.reportedCostUsd },
-  );
-  assert.equal(cost.total, 0.123456);
-});
-
-test('built-in model pricing is exact, snapshot-aware, and never guesses unknown models', () => {
-  assert.deepEqual(getModelPrice('gpt-5.4-pro'), {
-    inputPerMillion: 30,
-    outputPerMillion: 180,
-  });
-  assert.deepEqual(getModelPrice('openai/gpt-6.1-sol-2026-09-29'), {
-    inputPerMillion: 2,
-    outputPerMillion: 10,
-    cacheReadPerMillion: 0.1,
-    cacheCreationPerMillion: 2.5,
-    cacheCreationLongPerMillion: 5,
-  });
-  assert.equal(getModelPrice('gpt-unknown-future'), null);
+  assert.deepEqual(requestCost(usage, {}), { source: 'reported', amount: 0.123456 });
 });
 
 test('remote pricing parsers retain cache-read and short/long cache-write rates', () => {
@@ -462,30 +508,20 @@ test('gateway strips hop-by-hop and connection-nominated response headers', () =
   });
 });
 
-test('gateway reuses one outbound proxy agent until proxy configuration changes', async () => {
-  const { AiCliGateway } = require('../out/services/aiCliGateway');
-  const gateway = new AiCliGateway();
-  gateway.configureOutboundProxy({ url: 'http://127.0.0.1:7890' });
-  const first = gateway.outboundAgent();
-  const second = gateway.outboundAgent();
-  assert.ok(first);
-  assert.equal(first, second);
-  gateway.configureOutboundProxy({ url: 'http://127.0.0.1:7891' });
-  assert.notEqual(gateway.outboundAgent(), first);
-  await gateway.stop();
-});
-
-test('gateway owns and releases reusable direct HTTP agents', async () => {
+test('gateway reuses connections until proxy changes or shutdown', async () => {
   const { AiCliGateway } = require('../out/services/aiCliGateway');
   const gateway = new AiCliGateway();
   const firstHttp = gateway.outboundAgent('http:');
-  const firstHttps = gateway.outboundAgent('https:');
   assert.equal(gateway.outboundAgent('http:'), firstHttp);
-  assert.equal(gateway.outboundAgent('https:'), firstHttps);
-  assert.notEqual(firstHttp, firstHttps);
+  gateway.configureOutboundProxy({ url: 'http://127.0.0.1:7890' });
+  const first = gateway.outboundAgent('https:');
+  assert.ok(first);
+  assert.equal(gateway.outboundAgent('https:'), first);
+  gateway.configureOutboundProxy({ url: 'http://127.0.0.1:7891' });
+  assert.notEqual(gateway.outboundAgent('https:'), first);
+  gateway.configureOutboundProxy(null);
   await gateway.stop();
   assert.notEqual(gateway.outboundAgent('http:'), firstHttp);
-  assert.notEqual(gateway.outboundAgent('https:'), firstHttps);
   await gateway.stop();
 });
 
@@ -494,7 +530,7 @@ test('concurrent gateway starts bind distinct ports and share a listener within 
   const gateways = Array.from({ length: 4 }, () => new AiCliGateway());
   t.after(() => Promise.all(gateways.map(gateway => gateway.stop())));
   const upstream = { baseUrl: 'https://example.test', apiKey: 'test', apiKind: 'anthropic' };
-  const results = await Promise.all(gateways.flatMap(gateway => [gateway.start(upstream), gateway.start(upstream)]));
+  const results = await Promise.all(gateways.flatMap(gateway => [gateway.start({ claude: [upstream], codex: [] }), gateway.start({ claude: [upstream], codex: [] })]));
   assert.equal(new Set(results.map(status => status.port)).size, gateways.length);
   for (let i = 0; i < results.length; i += 2) {
     assert.equal(results[i].port, results[i + 1].port);
@@ -514,11 +550,11 @@ test('gateway aborts the upstream request when the downstream client disconnects
   const { AiCliGateway } = require('../out/services/aiCliGateway');
   const gateway = new AiCliGateway(5_000);
   t.after(() => gateway.stop());
-  const status = await gateway.start({
+  const status = await gateway.start({ claude: [{
     baseUrl: `http://127.0.0.1:${upstreamPort}`,
     apiKey: 'test',
     apiKind: 'anthropic',
-  });
+  }], codex: [] });
   const request = http.request(`${status.baseUrl}/v1/messages`, {
     method: 'POST',
     agent: false,
@@ -543,11 +579,11 @@ test('gateway terminates an idle upstream request with a bounded 504 response', 
   const { AiCliGateway } = require('../out/services/aiCliGateway');
   const gateway = new AiCliGateway(50);
   t.after(() => gateway.stop());
-  const status = await gateway.start({
+  const status = await gateway.start({ claude: [{
     baseUrl: `http://127.0.0.1:${upstreamPort}`,
     apiKey: 'test',
     apiKind: 'anthropic',
-  });
+  }], codex: [] });
   const startedAt = Date.now();
   const result = await new Promise((resolve, reject) => {
     const request = http.request(`${status.baseUrl}/v1/messages`, {
@@ -587,11 +623,11 @@ test('gateway records the upstream response-cost header as authoritative USD cos
   const records = [];
   gateway.onUsage((record) => records.push(record));
   t.after(() => gateway.stop());
-  const status = await gateway.start({
+  const status = await gateway.start({ claude: [{
     baseUrl: `http://127.0.0.1:${upstreamPort}`,
     apiKey: 'test',
     apiKind: 'anthropic',
-  });
+  }], codex: [] });
   await new Promise((resolve, reject) => {
     const request = http.request(`${status.baseUrl}/v1/messages`, {
       method: 'POST',
@@ -611,33 +647,50 @@ test('gateway records the upstream response-cost header as authoritative USD cos
 test('gateway start keeps authHeaderMode on the primary upstream', async () => {
   const { AiCliGateway } = require('../out/services/aiCliGateway');
   const gateway = new AiCliGateway();
-  const status = await gateway.start({
+  const status = await gateway.start({ claude: [{
     baseUrl: 'https://api.anthropic.com',
     apiKey: 'sk-test',
     apiKind: 'anthropic',
     authHeaderMode: 'x-api-key',
-  });
+  }], codex: [] });
   assert.equal(status.running, true);
-  assert.equal(gateway.upstream.authHeaderMode, 'x-api-key');
+  assert.equal(gateway.routes.claude[0].authHeaderMode, 'x-api-key');
   await assert.rejects(
-    gateway.start({
+    gateway.start({ claude: [{
       baseUrl: status.baseUrl,
       apiKey: 'loop',
       apiKind: 'anthropic',
-    }),
+    }], codex: [] }),
     /gateway_upstream_points_to_itself/,
   );
   await gateway.stop();
 });
 
+test('separate SSE tokens and cost frames survive in either order', async () => {
+  const tokens = { model: 'lab', id: 'chat-1', usage: { prompt_tokens: 12, completion_tokens: 2 } };
+  const price = { usage: { cost: 0 } };
+  for (const events of [
+    [tokens, price],
+    [price, tokens],
+  ]) {
+    const stream = Readable.from(
+      events.map((event) => Buffer.from('data: ' + JSON.stringify(event) + '\n\n'))
+    );
+    const result = trackStreamUsage(stream);
+    await once(stream, 'end');
+    assert.equal(result.usage.reportedCostUsd, 0);
+    assert.equal(result.usage.inputTokens, 12);
+    assert.equal(result.requestId, 'chat-1');
+    assert.equal(result.usage.model, 'lab');
+  }
+});
+
 test('stream events preserve split UTF-8 and accept CRLF, multiline data and a trailing event', async () => {
-  const { Readable } = require('node:stream');
-  const { readGatewayEvents } = require('../out/services/gatewayEvents');
   const messages = [];
   const input = Buffer.from('event: part\r\ndata: {"text":\r\ndata: "实验🌏"}\r\n\r\ndata: bad\n\ndata: {"last":true}');
   const source = Readable.from([...input].map(b => Buffer.from([b])));
   readGatewayEvents(source, (data, event) => messages.push([data, event]));
-  await require('node:events').once(source, 'end');
+  await once(source, 'end');
   assert.deepEqual(messages, [[{ text: '实验🌏' }, 'part'], [{ last: true }, '']]);
 });
 
@@ -659,9 +712,9 @@ test('gateway accounts for input and final cumulative output after a long stream
   const records = [];
   gateway.onUsage(record => records.push(record));
   t.after(async () => { await gateway.stop(); upstream.close(); });
-  const status = await gateway.start({
+  const status = await gateway.start({ claude: [{
     baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test', apiKind: 'anthropic',
-  });
+  }], codex: [] });
   const response = await fetch(status.baseUrl + '/v1/messages', {
     method: 'POST', body: JSON.stringify({ model: 'a', stream: true, messages: [] }),
     headers: { ...gatewayJsonHeaders, authorization: 'Bearer ' + require('../out/services/aiCliGatewayUpstream').getOrCreateGatewayAuthToken() },
@@ -673,12 +726,10 @@ test('gateway accounts for input and final cumulative output after a long stream
 });
 
 test('an upstream omitting blank event separators still delivers each JSON frame once', async () => {
-  const { Readable } = require('node:stream');
-  const { readGatewayEvents } = require('../out/services/gatewayEvents');
   const frames = [];
   const source = Readable.from([Buffer.from('data: {"part":1}\ndata: {"part":2}\ndata: [DONE]\n')]);
   readGatewayEvents(source, data => frames.push(data.part));
-  await require('node:events').once(source, 'end');
+  await once(source, 'end');
   assert.deepEqual(frames, [1, 2]);
 });
 
@@ -709,8 +760,7 @@ test('protocol bridges account for the original charge, cache and request ID exa
     baseUrl: 'http://127.0.0.1:' + upstream.address().port, apiKey: 'test',
     apiKind: 'openai', codexApiFormat: 'openai_chat',
   };
-  const status = await gateway.start(config);
-  gateway.setOpenaiUpstream(config);
+  const status = await gateway.start({ claude: [config], codex: [config] });
   for (const route of ['responses', 'messages']) {
     for (const stream of [true, false]) {
       const input = route === 'responses' ? { input: 'Hi' } : { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 40 };
@@ -755,7 +805,7 @@ test('Claude role IDs and configured targets reach the same upstream and usage r
       codexApiFormat: apiKind === 'openai' ? 'openai_chat' : undefined,
       model: 'glm-5.2', sonnetModel: 'glm-5.2', haikuModel: 'deepseek-v4-flash',
     };
-    const status = await gateway.start(config);
+    const status = await gateway.start({ claude: [config], codex: [] });
     try {
       const headers = { ...gatewayJsonHeaders, 'x-api-key': getOrCreateGatewayAuthToken() };
       const catalog = await (await fetch(status.baseUrl + '/v1/models', { headers })).json();

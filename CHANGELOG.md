@@ -14,6 +14,24 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Security
+
+- 前端与插件的开发工具升级 minimatch，修复处理复杂文件匹配规则时可能长时间占用 CPU 的问题（[GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)）。
+
+### Changed
+
+- Agent 网关、快速入门和 AI 对话共用助手启用名单。Claude Code、Codex 和 Antigravity 可分别安装、检查更新和启停。只使用助手时，可跳过仿真配置。配置向导支持复用已验证的连接，插件配色支持取色和 HEX 输入。
+- 供应商按助手和接入方式分组，可搜索名称、套餐或域名。新增 OpenRouter、Vercel AI Gateway、硅基流动、Magpie 和 LiteLLM 等预设。选择需要协议转换的 API 时，界面会标明并自动开启本地代理。官方订阅继续直连，临时使用 API 后可关闭代理恢复原配置。
+- Claude Code 和 Codex 可分别设置备用线路和故障转移顺序。限流、余额不足或认证失败时停止请求。复用请求解析结果，减少大请求的转发延迟。
+- 用量统计支持补录 Codex 直连会话，并按增量记录插件新开的 Antigravity 会话。按时间窗口匹配重复记录，保留请求 ID 和跨日修正。并发读取会话，增量刷新时跳过未变化的明细。
+- 余额、远程密钥额度和订阅限额可单独查询。Antigravity 支持 Google 登录和独立的 Gemini API 会话。已保存的密钥留在扩展端。
+- 前端和插件的回放地图升级至 deck.gl 10，适配 React 新版底图接口。同步更新问卷编辑与预览组件、MobX 绑定、代理依赖和开发工具。
+
+### Fixed
+
+- Fiblab 网关的人民币费用与美元费用分别显示。相同模型按来源匹配单价，人民币费用不计入美元预算，混合币种不再合并估算。保留余额的小数精度。
+- 配置页的后端链接直接打开 API 文档，兼容带路径前缀或末尾斜杠的服务地址。
+
 ## [2.13.0] - 2026-12-27
 
 - **agentsociety2** `2.13.0` · **extension** `1.11.0` · 标签 `agentsociety2-v2.13.0`

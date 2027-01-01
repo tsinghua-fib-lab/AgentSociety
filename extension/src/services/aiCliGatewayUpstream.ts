@@ -1,10 +1,14 @@
+import * as crypto from 'node:crypto';
+import { normalizeProviderBaseUrl, versionedProviderBaseUrl, type AiCliApiKind } from '../aiCli/providerBaseUrl';
+import type { CodexWireHint } from '../aiCli/providerPresets';
 import type { AiCliAuthHeaderMode } from '../aiCli/upstreamAuthHeaders';
 
 export type AiCliGatewayUpstream = {
   baseUrl: string;
   apiKey: string;
   providerName?: string;
-  apiKind?: 'anthropic' | 'openai';
+  providerId?: string;
+  apiKind?: AiCliApiKind;
   /** Outbound auth header strategy; omitted/`auto` keeps historical host-based behavior. */
   authHeaderMode?: AiCliAuthHeaderMode;
   model?: string;
@@ -19,19 +23,12 @@ export type AiCliGatewayUpstream = {
   declareSonnet1m?: boolean;
   declareOpus1m?: boolean;
   declareFable1m?: boolean;
-  codexApiFormat?: 'openai_responses' | 'openai_chat';
+  codexApiFormat?: CodexWireHint;
   codexModel?: string;
   codexEnable1m?: boolean;
   codexContextWindow?: number;
   codexAutoCompactLimit?: number;
 };
-
-export const AI_CLI_GATEWAY_PLACEHOLDER_TOKEN = 'agentsociety-gateway';
-
-// 2026-11-06 二轮审计修复:网关本地令牌。原静态占位串写在 CLI 配置里,
-// 等于零认证——任意本机进程/网页(经 rebinding)都可白嫖用户 LLM key。
-// 每个扩展宿主进程生成令牌;应用 CLI 配置时刷新,网关逐请求校验。
-import * as crypto from 'crypto';
 
 let _gatewayAuthToken: string | null = null;
 
@@ -50,10 +47,6 @@ export function isValidGatewayAuthToken(candidate: unknown): boolean {
   const a = Buffer.from(candidate);
   const b = Buffer.from(expected);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-export function normalizeUpstreamBaseUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, '');
 }
 
 export function isLocalGatewayBaseUrl(baseUrl: string): boolean {
@@ -92,14 +85,10 @@ export function upstreamTargetsLocalGateway(baseUrl: string, port: number): bool
 }
 
 export function resolveUpstreamTargetUrl(upstreamBase: string, requestPath: string): string {
-  const base = normalizeUpstreamBaseUrl(upstreamBase);
   const rawPath = requestPath.startsWith('/') ? requestPath : `/${requestPath}`;
   const path = rawPath.startsWith('/claude/') ? rawPath.slice('/claude'.length) : rawPath;
-  if (base.endsWith('/v1') && path.startsWith('/v1/')) {
-    return `${base}${path.slice(3)}`;
+  if (path === '/v1' || path.startsWith('/v1/')) {
+    return versionedProviderBaseUrl(upstreamBase) + path.slice(3);
   }
-  if (base.endsWith('/v1') && path === '/v1') {
-    return base;
-  }
-  return `${base}${path}`;
+  return normalizeProviderBaseUrl(upstreamBase) + path;
 }

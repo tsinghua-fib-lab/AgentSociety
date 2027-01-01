@@ -1,0 +1,44 @@
+/* Local Lobe Icons (MIT, see NOTICE). Webpack inlines the SVGs. Monochrome marks follow the editor theme. */
+.as-brand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--brand-size, 18px);
+  height: var(--brand-size, 18px);
+  vertical-align: middle;
+  font-size: var(--brand-size, 18px);
+  color: var(--as-ink);
+  background: var(--brand-image, none) center / contain no-repeat;
+}
+.as-brand[data-brand=claudecode] { --brand-image: url('./logos/claudecode-color.svg'); }
+.as-brand[data-brand=codex] { --brand-image: url('./logos/codex-color.svg'); }
+.as-brand[data-brand=antigravity] { --brand-image: url('./logos/antigravity-color.svg'); }
+.as-brand[data-brand=openai] { background: currentColor; mask: url('./logos/openai.svg') center / contain no-repeat; }
+.as-brand[data-brand=anthropic] { --brand-image: url('./logos/claude-color.svg'); }
+.as-brand[data-brand=gemini] { --brand-image: url('./logos/gemini-color.svg'); }
+.as-brand[data-brand=deepseek] { --brand-image: url('./logos/deepseek-color.svg'); }
+.as-brand[data-brand=vercel] { background: currentColor; clip-path: polygon(50% 6%, 100% 94%, 0 94%); }
+.as-brand[data-brand=openrouter] { background: currentColor; mask: url('./logos/openrouter.svg') center / contain no-repeat; }
+.as-brand[data-brand=bailian],
+.as-brand[data-brand=bailianCoding] { --brand-image: url('./logos/bailian-color.svg'); }
+.as-brand[data-brand=mistral] { --brand-image: url('./logos/mistral-color.svg'); }
+.as-brand[data-brand=kimi] { background: currentColor; mask: url('./logos/kimi.svg') center / contain no-repeat; }
+.as-brand[data-brand=moonshot] { background: currentColor; mask: url('./logos/moonshot.svg') center / contain no-repeat; }
+.as-brand[data-brand=minimax],
+.as-brand[data-brand=minimaxEn] { --brand-image: url('./logos/minimax-color.svg'); }
+.as-brand[data-brand=bigmodel] { --brand-image: url('./logos/zhipu-color.svg'); }
+.as-brand[data-brand=zhipuEn] { background: currentColor; mask: url('./logos/zai.svg') center / contain no-repeat; }
+.as-brand[data-brand=volcengine] { --brand-image: url('./logos/volcengine-color.svg'); }
+.as-brand[data-brand=byteplus] { --brand-image: url('./logos/bytedance-color.svg'); }
+.as-brand[data-brand=doubaoSeed] { --brand-image: url('./logos/doubao-color.svg'); }
+.as-brand[data-brand=mimo],
+.as-brand[data-brand=mimoTokenPlan] { background: currentColor; mask: url('./logos/xiaomimimo.svg') center / contain no-repeat; }
+.as-brand[data-brand=longcat] { --brand-image: url('./logos/longcat-color.svg'); }
+.as-brand[data-brand=stepfunClaude],
+.as-brand[data-brand=stepfunClaudeEn] { --brand-image: url('./logos/stepfun-color.svg'); }
+.as-brand[data-brand=bailing] { --brand-image: url('./logos/ling-color.svg'); }
+.as-brand[data-brand=qianfan] { --brand-image: url('./logos/baidu-color.svg'); }
+.as-brand[data-brand=xaiClaude] { background: currentColor; mask: url('./logos/xai.svg') center / contain no-repeat; }
+.as-brand[data-brand=siliconflow] { --brand-image: url('./logos/siliconcloud-color.svg'); }
+.as-brand[data-brand=groq] { background: currentColor; mask: url('./logos/groq.svg') center / contain no-repeat; }
+.as-brand[data-brand=together] { --brand-image: url('./logos/together-color.svg'); }

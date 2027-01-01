@@ -1,23 +1,20 @@
+import pLimit from 'p-limit';
+import { parseRemoteUsage, remoteUsageUrl } from '../shared/remoteGatewayUsage';
+import { isFiblabUpstream } from '../shared/gatewayModelPricing';
 import * as https from 'https';
 import * as http from 'http';
-import { createHmac } from 'crypto';
+export { gatewayCacheKey as providerUsageCacheKey } from './gatewayIdentity';
 import { URL } from 'url';
-import { readCodexSubscriptionSession } from './codexSettings';
+import { readCodexLimits } from './codexLimits';
 import { applyUpstreamAuthHeaders, type AiCliAuthHeaderMode } from '../aiCli/upstreamAuthHeaders';
 import { createOutboundProxyAgent, type OutboundProxyConfig } from './gatewayOutboundProxy';
-import { customUsageUrl, detectUsageTemplate, parseCustomUsage, type ProviderUsageOptions, type ProviderUsagePlan, type ProviderUsageResult } from '../shared/providerUsage';
+import { customUsageUrl, detectUsageTemplate, parseCustomUsage, readUsageNumber, type ProviderUsageOptions, type ProviderUsagePlan, type ProviderUsageResult } from '../shared/providerUsage';
 export { supportsProviderUsageQuery } from '../shared/providerUsage';
 export type { ProviderUsagePlan, ProviderUsageResult } from '../shared/providerUsage';
 
 type UsageFetcher = (url: string, headers: Record<string, string>) => Promise<unknown>;
 
 const USAGE_TIMEOUT_MS = 12_000;
-
-/** Opaque, process-local cache identity; credentials key the MAC, metadata is its message. */
-export function providerUsageCacheKey(secret: Buffer, credentials: unknown, metadata: unknown): string {
-  const key = JSON.stringify([secret.toString('hex'), credentials]);
-  return createHmac('sha256', key).update(JSON.stringify(metadata)).digest('hex');
-}
 
 function fetchJson(url: string, headers: Record<string, string>, proxy?: OutboundProxyConfig | null): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -207,102 +204,10 @@ async function querySiliconFlow(apiKey: string, request: UsageFetcher): Promise<
   };
 }
 
-type RateLimitWindowPayload = {
-  used_percent?: number;
-  limit_window_seconds?: number;
-  reset_at?: number;
-};
-
-function windowLabel(seconds: number | undefined, fallback: string): string {
-  if (seconds === undefined || seconds <= 0) {
-    return fallback;
-  }
-  const minutes = Math.round(seconds / 60);
-  if (minutes >= 24 * 60) {
-    return `${Math.round(minutes / (24 * 60))} 天窗口`;
-  }
-  if (minutes >= 60) {
-    return `${Math.round(minutes / 60)} 小时窗口`;
-  }
-  return `${minutes} 分钟窗口`;
-}
-
-function formatRateLimitWindow(
-  window: RateLimitWindowPayload | null | undefined,
-  fallbackName: string
-): ProviderUsagePlan | null {
-  if (!window || window.used_percent === undefined || !Number.isFinite(window.used_percent)) {
-    return null;
-  }
-  const used = Math.max(0, Math.min(100, window.used_percent));
-  const remaining = Math.max(0, 100 - used);
-  const name = windowLabel(window.limit_window_seconds, fallbackName);
-  return {
-    name,
-    remaining: `${remaining.toFixed(0)}%`,
-    used: `${used.toFixed(0)}%`,
-    unit: '%',
-    remainingPercent: Math.min(100, remaining),
-    resetsAt: window.reset_at ? new Date(window.reset_at * 1000).toISOString() : undefined,
-  };
-}
-
-async function queryCodexSubscriptionUsage(request: UsageFetcher): Promise<ProviderUsageResult> {
-  const session = readCodexSubscriptionSession();
-  if (!session) {
-    return { ok: false, template: 'codex_subscription', error: 'codex_not_logged_in' };
-  }
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${session.accessToken}`,
-    Accept: 'application/json',
-    'User-Agent': 'codex-cli',
-  };
-  if (session.accountId) {
-    headers['ChatGPT-Account-Id'] = session.accountId;
-  }
-  const data = (await request('https://chatgpt.com/backend-api/wham/usage', headers)) as {
-    rate_limit?: {
-      primary_window?: RateLimitWindowPayload | null;
-      secondary_window?: RateLimitWindowPayload | null;
-    } | null;
-    additional_rate_limits?: Array<{
-      limit_name?: string | null;
-      rate_limit?: {
-        primary_window?: RateLimitWindowPayload | null;
-        secondary_window?: RateLimitWindowPayload | null;
-      } | null;
-    }> | null;
-  };
-  const primary = formatRateLimitWindow(data.rate_limit?.primary_window, '短期额度');
-  const secondary = formatRateLimitWindow(data.rate_limit?.secondary_window, '长期额度');
-  const plans = [primary, secondary].filter((p): p is ProviderUsagePlan => p !== null);
-  if (plans.length === 0) {
-    const codexExtra = data.additional_rate_limits?.find((item) => item.limit_name === 'codex');
-    const extraPrimary = formatRateLimitWindow(
-      codexExtra?.rate_limit?.primary_window,
-      'Codex 短期'
-    );
-    const extraSecondary = formatRateLimitWindow(
-      codexExtra?.rate_limit?.secondary_window,
-      'Codex 长期'
-    );
-    if (extraPrimary) {
-      plans.push(extraPrimary);
-    }
-    if (extraSecondary) {
-      plans.push(extraSecondary);
-    }
-  }
-  if (plans.length === 0) {
-    return { ok: false, template: 'codex_subscription', error: 'empty_quota' };
-  }
-  const summary = plans.map((p) => `${p.name} 余 ${p.remaining}`).join(' · ');
-  return { ok: true, template: 'codex_subscription', scope: 'quota', plans, summary };
-}
-
 export type ProviderUsageQueryOptions = ProviderUsageOptions & {
   authHeaderMode?: AiCliAuthHeaderMode;
   proxy?: OutboundProxyConfig | null;
+  proxyEnv?: Record<string, string>;
 };
 
 export async function queryProviderUsage(
@@ -318,8 +223,22 @@ export async function queryProviderUsage(
       case 'zhipu': result = await queryZhipu(apiKey, request); break;
       case 'deepseek': result = await queryDeepseek(apiKey, request); break;
       case 'openrouter': result = await queryOpenRouter(apiKey, request); break;
+      case 'vercel': {
+        const credits = await request('https://ai-gateway.vercel.sh/v1/credits', authHeader(apiKey));
+        const remaining = String(readUsageNumber(credits, 'balance'));
+        const used = String(readUsageNumber(credits, 'total_used'));
+        result = { ok: true, template, scope: 'balance', plans: [{ name: 'Vercel AI Gateway', remaining, used, unit: 'USD' }] };
+        break;
+      }
       case 'siliconflow': result = await querySiliconFlow(apiKey, request); break;
-      case 'codex_subscription': result = await queryCodexSubscriptionUsage(request); break;
+      case 'codex_subscription': result = await readCodexLimits(options?.proxyEnv); break;
+      case 'magpie':
+      case 'litellm': {
+        const url = remoteUsageUrl(baseUrl, template);
+        const data = await request(url, { ...authHeader(apiKey), Accept: 'application/json' });
+        result = parseRemoteUsage(template, data, isFiblabUpstream(url) ? 'CNY' : 'USD');
+        break;
+      }
       case 'custom': {
         const config = options!.usageQuery!;
         const url = customUsageUrl(baseUrl, config);
@@ -344,12 +263,15 @@ export class ProviderUsageCache {
   private readonly entries = new Map<string, { at: number; result: ProviderUsageResult }>();
   private readonly pending = new Map<string, Promise<ProviderUsageResult>>();
 
+  // Manual and automatic balance checks share the same host-side request limit.
+  private readonly schedule = pLimit(3);
+
   query(key: string, load: () => Promise<ProviderUsageResult>, force = false): Promise<ProviderUsageResult> {
     const pending = this.pending.get(key);
     if (pending) { return pending; }
     const cached = this.entries.get(key);
     if (!force && cached && Date.now() - cached.at < 60_000) { return Promise.resolve(cached.result); }
-    const task = load().then((result) => {
+    const task = this.schedule(load).then((result) => {
       this.entries.delete(key);
       if (this.entries.size >= 128) { this.entries.delete(this.entries.keys().next().value!); }
       this.entries.set(key, { at: Date.now(), result });

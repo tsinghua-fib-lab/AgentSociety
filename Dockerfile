@@ -4,13 +4,14 @@
 #
 #   extension-builder ──► vsix (changes every extension edit)
 #   node-cli          ──► global claude-code / codex (changes on npm package bumps)
+#   editor            ──► Coder web editor and Simplified Chinese VSIX
 #
-#   stage-2 foundation: apt, uv, coder user
-#   stage-2 static stacks: office document tools
-#   stage-2 locked deps: uv.lock / pyproject.toml
-#   stage-2 node COPY from node-cli
-#   stage-2 agentsociety2 source + editable install
-#   stage-2 vsix COPY  ◄── keep last
+#   runtime foundation: apt, uv, coder user
+#   runtime static stacks: office document tools
+#   runtime locked deps: uv.lock / pyproject.toml
+#   runtime node COPY from node-cli and editor COPY from editor
+#   runtime agentsociety2 source + editable install
+#   runtime vsix COPY  ◄── keep last
 #
 # BuildKit cache mounts (apt / uv / npm) avoid re-downloading on cache miss.
 
@@ -52,6 +53,23 @@ FROM node:22.23.1-bookworm AS node-cli
 
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g --registry=https://registry.npmmirror.com @anthropic-ai/claude-code@2.1.314 @openai/codex@0.166.0
+
+# Coder's linux/amd64 launcher uses these exact paths. Keep both assets outside
+# the user's home volume. Opening the web IDE installs the pack into that profile.
+FROM node:22.23.1-bookworm AS editor
+ARG TARGETARCH
+ADD --checksum=sha256:91df6a8166151ff511b353a9e6b55eb07ac510c72f22d1ec2b6283e97a3bdd1a https://github.com/coder/code-server/releases/download/v4.151.0/code-server-4.151.0-linux-amd64.tar.gz /tmp/editor.tgz
+RUN set -eu; \
+    mkdir /editor; \
+    if [ "$TARGETARCH" != amd64 ]; then exit 0; fi; \
+    mkdir /editor/code-server-4.151.0; \
+    tar -xzf /tmp/editor.tgz --strip-components=1 -C /editor/code-server-4.151.0; \
+    chmod -R a+rX /editor/code-server-4.151.0
+RUN set -eu; \
+    pack=MS-CEINTL.vscode-language-pack-zh-hans-1.148.0.vsix; \
+    curl -fsSL --proto '=https' --retry 3 --retry-all-errors --connect-timeout 15 --max-time 60 \
+      "https://open-vsx.org/api/MS-CEINTL/vscode-language-pack-zh-hans/1.148.0/file/$pack" -o "/editor/$pack"; \
+    echo "0db7bb48db19a3f2925d09071d69be612f9f395b6e06b61b69015fbfe11fc679  /editor/$pack" | sha256sum -c -
 
 # ================= Stage 2: Python runtime with extension =================
 FROM python:3.12
@@ -175,6 +193,8 @@ for (const name of ["@anthropic-ai/claude-code", "@openai/codex"]) {
   }
 }
 NODE
+
+COPY --from=editor /editor/ /opt/
 
 # ---- agentsociety2 source (editable, deps already present) ----
 COPY README.md LICENSE ./

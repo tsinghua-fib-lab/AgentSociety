@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Alert, Button, Collapse, Input, Modal, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Collapse, Input, Space, Spin, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, CopyOutlined, LinkOutlined, LoginOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { VSCodeAPI } from './types';
@@ -13,9 +13,8 @@ type LoginContext = {
   applying: boolean;
   onRefresh: () => void;
   openLogin: () => void;
+  loginSteps: React.ReactNode;
   useAccount: () => void;
-  toolTab: 'claude' | 'codex';
-  selectToolTab: (tab: 'claude' | 'codex') => void;
   networkRequested: boolean;
   completeNetworkRequest: () => void;
 };
@@ -41,14 +40,16 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
 }>) {
   const [state, setState] = React.useState<CodexDeviceLoginState>({ status: 'idle' });
   const [open, setOpen] = React.useState(false);
-  const [toolTab, setToolTab] = React.useState<'claude' | 'codex'>('claude');
   const [networkRequested, setNetworkRequested] = React.useState(false);
   const completeNetworkRequest = React.useCallback(() => setNetworkRequested(false), []);
-  const openNetworkOnClose = React.useRef(false);
   const [copied, setCopied] = React.useState<'code' | 'url' | null>(null);
   const [actionError, setActionError] = React.useState<'copy' | 'open' | null>(null);
   const pending = state.status === 'starting' || state.status === 'waiting';
   const authenticated = loggedIn || state.status === 'success';
+  const refresh = () => {
+    if (!open && state.status === 'success') { setState({ status: 'idle' }); }
+    onRefresh();
+  };
   React.useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.data?.command === 'codexDeviceLoginState') {
@@ -81,20 +82,10 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
     onOpenSettings(); setOpen(true);
     if (!pending) { send('start'); }
   };
-  const selectToolTab = (tab: 'claude' | 'codex') => { onOpenSettings(); setToolTab(tab); };
-  return (
-    <LoginContext.Provider value={{ state, pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount, toolTab, selectToolTab, networkRequested, completeNetworkRequest }}>
-      {children}
-      <Modal title={t('claudeCodeConfig.deviceLoginStart')} open={open} onCancel={close} maskClosable={false} width={540}
-        afterClose={() => {
-          if (openNetworkOnClose.current) { openNetworkOnClose.current = false; setToolTab('codex'); onOpenSettings(); setNetworkRequested(true); }
-        }}
-        footer={<Space wrap>
-          <Button onClick={close}>{t(pending ? 'claudeCodeConfig.deviceLoginCancel' : 'claudeCodeConfig.deviceLoginClose')}</Button>
-          {state.status === 'error' || state.status === 'cancelled' ? <Button type="primary" onClick={() => send('start')}>{t('claudeCodeConfig.deviceLoginRetry')}</Button> : null}
-          {state.status === 'waiting' ? <Button type="primary" icon={<LinkOutlined />} onClick={() => send('copyAndOpen')}>{t('claudeCodeConfig.deviceLoginCopyOpen')}</Button> : null}
-          {state.status === 'success' && !usingAccount ? <Button type="primary" loading={applying} onClick={useAccount}>{t('claudeCodeConfig.deviceLoginUseAccount')}</Button> : null}
-        </Space>}>
+
+  const loginSteps = open && (
+      <section data-guide="account" className="as-device-login" aria-label={t('claudeCodeConfig.deviceLoginStart')}>
+        <strong>{t('claudeCodeConfig.deviceLoginStart')}</strong>
         {state.status === 'starting' ? (
           <div style={{ textAlign: 'center', padding: '32px 12px' }}>
             <Spin size="large" />
@@ -129,7 +120,7 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
             <Alert type="error" showIcon title={t(`claudeCodeConfig.deviceLoginErrors.${errorKey}`, { status: state.httpStatus })}
               description={t(`claudeCodeConfig.deviceLoginErrorHints.${errorKey}`)} />
             <Space wrap>
-              {networkError ? <Button onClick={() => { openNetworkOnClose.current = true; setOpen(false); }}>{t('claudeCodeConfig.deviceLoginNetworkSettings')}</Button> : null}
+              {networkError ? <Button onClick={() => { setOpen(false); setNetworkRequested(true); }}>{t('claudeCodeConfig.deviceLoginNetworkSettings')}</Button> : null}
               <Button type="link" style={{ paddingLeft: networkError ? undefined : 0 }} onClick={() => send('help')}>{t('claudeCodeConfig.deviceLoginHelp')}</Button>
             </Space>
             <Collapse ghost size="small" items={[{ key: 'details', label: t('claudeCodeConfig.deviceLoginDetails'), children: (
@@ -142,37 +133,49 @@ export function CodexDeviceLoginProvider({ t, vscode, loggedIn, usingAccount, on
           </Space>
         ) : null}
         <Typography.Paragraph type="secondary" style={{ marginTop: 20, marginBottom: 0, fontSize: 12 }}>{t('claudeCodeConfig.deviceLoginHint')}</Typography.Paragraph>
-      </Modal>
+        <Space wrap style={{ marginTop: 12 }}>
+          <Button onClick={close}>{t(pending ? 'claudeCodeConfig.deviceLoginCancel' : 'claudeCodeConfig.deviceLoginClose')}</Button>
+          {state.status === 'error' || state.status === 'cancelled' ? <Button type="primary" onClick={() => send('start')}>{t('claudeCodeConfig.deviceLoginRetry')}</Button> : null}
+          {state.status === 'waiting' ? <Button type="primary" icon={<LinkOutlined />} onClick={() => send('copyAndOpen')}>{t('claudeCodeConfig.deviceLoginCopyOpen')}</Button> : null}
+          {state.status === 'success' && !usingAccount ? <Button type="primary" loading={applying} onClick={useAccount}>{t('claudeCodeConfig.deviceLoginUseAccount')}</Button> : null}
+        </Space>
+      </section>
+  );
+  return (
+    <LoginContext.Provider value={{ loginSteps, state, pending, authenticated, usingAccount, applying, onRefresh: refresh, openLogin, useAccount, networkRequested, completeNetworkRequest }}>
+      {children}
     </LoginContext.Provider>
   );
 }
 
-export function CodexDeviceLoginPanel({ t }: { t: TFunction }) {
-  const { pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
+export function CodexDeviceLoginPanel({ t, onAction, openBilling }: { t: TFunction; onAction?: () => void; openBilling?: () => void }) {
+  const { loginSteps, pending, authenticated, usingAccount, applying, onRefresh, openLogin, useAccount } = useCodexDeviceLogin();
+  if (loginSteps && !onAction) { return loginSteps; }
   const loginLabel = t(pending ? 'claudeCodeConfig.deviceLoginContinue' : authenticated ? 'claudeCodeConfig.deviceLoginAgain' : 'claudeCodeConfig.deviceLoginStart');
   return (
-    <section aria-label={t('claudeCodeConfig.codexAccountTitle')} style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--vscode-panel-border, #ddd)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+    <section data-guide="account" className="as-official-account" aria-label={t('claudeCodeConfig.codexAccountTitle')}>
+      <div>
         <Space wrap>
           <UserOutlined />
           <Typography.Text strong>{t('claudeCodeConfig.codexAccountTitle')}</Typography.Text>
           <Tag color={pending ? 'processing' : authenticated ? 'green' : 'default'} style={{ margin: 0 }}>
-            {t(pending ? 'claudeCodeConfig.deviceLoginInProgress' : authenticated ? 'claudeCodeConfig.codexOfficialLoginPresent' : 'claudeCodeConfig.codexOfficialLoginMissing')}
+            {t(pending ? 'claudeCodeConfig.deviceLoginInProgress' : authenticated ? usingAccount ? 'claudeCodeConfig.deviceLoginInUse' : 'claudeCodeConfig.codexOfficialLoginPresent' : 'claudeCodeConfig.codexOfficialLoginMissing')}
           </Tag>
-          {usingAccount && authenticated ? <Typography.Text type="secondary">{t('claudeCodeConfig.deviceLoginInUse')}</Typography.Text> : null}
+
         </Space>
         <Space wrap>
+          {openBilling && <Button type="link" size="small" icon={<LinkOutlined />} onClick={openBilling}>{t('agentHub.buy')}</Button>}
           {onRefresh ? <Button size="small" type="text" icon={<ReloadOutlined />} onClick={onRefresh} title={t('claudeCodeConfig.deviceLoginRefresh')} aria-label={t('claudeCodeConfig.deviceLoginRefresh')} /> : null}
-          {authenticated && !usingAccount ? <Button size="small" loading={applying} onClick={useAccount}>{t('claudeCodeConfig.deviceLoginUseAccount')}</Button> : null}
-          <Button size="small" type={authenticated ? 'default' : 'primary'} icon={<LoginOutlined />} style={{ width: 168 }} title={loginLabel} aria-label={loginLabel}
-            onClick={openLogin}>
+          {authenticated && !usingAccount ? <Button size="small" loading={applying} onClick={() => { onAction?.(); useAccount(); }}>{t('claudeCodeConfig.deviceLoginUseAccount')}</Button> : null}
+          <Button size="small" type={onAction && !authenticated ? 'primary' : 'link'} icon={<LoginOutlined />} title={loginLabel} aria-label={loginLabel}
+            onClick={() => { onAction?.(); openLogin(); }}>
             {loginLabel}
           </Button>
         </Space>
       </div>
-      <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+      {onAction && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
         {t('claudeCodeConfig.codexAccountHint')}
-      </Typography.Text>
+      </Typography.Text>}
     </section>
   );
 }

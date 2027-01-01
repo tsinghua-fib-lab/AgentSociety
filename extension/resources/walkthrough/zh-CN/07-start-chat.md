@@ -1,12 +1,16 @@
 ## 开始第一次研究对话
 
-[打开 AI 对话](command:aiSocialScientist.openChat)，选择已登录的助手，试着发送下面这段话。
+[打开 AI 对话](command:aiSocialScientist.openChat) 会使用默认助手。也可以[选择默认对话助手](command:aiSocialScientist.selectAiChat)，或者单独[打开 Antigravity 对话](command:aiSocialScientist.openAntigravityChat)。
+
+如果找不到助手，在 [Agent 网关](command:aiSocialScientist.openClaudeCodeConfig) 的 **工具管理** 中检查开关和安装状态。这里只显示当前运行环境的版本。
+
+![工具管理，按行启用、检查版本或打开助手](../images/tools-zh-CN.png)
+
+项目已有研究主题时，可以从这段话开始。
 
 > 阅读 TOPIC.md，提出一个可以验证的假设。用表格列出实验组、对照组、保持不变的条件和要记录的指标。先给我看方案，等我确认后再运行。
 
 以通勤问题为例，检查两组是否只改变了天气、票价和距离是否一致，以及助手如何计算乘公交的人数占比。如果缺少必要信息，请先补充研究问题。
-
-![开始对话](../images/gif/start-chat.gif)
 
 ### 从研究问题到论文初稿
 

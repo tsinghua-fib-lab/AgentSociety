@@ -1,7 +1,8 @@
 import { isOfficialOpenAiBaseUrl } from '../aiCli/officialEndpoints';
+import { FIBLAB_ORIGIN } from './gatewayModelPricing';
 
 export type ProviderUsageConfig = {
-  mode: 'auto' | 'off' | 'custom';
+  mode: 'auto' | 'off' | 'custom' | 'magpie' | 'litellm';
   /** A GET endpoint on the provider's own origin. */
   path?: string;
   remainingPath?: string;
@@ -19,6 +20,8 @@ export type ProviderUsagePlan = {
   unit?: string;
   remainingPercent?: number;
   resetsAt?: string;
+  window?: 'primary' | 'secondary';
+  windowMins?: number;
   details?: Array<{ label: string; value: string }>;
 };
 
@@ -46,19 +49,24 @@ const PROVIDER_HOSTS: Record<string, string> = {
   'deepseek.com': 'deepseek',
   'api.deepseek.com': 'deepseek',
   'openrouter.ai': 'openrouter',
+  'ai-gateway.vercel.sh': 'vercel',
   'siliconflow.cn': 'siliconflow',
   'api.siliconflow.cn': 'siliconflow',
 };
 
 export function detectUsageTemplate(baseUrl: string, options?: ProviderUsageOptions): string | null {
-  if (options?.usageQuery?.mode === 'off') { return null; }
-  if (options?.usageQuery?.mode === 'custom') { return 'custom'; }
-  if (options?.apiKind === 'openai' && options.authMode === 'subscription' && isOfficialOpenAiBaseUrl(baseUrl)) {
-    return 'codex_subscription';
+  const mode = options?.usageQuery?.mode;
+  if (mode === 'off') { return null; }
+  if (options?.authMode === 'subscription') {
+    return options.apiKind === 'openai' && isOfficialOpenAiBaseUrl(baseUrl) ? 'codex_subscription' : null;
   }
+  if (mode === 'magpie' || mode === 'litellm' || mode === 'custom') { return mode; }
   try {
     const url = new URL(baseUrl);
     if (url.protocol !== 'https:' || url.port || url.username || url.password) { return null; }
+    if (url.origin === FIBLAB_ORIGIN) {
+      return url.search || url.hash ? null : 'litellm';
+    }
     return PROVIDER_HOSTS[url.hostname.toLowerCase()] ?? null;
   } catch { return null; }
 }
@@ -79,7 +87,7 @@ export function customUsageUrl(baseUrl: string, config: ProviderUsageConfig): st
   return url.href;
 }
 
-function readNumber(body: unknown, path: string): number {
+export function readUsageNumber(body: unknown, path: string): number {
   let value = body;
   for (const part of path.split('.')) {
     if (!part || !value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, part)) {
@@ -98,9 +106,9 @@ export function parseCustomUsage(body: unknown, config: ProviderUsageConfig): Pr
   if (!config.remainingPath?.trim() || !Number.isFinite(divisor) || divisor <= 0) {
     throw new Error('invalid_usage_config');
   }
-  const remaining = readNumber(body, config.remainingPath.trim()) / divisor;
-  const used = config.usedPath?.trim() ? readNumber(body, config.usedPath.trim()) / divisor : undefined;
-  const total = config.totalPath?.trim() ? readNumber(body, config.totalPath.trim()) / divisor
+  const remaining = readUsageNumber(body, config.remainingPath.trim()) / divisor;
+  const used = config.usedPath?.trim() ? readUsageNumber(body, config.usedPath.trim()) / divisor : undefined;
+  const total = config.totalPath?.trim() ? readUsageNumber(body, config.totalPath.trim()) / divisor
     : used === undefined ? undefined : remaining + used;
   if (![remaining, used, total].every((value) => value === undefined || Number.isFinite(value))) {
     throw new Error('invalid_usage_response');

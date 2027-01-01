@@ -1,7 +1,7 @@
 import { accountingRecords, readHistory, type StoredUsage } from '../services/gatewayUsageHistory';
 import { selectAccountingUsageRecords, usageTime } from '../services/gatewayUsageTracker';
-import type { ModelPricingMap } from './gatewayModelPricing';
-import { localDateKey, requestCost } from './gatewayUsageSummary';
+import { isFiblabUpstream, type ModelPricingMap } from './gatewayModelPricing';
+import { localDateKey, usagePricer } from './gatewayUsageSummary';
 
 export type UsageBudget = { period: 'day' | 'month'; limitUsd: number };
 export type BudgetStatus = UsageBudget & {
@@ -27,19 +27,21 @@ export function budgetStatus(
   const start = new Date(now.getFullYear(), now.getMonth(), budget.period === 'day' ? now.getDate() : 1);
   const cycle = localDateKey(start);
   const history = readHistory(records);
+  const pricer = usagePricer(prices);
   let spent = 0;
   let missing = 0;
   // Match sessions before filtering, including requests spanning midnight.
   for (const record of selectAccountingUsageRecords(accountingRecords(history))) {
+    if (isFiblabUpstream(record.upstream)) { continue; }
     const time = usageTime(record.ts);
     if (!(time >= start.getTime() && time <= now.getTime())) { continue; }
-    const cost = requestCost(record, prices);
+    const cost = pricer.cost(record);
     if (cost) { spent += cost.amount; } else { missing++; }
   }
   const today = localDateKey(now);
-  for (const row of history.codex) {
-    if (row.day < cycle || row.day > today) { continue; }
-    const cost = requestCost(row, prices);
+  for (const row of history.totals) {
+    if (row.day < cycle || row.day > today || isFiblabUpstream(row.upstream)) { continue; }
+    const cost = pricer.cost(row);
     if (cost) { spent += cost.amount; } else { missing += row.count; }
   }
   // Avoid missing the exact threshold due to floating point summation.

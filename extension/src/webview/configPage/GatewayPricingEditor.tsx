@@ -1,4 +1,4 @@
-import { AutoComplete, Button, Form, InputNumber, Modal, Space, Table, Typography } from 'antd';
+import { AutoComplete, Button, Form, Grid, InputNumber, Space, Table, Typography } from 'antd';
 import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import { getModelPrice, lookupPricing, type PricingEditorState, type GatewayPrices, type ModelPrice, type ModelPricingMap } from './modelPricing';
@@ -27,10 +27,12 @@ type Props = {
  * never replace an in-progress edit or turn the entire catalog into overrides.
  */
 export function GatewayPricingEditor({ t, prices, models, onRefresh, onSave, state, refreshing, onClose }: Props) {
+  const compact = !Grid.useBreakpoint().sm;
   const [form] = Form.useForm<{ rows: Row[] }>();
   const rows = Object.entries(prices.custom).map(([model, price]) => ({ model, price }));
   const saving = state === 'saving';
   const drafts: Row[] = Form.useWatch('rows', form) ?? rows;
+  const yuan = Object.entries(prices.fiblab ?? {}).map(([model, price]) => ({ model, ...price }));
   const ids = [...new Set([...models, ...(prices.configured ?? []), ...Object.keys(prices.remote)])];
   const editing = new Set(drafts.map(row => row.model?.trim().toLowerCase()));
   const manual = Object.fromEntries(drafts.filter(row => row.model).map(row => [row.model, row.price]));
@@ -42,12 +44,26 @@ export function GatewayPricingEditor({ t, prices, models, onRefresh, onSave, sta
     return { model, price, source };
   });
   return (
-    <Modal
-      open width={780} title={t('claudeCodeConfig.usagePricingTitle')}
-      onCancel={saving ? undefined : onClose} onOk={() => form.submit()}
-      confirmLoading={saving} cancelButtonProps={{ disabled: saving }} closable={!saving}
-      okText={t('claudeCodeConfig.usagePricingSave')} cancelText={t('claudeCodeConfig.usageCancel')}
-    >
+    <section className="as-price-editor" aria-label={t('claudeCodeConfig.usagePricingTitle')}>
+      <div className="as-hub-line">
+        <strong>{t('claudeCodeConfig.usagePricingTitle')}</strong>
+        <Space>
+          <Button disabled={saving} onClick={onClose}>{t('claudeCodeConfig.usageCancel')}</Button>
+          <Button type="primary" loading={saving} onClick={() => form.submit()}>{t('claudeCodeConfig.usagePricingSave')}</Button>
+        </Space>
+      </div>
+      {yuan.length > 0 && (
+        <details style={{ marginBottom: 12 }}>
+          <summary style={{ cursor: 'pointer' }}>{t('claudeCodeConfig.usageYuanTable')}</summary>
+          <Table size="small" rowKey="model" dataSource={yuan} tableLayout="fixed" pagination={false}
+            columns={[
+              { title: t('claudeCodeConfig.usagePricingModel'), dataIndex: 'model', ellipsis: true },
+              ...fields.slice(0, 2).map(([field, label]) => ({
+                title: t('claudeCodeConfig.' + label), dataIndex: field, width: 84,
+              })),
+            ]} />
+        </details>
+      )}
       <Typography.Paragraph type="secondary">{t('claudeCodeConfig.usagePricingHint')}</Typography.Paragraph>
       {refreshing ? (
         <Typography.Paragraph role="status">{t('claudeCodeConfig.usagePriceRefreshing')}</Typography.Paragraph>
@@ -67,17 +83,32 @@ export function GatewayPricingEditor({ t, prices, models, onRefresh, onSave, sta
             <>
               {references.length > 0 && (
                 <Table
-                  size="small" rowKey="model" dataSource={references}
+                  size="small" rowKey="model" dataSource={references} tableLayout="fixed"
                   pagination={references.length > 5 ? { pageSize: 5, size: 'small' } : false}
                   style={{ marginBottom: 16 }}
                   columns={[
-                    { title: t('claudeCodeConfig.usagePricingModel'), dataIndex: 'model', ellipsis: true },
-                    { title: t('claudeCodeConfig.usagePriceSource'), width: 112,
-                      render: (_, row) => t('claudeCodeConfig.' + row.source) },
-                    ...fields.slice(0, 2).map(([field, label]) => ({
-                      title: t('claudeCodeConfig.' + label), width: 86,
-                      render: (_: unknown, row: typeof references[number]) => row.price?.[field] ?? '—',
-                    })),
+                    {
+                      title: t('claudeCodeConfig.usagePricingModel'),
+                      dataIndex: 'model',
+                      ellipsis: !compact,
+                      render: (model: string, row) => compact ? (
+                        <div className="as-compact-rate">
+                          <strong>{model}</strong>
+                          <div>{t('claudeCodeConfig.' + row.source)}</div>
+                          {row.price && fields.slice(0, 2).map(([field, label]) => (
+                            <span key={field}>{t('claudeCodeConfig.' + label)} {row.price?.[field] ?? '—'}</span>
+                          ))}
+                        </div>
+                      ) : model,
+                    },
+                    ...(compact ? [] : [
+                      { title: t('claudeCodeConfig.usagePriceSource'), width: 112,
+                        render: (_: unknown, row: typeof references[number]) => t('claudeCodeConfig.' + row.source) },
+                      ...fields.slice(0, 2).map(([field, label]) => ({
+                        title: t('claudeCodeConfig.' + label), width: 86,
+                        render: (_: unknown, row: typeof references[number]) => row.price?.[field] ?? '—',
+                      })),
+                    ]),
                     { width: 112, render: (_, { model, price }) => (
                       <Button size="small" onClick={() => add({ model, price: { ...price } })}>
                         {t(price ? 'claudeCodeConfig.usagePriceOverride' : 'claudeCodeConfig.usagePricingFix')}
@@ -145,6 +176,6 @@ export function GatewayPricingEditor({ t, prices, models, onRefresh, onSave, sta
         </Form.List>
       </Form>
       {state === 'failed' && <Typography.Text type="danger" role="alert">{t('claudeCodeConfig.usagePricingFailed')}</Typography.Text>}
-    </Modal>
+    </section>
   );
 }

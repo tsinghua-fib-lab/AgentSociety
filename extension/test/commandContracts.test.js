@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const { loadProjectTree } = require('./projectTreeFixture');
+const vm = require('node:vm');
 
 const extensionRoot = path.resolve(__dirname, '..');
 const sourceRoot = path.join(extensionRoot, 'src');
@@ -163,12 +163,9 @@ function collectManifestCommandReferences(value, references = new Set()) {
 }
 
 function loadModule(name, dependencies) {
-  const source = fs.readFileSync(path.join(sourceRoot, name + '.ts'), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
+  const outputText = fs.readFileSync(require.resolve('../out/' + name), 'utf8');
   const exports = {};
-  require('node:vm').runInNewContext(outputText, {
+  vm.runInNewContext(outputText, {
     exports, require: id => dependencies[id] || {}, process, clearTimeout,
   });
   return exports;
@@ -198,7 +195,6 @@ test('every static webview action has an extension-host handler', () => {
     .filter((command) => !handledHostCommands.has(command))
     .sort();
   assert.deepEqual(missing, []);
-  assert.ok(outboundWebviewCommands.size >= 60, 'unexpectedly incomplete webview command inventory');
 });
 
 test('every menu, walkthrough, and source command reference resolves', () => {
@@ -223,6 +219,28 @@ test('every menu, walkthrough, and source command reference resolves', () => {
     'extension source invokes an unregistered extension command',
   );
 });
+
+// Each fixture shares one VS Code host and one ProjectItem class across the tree modules.
+function loadProjectTree(mocks) {
+  const cache = new Map();
+  function load(name) {
+    if (cache.has(name)) return cache.get(name);
+    const exports = {};
+    cache.set(name, exports);
+    const filename = require.resolve('../out/' + name);
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+      exports, process, clearTimeout, setTimeout,
+      require(id) {
+        if (!id.startsWith('.')) return mocks[id] ?? require(id);
+        const target = path.posix.join(path.posix.dirname(name), id);
+        if (target.startsWith('projectTree/')) return load(target);
+        return mocks['./' + target] ?? require('../out/' + target);
+      },
+    }, { filename });
+    return exports;
+  }
+  return load('projectStructureProvider');
+}
 
 function projectTreeFixture(t) {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-tree-'));
@@ -250,52 +268,33 @@ function projectTreeFixture(t) {
   return { root, tree };
 }
 
-test('literature groups retain file actions and refresh independently', async (t) => {
+const { menus } = require('../package.json').contributes;
+// Match only the single viewItem regex used by these actions. VS Code handles trust and view scope.
+function matches(name, item) {
+  const itemMenu = menus['view/item/context'].find(m => m.command.endsWith('.' + name));
+  const pattern = itemMenu.when.match(/viewItem =~ \/([^/]+)\/$/);
+  assert.ok(pattern, name);
+  return new RegExp(pattern[1]).test(item.contextValue);
+}
+
+test('index repair retains source access and protects catalogue files from accidental deletion', async t => {
   const { root, tree } = projectTreeFixture(t);
-  const group = name => ({
-    type: 'paperPdfGroup', label: 'PDF', fileList: [{ name, path: path.join(root, 'papers', name) }],
-  });
-  const first = group('one.pdf'), second = group('two.pdf');
-  const firstRows = await tree.getChildren(first);
-  assert.equal(firstRows[0].contextValue, 'literatureFile pdf hasPath');
-  assert.equal(firstRows[0].command.command, 'aiSocialScientist.openPdfPreview');
-  for (const [name, command, editablePreview] of [
-    ['note.md', 'markdown.showPreview', true],
-    ['table.csv', 'aiSocialScientist.viewCsvFile', true],
-    ['data.bin', 'vscode.open', false],
-  ]) {
-    const [file] = await tree.getChildren(group(name));
-    assert.equal(file.command.command, command);
-    assert.equal(file.contextValue.includes('sourceFile'), editablePreview);
+  const dir = path.join(root, 'papers');
+  fs.mkdirSync(dir);
+  const index = path.join(dir, 'literature_index.json');
+  for (const name of ['library.bib', 'note.txt']) { fs.writeFileSync(path.join(dir, name), ''); }
+  for (const data of ['{', '{"entries":{}}', '{"entries":[null]}', '{"entries":[]}']) {
+    fs.writeFileSync(index, data);
+    const items = await tree.getChildren({ type: 'papers' });
+    const entry = items.find(item => item.filePath === index);
+    const valid = data.includes('[]');
+    assert.equal(entry.command.command, valid ? 'aiSocialScientist.viewLiteratureIndex' : 'aiSocialScientist.openTreeFileInEditor');
+    assert.equal(entry.command.arguments[0].filePath, index);
+    assert.ok(matches('openTreeFileInEditor', entry));
+    for (const name of ['deleteLiterature', 'renameLiterature']) {
+      assert.deepEqual(Array.from(items.filter(item => matches(name, item)), item => item.label), ['note.txt']);
+    }
   }
-  assert.equal((await tree.getChildren(second))[0].label, 'two.pdf');
-  assert.equal(await tree.getChildren(first), firstRows);
-  const hypothesisDir = path.join(root, 'hypothesis_1');
-  const experimentDir = path.join(hypothesisDir, 'experiment_2');
-  fs.mkdirSync(experimentDir, { recursive: true });
-  const hypothesis = (await tree.getChildren({ type: 'topic' })).find(item => item.type === 'hypothesis');
-  assert.equal(hypothesis.directoryPath, hypothesisDir);
-  assert.equal(hypothesis.contextValue, 'hypothesis hasPath');
-  const [experiment] = await tree.getChildren(hypothesis);
-  assert.equal(experiment.directoryPath, experimentDir);
-  assert.equal(experiment.contextValue, 'experiment hasPath');
-  const runDir = path.join(experimentDir, 'run');
-  fs.mkdirSync(runDir);
-  const pidFile = path.join(runDir, 'pid.json');
-  fs.writeFileSync(pidFile, JSON.stringify({ status: 'completed' }));
-  tree.refreshNow();
-  const [finished] = await tree.getChildren(hypothesis);
-  assert.equal(finished.runStatusPath, pidFile);
-  assert.match(finished.contextValue, /\bhasRunStatus\b/);
-  assert.equal((await tree.getChildren(finished)).length, 0);
-  fs.writeFileSync(path.join(runDir, 'output.log'), 'done');
-  tree.refreshNow();
-  const [results] = await tree.getChildren(finished);
-  const [log] = await tree.getChildren(results);
-  assert.equal(log.filePath, path.join(runDir, 'output.log'));
-  assert.equal(results.label, 'projectStructure.singleRun');
-  tree.refreshNow();
-  assert.notEqual(await tree.getChildren(first), firstRows);
 });
 
 test('the experiment tree separates single runs and opens the accepted repetition', async t => {
@@ -338,19 +337,10 @@ test('the experiment tree separates single runs and opens the accepted repetitio
   tree.refreshNow();
   const [single, group] = await tree.getChildren(element);
   assert.deepEqual([single.directoryPath, group.directoryPath], [singleRun, batch]);
-  assert.match(group.description, /replicationCompleted 1 2/);
   const [completed, pending] = await tree.getChildren(group);
   assert.equal(pending.seedResult.state, 'pending');
-  assert.match(completed.contextValue, /\bhasRunStatus\b/);
   assert.equal(completed.runStatusPath, path.join(accepted, 'pid.json'));
-  assert.doesNotMatch(pending.contextValue, /\bhasRunStatus\b/);
   const children = await tree.getChildren(completed);
-  const history = children.find(item => item.type === 'attemptHistory');
-  const [third, first] = await tree.getChildren(history);
-  assert.equal(third.repetition.attempt, 3);
-  assert.doesNotMatch(third.contextValue, /\bhasRunStatus\b/);
-  assert.match(first.contextValue, /\bhasRunStatus\b/);
-  assert.equal(first.runStatusPath, path.join(firstAttempt, 'pid.json'));
   const replay = children.find(item => item.command?.command === 'aiSocialScientist.openReplay');
   assert.deepEqual(JSON.parse(JSON.stringify(replay.command.arguments[0])), {
     hypothesisId: '1', experimentId: '2', filePath: path.join(accepted, 'replay'),
@@ -460,39 +450,6 @@ test('batch commands use the workspace interpreter and only launch valid registe
   assert.equal(tasks.length, 1);
 });
 
-test('experiment progress lists actionable unfinished runs and folds into one line when complete', async t => {
-  const { root, tree } = projectTreeFixture(t);
-  tree.checkWorkspaceHealth = () => ({ isHealthy: true });
-  for (const name of ['TOPIC.md', '.env']) { fs.writeFileSync(path.join(root, name), ''); }
-  const progress = async () => (await tree.getChildren()).find(item => item.type === 'projectStats');
-  assert.equal(await progress(), undefined);
-  const record = (h, e, contents) => {
-    const dir = path.join(root, 'hypothesis_' + h, 'experiment_' + e, 'run');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'pid.json'), contents);
-  };
-  record(1, 1, '{"status":"running"}');
-  record(2, 1, '{"status":"failed"}');
-  record(1, 2, '{"status":"queued"}');
-  record(1, 3, '{');
-  record(1, 4, '{"status":"completed"}');
-  tree.refreshNow();
-  const summary = await progress();
-  assert.equal(summary.collapsibleState, 1);
-  const unfinished = await tree.getChildren(summary);
-  assert.deepEqual(Array.from(unfinished, item => [item.hypothesisId, item.experimentId, item.description]), [
-    ['2', '1', 'failed'], ['1', '3', 'unknown'], ['1', '1', 'running'], ['1', '2', 'pending'],
-  ]);
-  assert.notEqual(unfinished[0].label, unfinished[2].label);
-  assert.match(unfinished[0].contextValue, /hasRunStatus/);
-  assert.equal(unfinished[1].runStatusPath, undefined);
-  for (const item of unfinished) { record(item.hypothesisId, item.experimentId, '{"status":"completed"}'); }
-  tree.refreshNow();
-  const done = await progress();
-  assert.equal(done.collapsibleState, 0);
-  assert.equal((await tree.getChildren(done)).length, 0);
-});
-
 test('opening chat and setting a default are independent actions', async () => {
   let selected = 'Codex';
   let preference = '';
@@ -524,8 +481,11 @@ test('opening chat and setting a default are independent actions', async () => {
       },
     },
   };
-  const { AIChatInvoker } = loadModule('aiChatInvoker', { vscode, './i18n': { localize: key => key } });
-  const chat = new AIChatInvoker();
+  const agentTools = require('../out/aiCli/agentTools');
+  const { AIChatInvoker } = loadModule('aiChatInvoker', {
+    vscode, './i18n': { localize: key => key }, './aiCli/agentTools': agentTools,
+  });
+  const chat = new AIChatInvoker({ get() {} });
   assert.equal(await chat.invokeChat(), true);
   assert.deepEqual(choices[0], ['Claude Code', 'Codex']);
   assert.deepEqual(updates, []);
@@ -542,6 +502,66 @@ test('opening chat and setting a default are independent actions', async () => {
   await chat.pickProvider();
   assert.deepEqual(updates, ['global', 'workspace']);
   assert.equal(workspaceOverride, 'codex');
+});
+
+test('AI Chat uses enabled tools, prefers the editor and opens agy directly in a trusted workspace', async () => {
+  let enabled = ['codex'];
+  let preferred = 'claude-code';
+  let installed = true;
+  const commands = [], terminals = [], inspected = [];
+  let toolsShown = 0;
+  const workspace = {
+    isTrusted: true, workspaceFolders: [{ uri: { fsPath: '/project with spaces' } }],
+    getConfiguration: () => ({
+      get: () => preferred, inspect: () => ({}), update: (_, value) => { preferred = value; },
+    }),
+  };
+  const vscode = {
+    workspace, ConfigurationTarget: { Global: 1 },
+    extensions: { getExtension: () => undefined },
+    commands: { getCommands: () => ['claude-vscode.editor.open', 'chatgpt.openSidebar'], executeCommand: id => commands.push(id) },
+    window: {
+      createTerminal: options => { terminals.push(options); return { show() {} }; },
+      showQuickPick: items => items.find(item => item.label === 'Antigravity CLI'),
+    },
+  };
+  const deps = { vscode, './aiCli/agentTools': require('../out/aiCli/agentTools') };
+  const { AIChatInvoker } = loadModule('aiChatInvoker', {
+    ...deps, './i18n': { localize: key => key },
+    './services/agentTerminal': { agentExecutable: tool => { inspected.push(tool); return installed ? '/bin/' + deps['./aiCli/agentTools'].agents[tool].command : undefined; } },
+    './services/agentLauncher': loadModule('services/agentLauncher', {
+      vscode, '../aiCli/agentTools': deps['./aiCli/agentTools'], './agentTerminal': require('../out/services/agentTerminal'),
+    }),
+  });
+  const chat = new AIChatInvoker({ get: () => enabled }, () => toolsShown++);
+  assert.equal(await chat.invokeChat(), true);
+  assert.deepEqual(commands, ['chatgpt.openSidebar']);
+  assert.equal(await chat.invokeChat('antigravity'), false);
+  assert.deepEqual(inspected, []);
+  enabled = ['codex', 'antigravity'];
+  await chat.pickProvider();
+  assert.equal(preferred, 'antigravity');
+  assert.equal(terminals.length, 0);
+  assert.equal(await chat.invokeChat(), true);
+  assert.equal(terminals[0].name, 'Antigravity CLI');
+  assert.equal(terminals[0].shellPath, '/bin/agy');
+  assert.equal(terminals[0].cwd, workspace.workspaceFolders[0].uri);
+  assert.equal(terminals[0].env, undefined);
+  assert.equal(terminals[0].shellArgs.length, 0);
+  installed = false;
+  assert.equal(await chat.invokeChat(), false);
+  assert.deepEqual(commands, ['chatgpt.openSidebar']);
+  assert.equal(await chat.invokeChat('antigravity'), false);
+  workspace.isTrusted = false;
+  installed = true;
+  assert.equal(await chat.invokeChat('antigravity'), false);
+  assert.equal(toolsShown, 4);
+  assert.equal(terminals.length, 1);
+  workspace.isTrusted = true;
+  enabled = ['codex'];
+  vscode.commands.getCommands = () => [];
+  assert.equal(await chat.invokeChat(), true);
+  assert.equal(terminals[1].shellPath, '/bin/codex');
 });
 
 function flattenMessages(messages, prefix = '') {

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useAgentPreferences } from './agentPreferences';
 import {
   Button,
   Checkbox,
@@ -12,8 +13,6 @@ import {
   Typography,
 } from 'antd';
 import {
-  CheckCircleOutlined,
-  CloseCircleOutlined,
   DeleteOutlined,
   QuestionCircleOutlined,
   ReloadOutlined,
@@ -21,8 +20,11 @@ import {
 } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
 import type { VscodeThemePalette } from '../theme';
-import type { ClaudeModelOption, ProviderAvailabilityResult, ProviderUsageQueryResult } from './claudeCodeTypes';
-import { getProviderPresetsForRole, findPresetByUrl } from '../../aiCli/providerPresets';
+import type { ClaudeModelOption, ProviderUsageQueryResult } from './claudeCodeTypes';
+import { ProviderConnectionForm } from './ProviderConnectionForm';
+import { availableChoices, presetGroup, remoteChoices, remoteGatewayBrand, validProviderUrl, type SetupChoice } from '../../aiCli/providerSetup';
+import { remoteUsageUrl } from '../../shared/remoteGatewayUsage';
+import { findPresetById, findPresetByUrl, inferCodexWireFromBaseUrl } from '../../aiCli/providerPresets';
 import {
   isOfficialAnthropicBaseUrl,
   isOfficialOpenAiBaseUrl,
@@ -31,12 +33,12 @@ import {
 import { ClaudeModelSelect } from './ClaudeModelSelect';
 import type { AiCliProviderRecord } from './aiCliProviderTypes';
 import { autoMapClaudeRoleModels } from './aiCliProviderTypes';
-import { inferProviderAuthMode, providerSupportsRole, clampProviderRoleFlags } from '../../aiCli/providerAuth';
+import { inferProviderAuthMode, providerHasConfiguredCredentials, providerSupportsRole, clampProviderRoleFlags } from '../../aiCli/providerAuth';
 import { ProviderUsageCard } from './ProviderUsageCard';
 import { ProviderUsageSettings } from './ProviderUsageSettings';
 import { customUsageUrl } from '../../shared/providerUsage';
 import { supportsProviderUsageQuery } from '../../shared/providerUsage';
-import { normalizeProviderBaseUrl } from './providerBaseUrl';
+import { normalizeProviderBaseUrl } from '../../aiCli/providerBaseUrl';
 import { shouldShowProviderModelConfiguration } from '../../services/manualConfigSync';
 
 const { Text } = Typography;
@@ -104,58 +106,47 @@ type ProviderEditorProps = {
   t: TFunction;
   palette: VscodeThemePalette;
   provider: AiCliProviderRecord;
-  isNew?: boolean;
+  setup?: SetupChoice;
+  saving?: boolean;
   models: ClaudeModelOption[];
   modelsLoading: boolean;
   modelsError: string | null;
-  availability?: ProviderAvailabilityResult;
-  availabilityResults?: Record<string, ProviderAvailabilityResult>;
   providerUsage?: ProviderUsageQueryResult & { loading?: boolean };
   onQueryProviderUsage?: () => void;
   onSave: (p: AiCliProviderRecord) => void;
-  onActivate?: (role: 'claude' | 'codex') => void;
   onRemove?: () => void;
-  onCheckAvailability: (baseUrl: string, apiKey: string, apiKind?: AiCliApiKind) => void;
-  isProviderChecking?: (baseUrl: string) => boolean;
-  onFetchModels: (baseUrl: string, apiKey: string, apiKind?: AiCliApiKind) => void;
+  onFetchModels: (baseUrl: string, apiKey: string, apiKind?: AiCliApiKind, keyRef?: string) => void;
 };
 
 export function ProviderEditor({
   t,
   palette,
   provider,
-  isNew,
+  setup,
+  saving,
   models,
   modelsLoading,
   modelsError,
-  availability,
-  availabilityResults,
   providerUsage,
   onQueryProviderUsage,
   onSave,
-  onActivate,
   onRemove,
-  onCheckAvailability,
-  isProviderChecking,
   onFetchModels,
 }: ProviderEditorProps) {
+  const isNew = Boolean(setup);
   const [draft, setDraft] = React.useState(provider);
   const providerIdRef = React.useRef(provider.id);
-  const autoFetchFingerprintRef = React.useRef('');
+  const fetchedConnection = React.useRef('');
 
   React.useEffect(() => {
     if (providerIdRef.current !== provider.id) {
       providerIdRef.current = provider.id;
-      autoFetchFingerprintRef.current = '';
+      fetchedConnection.current = '';
       setDraft(provider);
       return;
     }
-    setDraft((prev) => {
-      if (prev.apiKey.trim() || !provider.apiKey.trim()) {
-        return prev;
-      }
-      return { ...prev, apiKey: provider.apiKey };
-    });
+    setDraft(prev => prev.baseUrl === provider.baseUrl && !prev.apiKey
+      ? { ...prev, keyRef: provider.keyRef } : prev);
   }, [provider]);
 
   React.useEffect(() => {
@@ -163,7 +154,14 @@ export function ProviderEditor({
   }, [provider.activeClaude, provider.activeCodex]);
 
   const patch = (partial: Partial<AiCliProviderRecord>) => {
-    setDraft((prev) => clampProviderRoleFlags({ ...prev, ...partial }));
+    setDraft(prev => {
+      const next = { ...prev, ...partial };
+      if (next.baseUrl !== prev.baseUrl) { next.source = undefined; }
+      if (next.baseUrl !== provider.baseUrl || next.apiKey || next.authMode === 'subscription') {
+        next.keyRef = undefined;
+      }
+      return clampProviderRoleFlags(next);
+    });
   };
 
   const isOfficialUrl = (baseUrl: string) => {
@@ -171,22 +169,17 @@ export function ProviderEditor({
     return Boolean(trimmed) && (isOfficialOpenAiBaseUrl(trimmed) || isOfficialAnthropicBaseUrl(trimmed));
   };
   const officialUrl = isOfficialUrl(draft.baseUrl);
-  const effectiveAvailability =
-    availabilityResults?.[normalizeProviderBaseUrl(draft.baseUrl)] ?? availability;
-
-  const layoutApiKind = draft.apiKind ?? effectiveAvailability?.apiKind;
+  const layoutApiKind = draft.apiKind;
   const isOpenAiProvider = layoutApiKind === 'openai';
-  // Do not force both Claude/Codex panels open for a blank "new" draft.
-  const servesClaude =
-    layoutApiKind === 'anthropic' ||
-    draft.activeClaude ||
-    draft.failoverClaude;
-  const servesCodex =
-    isOpenAiProvider || draft.activeCodex || draft.failoverCodex;
+  const { clients } = useAgentPreferences();
+  const claude = clients.includes('claude');
+  const codex = clients.includes('codex');
+  const servesClaude = claude && (layoutApiKind === 'anthropic' || draft.activeClaude || draft.failoverClaude);
+  const servesCodex = codex && (isOpenAiProvider || draft.activeCodex || draft.failoverCodex);
   const authMode = inferProviderAuthMode({ ...draft, apiKind: layoutApiKind });
   const isSubscription = authMode === 'subscription';
-  const canUseApi = isSubscription || Boolean(draft.apiKey.trim());
-  const canProbe = Boolean(draft.baseUrl.trim()) && Boolean(draft.apiKey.trim()) && Boolean(layoutApiKind) && !isSubscription;
+  const canUseApi = providerHasConfiguredCredentials(draft);
+  const probeReady = canUseApi && Boolean(layoutApiKind) && !isSubscription;
   const activeProtocolChanged =
     (provider.activeClaude && !providerSupportsRole(draft, 'claude')) ||
     (provider.activeCodex && !providerSupportsRole(draft, 'codex'));
@@ -197,58 +190,41 @@ export function ProviderEditor({
     usageConfigValid = usageConfigValid && Boolean(draft.usageQuery.remainingPath?.trim()) &&
       Number.isFinite(draft.usageQuery.divisor ?? 1) && (draft.usageQuery.divisor ?? 1) > 0;
   }
-  const canSave = usageConfigValid && !activeProtocolChanged && (isSubscription || (Boolean(draft.baseUrl.trim()) && Boolean(draft.apiKey.trim()) && Boolean(layoutApiKind)));
-  const usageMatchesSaved = connectionFingerprint(draft.baseUrl, draft.apiKey, draft.apiKind) === connectionFingerprint(provider.baseUrl, provider.apiKey, provider.apiKind) &&
+  const remoteMode = draft.usageQuery?.mode === 'magpie' || draft.usageQuery?.mode === 'litellm'
+    ? draft.usageQuery.mode : undefined;
+  if (remoteMode) {
+    try { remoteUsageUrl(draft.baseUrl, remoteMode); } catch { usageConfigValid = false; }
+  }
+  const canProbe = probeReady && validProviderUrl(draft.baseUrl) && (!remoteMode || usageConfigValid);
+  const compatible = clients.some(role => providerSupportsRole(draft, role));
+  const canSave = compatible && usageConfigValid && !activeProtocolChanged && (isSubscription || canProbe);
+  const usageMatchesSaved = connectionFingerprint(draft.baseUrl, draft.keyRef ?? draft.apiKey, draft.apiKind) === connectionFingerprint(provider.baseUrl, provider.keyRef ?? provider.apiKey, provider.apiKind) &&
     draft.authMode === provider.authMode && draft.authHeaderMode === provider.authHeaderMode &&
     JSON.stringify(draft.usageQuery) === JSON.stringify(provider.usageQuery);
-  const matchedPreset = findPresetByUrl(draft.baseUrl, layoutApiKind)?.id ?? CUSTOM_PRESET;
-  const selectedForClaude = draft.activeClaude;
-  const selectedForCodex = draft.activeCodex;
+  const matchedPreset = remoteGatewayBrand(draft) ?? findPresetByUrl(draft.baseUrl, layoutApiKind)?.id ?? CUSTOM_PRESET;
 
-  const selectableModels = autoFetchFingerprintRef.current === connectionFingerprint(draft.baseUrl, draft.apiKey, layoutApiKind) ? models : [];
+  const currentConnection = fetchedConnection.current === connectionFingerprint(draft.baseUrl, draft.keyRef ?? draft.apiKey, layoutApiKind);
+  const selectableModels = currentConnection ? models : [];
 
+  const presetOption = (p: { id: string }) => ({ value: p.id, label: t('claudeCodeConfig.baseUrlPresets.' + p.id) });
+  const endpoints = availableChoices(id => id, clients).flatMap(c => c.endpoints);
   const presetOptions = [
     {
-      label: t('claudeCodeConfig.gatewayClaudeBlockTitle'),
-      options: getProviderPresetsForRole('claude').map((p) => ({
-        value: p.id,
-        label: t(`claudeCodeConfig.baseUrlPresets.${p.id}`),
-      })),
+      label: t('claudeCodeConfig.remoteGroup'),
+      options: [
+        ...endpoints.filter(p => presetGroup(p) === 'remote').map(presetOption),
+        ...remoteChoices.map(p => ({ value: p.id, label: p.name })),
+      ],
     },
-    {
-      label: t('claudeCodeConfig.gatewayCodexBlockTitle'),
-      options: getProviderPresetsForRole('codex').map((p) => ({
-        value: p.id,
-        label: t(`claudeCodeConfig.baseUrlPresets.${p.id}`),
-      })),
-    },
+    ...(['claude', 'codex'] as const).map(role => ({
+      label: t(role === 'claude' ? 'claudeCodeConfig.gatewayClaudeBlockTitle' : 'claudeCodeConfig.gatewayCodexBlockTitle'),
+      options: endpoints.filter(p => p.roles.includes(role) && presetGroup(p) !== 'remote').map(presetOption),
+    })).filter(group => group.options.length),
     {
       label: t('claudeCodeConfig.baseUrlCustom'),
       options: [{ value: CUSTOM_PRESET, label: t('claudeCodeConfig.baseUrlCustom') }],
     },
   ];
-
-  React.useEffect(() => {
-    const fingerprint = connectionFingerprint(draft.baseUrl, draft.apiKey, layoutApiKind);
-    if (!canProbe) {
-      if (autoFetchFingerprintRef.current !== fingerprint) {
-        autoFetchFingerprintRef.current = fingerprint;
-        onFetchModels(draft.baseUrl, '', layoutApiKind);
-      }
-      return;
-    }
-    if (autoFetchFingerprintRef.current === fingerprint) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      autoFetchFingerprintRef.current = fingerprint;
-      onFetchModels(draft.baseUrl, draft.apiKey, layoutApiKind);
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [canProbe, draft.baseUrl, draft.apiKey, layoutApiKind, onFetchModels]);
-
-  // Intentionally no auto-fill of role/default models after fetch.
-  // Blank fields stay blank until the user picks models or clicks「智能填充」.
 
   const protocolTag = () => {
     if (!layoutApiKind) {
@@ -263,62 +239,33 @@ export function ProviderEditor({
     );
   };
 
-  const availabilityTag = () => {
-    if (!effectiveAvailability) {
-      return <Tag style={{ margin: 0, fontSize: 13 }}>{t('claudeCodeConfig.providerCheckNotRun')}</Tag>;
-    }
-    if (!effectiveAvailability.ok) {
-      const errorKey = effectiveAvailability.error ? `claudeCodeConfig.modelsFetchErrors.${effectiveAvailability.error}` : '';
-      const errorText =
-        errorKey && t(errorKey) !== errorKey
-          ? t(errorKey)
-          : effectiveAvailability.error ?? t('claudeCodeConfig.providerUnavailable');
-      return (
-        <Tag
-          color="error"
-          style={{ margin: 0, fontSize: 13 }}
-          title={effectiveAvailability.detail
-            ? `${errorText}: ${effectiveAvailability.detail}`
-            : errorText}
-        >
-          <CloseCircleOutlined /> {errorText}
-        </Tag>
-      );
-    }
-    return (
-      <Tag color="success" style={{ margin: 0, fontSize: 13 }}>
-        <CheckCircleOutlined /> {t('claudeCodeConfig.providerAvailableWithProtocol', {
-          count: effectiveAvailability.models,
-          protocol: effectiveAvailability.apiKind === 'openai'
-            ? t('claudeCodeConfig.providerProtocolOpenAiDetected')
-            : t('claudeCodeConfig.providerProtocolAnthropicDetected'),
-        })}
-      </Tag>
-    );
-  };
-
-
-
   const handlePresetChange = (id: string) => {
-    autoFetchFingerprintRef.current = '';
+    fetchedConnection.current = '';
+    if (id === 'magpie' || id === 'litellm') {
+      patch({
+        name: id === 'magpie' ? 'Magpie' : 'LiteLLM', baseUrl: '', apiKey: '', apiKind: 'openai',
+        authMode: 'api', authHeaderMode: 'bearer', codexWire: 'openai_responses', usageQuery: { mode: id },
+      });
+      return;
+    }
     if (id === CUSTOM_PRESET) {
       patch({
         name: draft.name.trim() ? draft.name : '',
         baseUrl: '',
         apiKey: '',
-        apiKind: undefined,
+        apiKind: undefined, codexWire: undefined, usageQuery: { mode: 'auto' },
         authMode: 'api',
       });
       return;
     }
-    const preset = [...getProviderPresetsForRole('claude'), ...getProviderPresetsForRole('codex')].find((p) => p.id === id);
+    const preset = findPresetById(id);
     if (!preset) {
       return;
     }
     patch({
       baseUrl: preset.url,
       ...(normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(preset.url) ? { apiKey: '' } : {}),
-      apiKind: preset.apiKind,
+      apiKind: preset.apiKind, codexWire: undefined, usageQuery: { mode: 'auto' }, authHeaderMode: 'auto',
       authMode: preset.official ? 'subscription' : 'api',
       name: draft.name.trim() ? draft.name : t(`claudeCodeConfig.baseUrlPresets.${preset.id}`),
       // Provider selection changes the draft; activation is a separate action.
@@ -335,20 +282,16 @@ export function ProviderEditor({
     patch(roleMapped);
   };
 
-  const handleCheck = () => {
-    autoFetchFingerprintRef.current = '';
-    onCheckAvailability(draft.baseUrl, draft.apiKey, layoutApiKind);
-  };
-
   const handleManualFetch = () => {
-    autoFetchFingerprintRef.current = connectionFingerprint(draft.baseUrl, draft.apiKey, layoutApiKind);
-    onFetchModels(draft.baseUrl, draft.apiKey, layoutApiKind);
+    fetchedConnection.current = connectionFingerprint(draft.baseUrl, draft.keyRef ?? draft.apiKey, layoutApiKind);
+    onFetchModels(draft.baseUrl, draft.apiKey, layoutApiKind, draft.keyRef);
   };
 
   const save = () => {
     const finalKind = layoutApiKind;
     const nextDraft = {
       ...draft,
+      ...(isNew && { model: draft.model?.trim(), baseUrl: normalizeProviderBaseUrl(draft.baseUrl) }),
       apiKind: finalKind,
       authMode: officialUrl
         ? authMode
@@ -367,192 +310,43 @@ export function ProviderEditor({
     onSave(nextDraft);
   };
 
-  const checkingAvailability = isProviderChecking?.(draft.baseUrl) ?? false;
 
-  return (
-    <Space className="as-provider-editor" direction="vertical" style={{ width: '100%' }} size={12}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          padding: '8px 10px',
-          borderRadius: 8,
-          background: palette.surfaceMuted,
-          border: `1px solid ${palette.panelBorder}`,
-        }}
-      >
-        <Space size={6} wrap>
-          {protocolTag()}
-          {availabilityTag()}
-        </Space>
-      </div>
-
-      <div>
-        <Space size={6} style={{ marginBottom: 8 }}>
-          <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerConnectionSection')}</Text>
-          <Tooltip title={t('claudeCodeConfig.providerConnectionHint')}>
-            <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
-          </Tooltip>
-        </Space>
-        <Space direction="vertical" style={{ width: '100%' }} size={8}>
-          <Input
-            size="small"
-            placeholder={t('claudeCodeConfig.providerNamePlaceholder')}
-            value={draft.name}
-            onChange={(e) => patch({ name: e.target.value })}
-          />
-          <div className="as-provider-url">
-            <Select
-              size="small"
-              value={matchedPreset}
-              options={presetOptions}
-              popupMatchSelectWidth
-              onChange={handlePresetChange}
-            />
-            <Input
-              size="small"
-              placeholder={t('claudeCodeConfig.providerUrlPlaceholder')}
-              value={draft.baseUrl}
-              onChange={(e) => {
-                const nextBaseUrl = e.target.value;
-                autoFetchFingerprintRef.current = '';
-                const matched = findPresetByUrl(nextBaseUrl);
-                patch({
-                  baseUrl: nextBaseUrl,
-                  apiKind: matched?.apiKind ?? draft.apiKind,
-                  authMode: isOfficialUrl(nextBaseUrl) && draft.authMode !== 'api' ? 'subscription' : 'api',
-                });
-              }}
-            />
-          </div>
-          <Tag color={isSubscription ? 'gold' : 'default'} style={{ margin: 0, fontSize: 13 }}>
-            {isSubscription ? t('claudeCodeConfig.providerAuthSubscription') : t('claudeCodeConfig.providerAuthApiKey')}
-          </Tag>
-          {officialUrl ? (
-            <Select
-              size="small"
-              value={authMode}
-              style={{ width: '100%' }}
-              options={[
-                {
-                  value: 'subscription',
-                  label: t(isOfficialOpenAiBaseUrl(draft.baseUrl) ? 'claudeCodeConfig.providerAuthCodexLogin' : 'claudeCodeConfig.providerAuthClaudeLogin'),
-                },
-                { value: 'api', label: t('claudeCodeConfig.providerAuthApiKey') },
-              ]}
-              onChange={(value) => patch({ authMode: value, usageQuery: value === 'subscription' && draft.usageQuery?.mode === 'custom' ? { mode: 'auto' } : draft.usageQuery })}
-            />
-          ) : null}
-          {!isSubscription ? (
-            <>
-              <Select
-                size="small"
-                style={{ width: '100%' }}
-                aria-label={t('claudeCodeConfig.providerApiProtocol')}
-                placeholder={t('claudeCodeConfig.providerApiProtocol')}
-                value={layoutApiKind}
-                options={[{ value: 'openai', label: 'OpenAI-compatible' }, { value: 'anthropic', label: 'Anthropic' }]}
-                onChange={(apiKind) => patch({ apiKind })}
-              />
-              <Input.Password
-                size="small"
-                placeholder={t('claudeCodeConfig.providerKeyPlaceholder')}
-                value={draft.apiKey}
-                onChange={(e) => {
-                  autoFetchFingerprintRef.current = '';
-                  patch({ apiKey: e.target.value, authMode: 'api' });
-                }}
-                autoComplete="off"
-              />
-              <Space size={6} wrap style={{ width: '100%' }}>
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                  {t('claudeCodeConfig.providerAuthHeaderMode')}
-                </Text>
-                <Tooltip title={t('claudeCodeConfig.providerAuthHeaderModeHint')}>
-                  <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
-                </Tooltip>
-                <Select
-                  size="small"
-                  style={{ width: 208, maxWidth: '100%' }}
-                  value={draft.authHeaderMode ?? 'auto'}
-                  options={[
-                    { value: 'auto', label: t('claudeCodeConfig.providerAuthHeaderAuto') },
-                    { value: 'bearer', label: t('claudeCodeConfig.providerAuthHeaderBearer') },
-                    { value: 'x-api-key', label: t('claudeCodeConfig.providerAuthHeaderXApiKey') },
-                    { value: 'both', label: t('claudeCodeConfig.providerAuthHeaderBoth') },
-                  ]}
-                  onChange={(value) => patch({ authHeaderMode: value })}
-                />
-              </Space>
-            </>
-          ) : (
-            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
-              {isOfficialOpenAiBaseUrl(draft.baseUrl)
-                ? t('claudeCodeConfig.providerCodexSubscriptionHint')
-                : t('claudeCodeConfig.providerClaudeSubscriptionHint')}
-            </Text>
-          )}
-          <Space size={8} wrap>
-            <Button
-              size="small"
-              icon={<CheckCircleOutlined />}
-              onClick={handleCheck}
-              disabled={!canProbe}
-              loading={checkingAvailability}
-            >
-              {t('claudeCodeConfig.providerCheckAvailability')}
-            </Button>
-            <Button
-              size="small"
-              icon={<ReloadOutlined />}
-              loading={modelsLoading}
-              disabled={!canProbe}
-              onClick={handleManualFetch}
-            >
-              {t('claudeCodeConfig.fetchModels')}
-            </Button>
-          </Space>
-        </Space>
-      </div>
-
-      <ProviderUsageSettings allowCustom={!isSubscription} value={draft.usageQuery} onChange={(usageQuery) => patch({ usageQuery })} />
-      {!usageConfigValid ? <Text type="warning">{t('claudeCodeConfig.providerUsageErrors.invalid_usage_config')}</Text> : null}
-      {!isNew && supportsProviderUsageQuery(provider.baseUrl, { apiKind: provider.apiKind, authMode: inferProviderAuthMode(provider), usageQuery: provider.usageQuery }) ? (
-        usageMatchesSaved ? <ProviderUsageCard usage={providerUsage} palette={palette} onRefresh={onQueryProviderUsage} />
-          : <Text type="secondary">{t('claudeCodeConfig.providerQuotaAfterSave')}</Text>
-      ) : null}
-      <div style={sectionStyle(palette)}>
-        <Space size={6} style={{ marginBottom: 8 }}>
-          <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUsageSection')}</Text>
-          <Tooltip title={t('claudeCodeConfig.providerUsageHint')}>
-            <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
-          </Tooltip>
-        </Space>
-        <Space direction="vertical" style={{ width: '100%' }} size={6}>
-          <Checkbox
-            checked={selectedForClaude}
-            disabled={!canUseApi || !providerSupportsRole(draft, 'claude') || provider.activeClaude}
-            onChange={(e) => patch({ activeClaude: e.target.checked })}
-          >
-            <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUseForClaude')}</Text>
-          </Checkbox>
-          <Checkbox
-            checked={selectedForCodex}
-            disabled={!canUseApi || !providerSupportsRole(draft, 'codex') || provider.activeCodex}
-            onChange={(e) => patch({ activeCodex: e.target.checked })}
-          >
-            <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUseForCodex')}</Text>
-          </Checkbox>
-        </Space>
-        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 6 }}>
-          {t(activeProtocolChanged ? 'claudeCodeConfig.providerActiveProtocolHint' : 'claudeCodeConfig.providerSelectionHint')}
-        </Text>
-      </div>
-
-      {shouldShowProviderModelConfiguration(Boolean(isNew)) ? (
+  const wire = isOpenAiProvider && (
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+      <Text type="secondary" style={{fontSize: 13}}>{t('claudeCodeConfig.codexWireLabel')}</Text>
+      <Select<'auto' | 'openai_chat' | 'openai_responses'> size="small" aria-label={t('claudeCodeConfig.codexWireLabel')} style={{ flex: '1 1 164px', minWidth: 0 }}
+        value={draft.codexWire ?? 'auto'}
+        options={[
+          { value: 'auto', label: t('claudeCodeConfig.wireAuto', { protocol: inferCodexWireFromBaseUrl(draft.baseUrl) === 'openai_responses' ? 'Responses' : 'Chat' }) },
+          { value: 'openai_responses', label: 'Responses' },
+          { value: 'openai_chat', label: 'Chat Completions' },
+        ]}
+        onChange={(value) => patch({ codexWire: value === 'auto' ? undefined : value })}
+      />
+    </div>
+  );
+  const authHeader = (<Space size={6} wrap style={{ width: '100%' }}>
+    <Text type="secondary" style={{ fontSize: 13 }}>
+      {t('claudeCodeConfig.providerAuthHeaderMode')}
+    </Text>
+    <Tooltip title={t('claudeCodeConfig.providerAuthHeaderModeHint')}>
+      <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
+    </Tooltip>
+    <Select
+      size="small"
+      style={{ width: 208, maxWidth: '100%' }}
+      value={draft.authHeaderMode ?? 'auto'}
+      options={[
+        { value: 'auto', label: t('claudeCodeConfig.providerAuthHeaderAuto') },
+        { value: 'bearer', label: t('claudeCodeConfig.providerAuthHeaderBearer') },
+        { value: 'x-api-key', label: t('claudeCodeConfig.providerAuthHeaderXApiKey') },
+        { value: 'both', label: t('claudeCodeConfig.providerAuthHeaderBoth') },
+      ]}
+      onChange={(value) => patch({ authHeaderMode: value })}
+    />
+  </Space>);
+  const usageSettings = <ProviderUsageSettings allowCustom={!isSubscription} value={draft.usageQuery} onChange={(usageQuery) => patch({ usageQuery })} />;
+  const mapping = shouldShowProviderModelConfiguration(Boolean(isNew)) ? (
       <details className="as-mapping" style={sectionStyle(palette)}>
         <summary>{t('claudeCodeConfig.modelMapping')}</summary>
         <Text type="secondary" style={{ display: 'block', fontSize: 13, margin: '2px 0 8px' }}>
@@ -562,13 +356,6 @@ export function ProviderEditor({
           <Button size="small" icon={<ReloadOutlined />} disabled={selectableModels.length === 0} onClick={handleAutoMap}>
             {t('claudeCodeConfig.autoMapModels')}
           </Button>
-          {modelsError ? (
-            <Tag color="error" style={{ margin: 0 }}>{modelsError}</Tag>
-          ) : selectableModels.length > 0 ? (
-            <Tag color="success" style={{ margin: 0 }}>{t('claudeCodeConfig.modelsCount', { count: selectableModels.length })}</Tag>
-          ) : (
-            <Tag style={{ margin: 0 }}>{t('claudeCodeConfig.modelsInputHint')}</Tag>
-          )}
         </Space>
         <Space direction="vertical" style={{ width: '100%' }} size={8}>
           {servesClaude ? (
@@ -644,8 +431,8 @@ export function ProviderEditor({
               <Text type="secondary" style={labelStyle}>{t('claudeCodeConfig.defaultModel')}</Text>
               <ClaudeModelSelect
                 models={selectableModels}
-                value={draft.model ?? ''}
-                onChange={(v) => patch({ model: v })}
+                value={draft.codexModel || draft.model || ''}
+                onChange={(v) => patch(draft.codexModel ? { codexModel: v } : { model: v })}
                 placeholder={t('claudeCodeConfig.selectOrManual')}
                 loading={modelsLoading}
               />
@@ -680,10 +467,189 @@ export function ProviderEditor({
           ) : null}
         </Space>
       </details>
-      ) : null}
+      ) : null;
 
-      {!isNew ? (
+  if (setup) {
+    return <ProviderConnectionForm
+      t={t} choice={setup} draft={draft} patch={patch} saving={Boolean(saving)}
+      valid={canSave} canProbe={canProbe} usageValid={usageConfigValid}
+      models={selectableModels} modelsLoading={currentConnection && modelsLoading}
+      modelsError={currentConnection ? modelsError : null}
+      fetchModels={handleManualFetch} save={save} wire={wire}
+      advanced={<>{authHeader}{usageSettings}{mapping}</>}
+    />;
+  }
+
+  return (
+    <Space className="as-provider-editor" direction="vertical" style={{ width: '100%' }} size={12}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          padding: '8px 10px',
+          borderRadius: 8,
+          background: palette.surfaceMuted,
+          border: `1px solid ${palette.panelBorder}`,
+        }}
+      >
+        <Space size={6} wrap>
+          {protocolTag()}
+        </Space>
+      </div>
+
+      <div>
+        <Space size={6} style={{ marginBottom: 8 }}>
+          <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerConnectionSection')}</Text>
+          <Tooltip title={t('claudeCodeConfig.providerConnectionHint')}>
+            <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
+          </Tooltip>
+        </Space>
+        <Space direction="vertical" style={{ width: '100%' }} size={8}>
+          <Input
+            size="small"
+            placeholder={t('claudeCodeConfig.providerNamePlaceholder')}
+            value={draft.name}
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+          <div className="as-provider-url">
+            <Select
+              size="small"
+              showSearch={{ optionFilterProp: 'label' }}
+              aria-label={t('claudeCodeConfig.providerConnectionSection')}
+              value={matchedPreset}
+              options={presetOptions}
+              popupMatchSelectWidth
+              onChange={handlePresetChange}
+            />
+            <Input
+              size="small"
+              placeholder={t('claudeCodeConfig.providerUrlPlaceholder')}
+              value={draft.baseUrl}
+              onChange={(e) => {
+                const nextBaseUrl = e.target.value;
+                fetchedConnection.current = '';
+                const matched = findPresetByUrl(nextBaseUrl);
+                patch({
+                  baseUrl: nextBaseUrl,
+                  ...(normalizeProviderBaseUrl(nextBaseUrl) !== normalizeProviderBaseUrl(draft.baseUrl)
+                    ? { apiKey: '', codexWire: remoteMode ? draft.codexWire : undefined } : {}),
+                  apiKind: matched?.apiKind ?? draft.apiKind,
+                  authMode: isOfficialUrl(nextBaseUrl) && draft.authMode !== 'api' ? 'subscription' : 'api',
+                });
+              }}
+            />
+          </div>
+          <Tag color={isSubscription ? 'gold' : 'default'} style={{ margin: 0, fontSize: 13 }}>
+            {isSubscription ? t('claudeCodeConfig.providerAuthSubscription') : t('claudeCodeConfig.providerAuthApiKey')}
+          </Tag>
+          {officialUrl && (isOfficialOpenAiBaseUrl(draft.baseUrl) ? codex : claude) ? (
+            <Select
+              size="small"
+              value={authMode}
+              style={{ width: '100%' }}
+              options={[
+                {
+                  value: 'subscription',
+                  label: t(isOfficialOpenAiBaseUrl(draft.baseUrl) ? 'claudeCodeConfig.providerAuthCodexLogin' : 'claudeCodeConfig.providerAuthClaudeLogin'),
+                },
+                { value: 'api', label: t('claudeCodeConfig.providerAuthApiKey') },
+              ]}
+              onChange={(value) => patch({ authMode: value, usageQuery: value === 'subscription' && (remoteMode || draft.usageQuery?.mode === 'custom') ? { mode: 'auto' } : draft.usageQuery })}
+            />
+          ) : null}
+          {!isSubscription ? (
+            <>
+              <Select
+                size="small"
+                style={{ width: '100%' }}
+                aria-label={t('claudeCodeConfig.providerApiProtocol')}
+                placeholder={t('claudeCodeConfig.providerApiProtocol')}
+                value={layoutApiKind}
+                options={claude
+                  ? [{ value: 'openai', label: 'OpenAI-compatible' }, { value: 'anthropic', label: 'Anthropic' }]
+                  : [{ value: 'openai', label: 'OpenAI-compatible' }]}
+                onChange={(apiKind) => patch({ apiKind })}
+              />
+              {remoteMode && (
+                <Text type={draft.baseUrl && !usageConfigValid ? 'warning' : 'secondary'} style={{ fontSize: 12 }}>
+                  {t('claudeCodeConfig.remoteHint', { path: remoteMode === 'magpie' ? '/v1/magpie/limit' : '/key/info' })}
+                </Text>
+              )}
+              {wire}
+              <Input.Password
+                size="small"
+                placeholder={t(draft.keyRef ? 'providerSetup.storedKey' : 'claudeCodeConfig.providerKeyPlaceholder')}
+                value={draft.apiKey}
+                onChange={(e) => {
+                  fetchedConnection.current = '';
+                  patch({ apiKey: e.target.value, authMode: 'api' });
+                }}
+                autoComplete="off"
+              />
+              {authHeader}
+            </>
+          ) : (
+            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
+              {isOfficialOpenAiBaseUrl(draft.baseUrl)
+                ? t('claudeCodeConfig.providerCodexSubscriptionHint')
+                : t('claudeCodeConfig.providerClaudeSubscriptionHint')}
+            </Text>
+          )}
+          {!isSubscription && <Space size={8} wrap>
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={modelsLoading}
+              disabled={!canProbe}
+              onClick={handleManualFetch}
+            >
+              {t('providerSetup.verify')}
+            </Button>
+            {currentConnection && modelsError && <Tag color="error">{modelsError}</Tag>}
+            {selectableModels.length > 0 && <Tag color="success">{t('claudeCodeConfig.modelsCount', { count: selectableModels.length })}</Tag>}
+          </Space>}
+        </Space>
+      </div>
+
+      {usageSettings}
+      {!usageConfigValid ? <Text type="warning">{t('claudeCodeConfig.providerUsageErrors.invalid_usage_config')}</Text> : null}
+      {supportsProviderUsageQuery(provider.baseUrl, { apiKind: provider.apiKind, authMode: inferProviderAuthMode(provider), usageQuery: provider.usageQuery }) ? (
+        usageMatchesSaved ? <ProviderUsageCard usage={providerUsage} palette={palette} onRefresh={onQueryProviderUsage} />
+          : <Text type="secondary">{t('claudeCodeConfig.providerQuotaAfterSave')}</Text>
+      ) : null}
       <div style={sectionStyle(palette)}>
+        <Space size={6} style={{ marginBottom: 8 }}>
+          <Text strong style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUsageSection')}</Text>
+          <Tooltip title={t('claudeCodeConfig.providerUsageHint')}>
+            <QuestionCircleOutlined style={{ opacity: 0.65, cursor: 'help' }} />
+          </Tooltip>
+        </Space>
+        <Space direction="vertical" style={{ width: '100%' }} size={6}>
+          {claude && <Checkbox
+            checked={draft.activeClaude}
+            disabled={!canUseApi || !providerSupportsRole(draft, 'claude') || provider.activeClaude}
+            onChange={(e) => patch({ activeClaude: e.target.checked })}
+          >
+            <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUseForClaude')}</Text>
+          </Checkbox>}
+          {codex && providerSupportsRole(draft, 'codex') && <Checkbox
+            checked={draft.activeCodex}
+            disabled={!canUseApi || provider.activeCodex}
+            onChange={(e) => patch({ activeCodex: e.target.checked })}
+          >
+            <Text style={{ fontSize: 12 }}>{t('claudeCodeConfig.providerUseForCodex')}</Text>
+          </Checkbox>}
+        </Space>
+        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 6 }}>
+          {t(activeProtocolChanged ? 'claudeCodeConfig.providerActiveProtocolHint' : 'claudeCodeConfig.providerSelectionHint')}
+        </Text>
+      </div>
+
+      {mapping}
+      {claude && <div style={sectionStyle(palette)}>
         <Text type="secondary" style={labelStyle}>{t('claudeCodeConfig.permissionMode')}</Text>
         <Select
           size="small"
@@ -697,8 +663,7 @@ export function ProviderEditor({
             { value: 'bypassPermissions', label: t('claudeCodeConfig.permissionModeBypass') },
           ]}
         />
-      </div>
-      ) : null}
+      </div>}
 
       <Space wrap>
         <Button
@@ -708,19 +673,9 @@ export function ProviderEditor({
           disabled={!canSave}
           onClick={save}
         >
-          {isNew ? t('claudeCodeConfig.providerAdd') : t('claudeCodeConfig.providerSave')}
+          {t('claudeCodeConfig.providerSave')}
         </Button>
-        {!isNew && onActivate && !provider.activeClaude && providerSupportsRole(provider, 'claude') ? (
-          <Button size="small" onClick={() => onActivate('claude')}>
-            {t('claudeCodeConfig.providerSwitchClaude')}
-          </Button>
-        ) : null}
-        {!isNew && onActivate && !provider.activeCodex && providerSupportsRole(provider, 'codex') ? (
-          <Button size="small" onClick={() => onActivate('codex')}>
-            {t('claudeCodeConfig.providerSwitchCodex')}
-          </Button>
-        ) : null}
-        {!isNew && onRemove ? (
+        {onRemove ? (
           <Popconfirm title={t('claudeCodeConfig.providerRemoveConfirm')} onConfirm={onRemove}>
             <Button size="small" danger aria-label={t('documentEditor.remove')} icon={<DeleteOutlined />} />
           </Popconfirm>

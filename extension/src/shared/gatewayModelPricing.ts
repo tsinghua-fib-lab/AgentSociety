@@ -78,7 +78,7 @@ export function normalizePricingModelId(modelId: string): string {
     .replace(/[-@](?:19|20)\d{2}(?:-\d{2}-\d{2}|\d{4})$/, '');
 }
 
-export function isValidPrice(price: ModelPrice): boolean {
+export function isValidPrice(price: Partial<ModelPrice>): price is ModelPrice {
   return Boolean(price) && Number.isFinite(price.inputPerMillion) && Number.isFinite(price.outputPerMillion) &&
     [price.inputPerMillion, price.outputPerMillion, price.cacheReadPerMillion, price.cacheCreationPerMillion, price.cacheCreationLongPerMillion]
     .every((value) => value === undefined || (Number.isFinite(value) && value >= 0));
@@ -116,6 +116,11 @@ export function pricingNamespace(id: string): string | undefined {
   if (id.startsWith('claude-')) { return 'anthropic'; }
   if (id.startsWith('gemini-')) { return 'google'; }
   if (id.startsWith('deepseek-')) { return 'deepseek'; }
+  if (id.startsWith('glm-')) { return 'z-ai'; }
+  if (id.startsWith('grok-')) { return 'x-ai'; }
+  if (id.startsWith('kimi-') || id.startsWith('moonshot-')) { return 'moonshotai'; }
+  if (id.startsWith('minimax-')) { return 'minimax'; }
+  if (id.startsWith('qwen')) { return 'qwen'; }
   return undefined;
 }
 
@@ -145,23 +150,10 @@ function safeTokenCount(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
-export function calculateCost(
-  modelId: string,
-  inputTokens: number,
-  outputTokens: number,
-  cacheReadTokens: number,
-  cacheCreationTokens: number,
-  customPricing?: ModelPricingMap,
-  options?: { app?: 'claude' | 'codex'; reportedCostUsd?: number; cacheCreationLongTokens?: number }
-): { total: number; input: number; output: number; cacheRead: number; cacheCreation: number } | null {
-  if (
-    options?.reportedCostUsd !== undefined &&
-    Number.isFinite(options.reportedCostUsd) &&
-    options.reportedCostUsd >= 0
-  ) {
-    return { total: options.reportedCostUsd, input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
-  }
-  const price = getModelPrice(modelId, customPricing);
+export function estimateTokenCost(
+  price: ModelPrice | null, inputTokens: number, outputTokens: number, cacheReadTokens: number,
+  cacheCreationTokens: number, longTokens = 0
+): number | null {
   if (!price || (cacheReadTokens > 0 && price.cacheReadPerMillion === undefined)) {
     return null;
   }
@@ -172,7 +164,7 @@ export function calculateCost(
     : (safeTokenCount(cacheReadTokens) / 1_000_000) * price.cacheReadPerMillion;
   const longCreationTokens = Math.min(
     safeTokenCount(cacheCreationTokens),
-    safeTokenCount(options?.cacheCreationLongTokens ?? 0)
+    safeTokenCount(longTokens)
   );
   const standardCreationTokens = safeTokenCount(cacheCreationTokens) - longCreationTokens;
   if ((standardCreationTokens > 0 && price.cacheCreationPerMillion === undefined) ||
@@ -181,15 +173,24 @@ export function calculateCost(
   }
   const cacheCreation = (standardCreationTokens / 1_000_000) * (price.cacheCreationPerMillion ?? 0) +
     (longCreationTokens / 1_000_000) * (price.cacheCreationLongPerMillion ?? 0);
-  return { total: input + output + cacheRead + cacheCreation, input, output, cacheRead, cacheCreation };
+  return input + output + cacheRead + cacheCreation;
 }
 
-export function formatCost(cost: number): string {
+// The official Fiblab gateway bills in CNY. No other host inherits its rates.
+export const FIBLAB_ORIGIN = 'https://llmapi.fiblab.net';
+export function isFiblabUpstream(url?: string): boolean {
+  if (!url) { return false; }
+  if (url === FIBLAB_ORIGIN || url.startsWith(FIBLAB_ORIGIN + '/')) { return true; }
+  return url.slice(0, FIBLAB_ORIGIN.length).toLowerCase() === FIBLAB_ORIGIN &&
+    URL.parse(url)?.origin === FIBLAB_ORIGIN;
+}
+
+export function formatCost(cost: number, symbol = '$'): string {
   if (cost === 0) {
-    return '$0.00';
+    return symbol + '0.00';
   }
   if (cost < 0.01) {
-    return '<$0.01';
+    return '<' + symbol + '0.01';
   }
-  return `$${cost.toFixed(2)}`;
+  return symbol + cost.toFixed(2);
 }

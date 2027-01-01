@@ -1,26 +1,45 @@
 import * as vscode from 'vscode';
+import { agents, enabledAgents, type AgentTool } from './aiCli/agentTools';
 import { localize } from './i18n';
+import { openAgentTerminal } from './services/agentLauncher';
+import { agentExecutable } from './services/agentTerminal';
 import { getMainOutputChannel } from './shared/outputChannels';
 
-const providers = [
-  { id: 'claude-code', extensionId: 'anthropic.claude-code', label: 'Claude Code', command: 'claude-vscode.editor.open' },
-  { id: 'codex', extensionId: 'openai.chatgpt', label: 'Codex', command: 'chatgpt.openSidebar' },
-  { id: 'cursor', label: 'Cursor Chat', command: 'cursor.chat' },
-  { id: 'vscode-chat', label: 'VS Code Chat', command: 'workbench.action.chat.open' },
-] as const;
+const editors = {
+  claude: { extensionId: 'anthropic.claude-code', command: 'claude-vscode.editor.open' },
+  codex: { extensionId: 'openai.chatgpt', command: 'chatgpt.openSidebar' },
+};
 
-type ChatProvider = typeof providers[number];
+const chatId = (tool: AgentTool) => tool === 'claude' ? 'claude-code' : tool;
+
+type ChatProvider = { tool: AgentTool; id: string; open: () => unknown };
 
 export class AIChatInvoker {
-  private async availableProviders(): Promise<ChatProvider[]> {
-    const commands = new Set(await vscode.commands.getCommands(true));
-    return providers.filter(provider => {
-      if (commands.has(provider.command)) { return true; }
-      // 冷启动时，助手的命令可能尚待首次调用激活。
-      if (!('extensionId' in provider)) { return false; }
-      const manifest = vscode.extensions.getExtension(provider.extensionId)?.packageJSON;
-      return manifest?.contributes?.commands?.some((entry: { command: string }) => entry.command === provider.command);
-    });
+  constructor(private readonly state: vscode.Memento, private readonly showTools: () => void) {}
+
+  private async availableProviders(only?: AgentTool): Promise<ChatProvider[]> {
+    const tools = enabledAgents(this.state).filter(tool => !only || tool === only);
+    const commands = new Set(tools.some(tool => tool !== 'antigravity') ? await vscode.commands.getCommands(true) : []);
+    const result: ChatProvider[] = [];
+    for (const tool of tools) {
+      const id = chatId(tool);
+      if (tool !== 'antigravity') {
+        const { command, extensionId } = editors[tool];
+        // A contributed command may still be waiting for its first activation.
+        const manifest = vscode.extensions.getExtension(extensionId)?.packageJSON;
+        if (commands.has(command) ||
+            manifest?.contributes?.commands?.some((entry: { command: string }) => entry.command === command)) {
+          result.push({ id, tool, open: () => vscode.commands.executeCommand(command) });
+          continue;
+        }
+      }
+      if (!vscode.workspace.isTrusted) { continue; }
+      const executable = await agentExecutable(tool);
+      if (executable) {
+        result.push({ id, tool, open: () => openAgentTerminal(tool, executable) });
+      }
+    }
+    return result;
   }
 
   private preferredId(): string {
@@ -29,36 +48,35 @@ export class AIChatInvoker {
 
   private async choose(available: ChatProvider[], title: string): Promise<ChatProvider | undefined> {
     if (!available.length) {
-      void vscode.window.showInformationMessage(localize('extension.aiChat.unavailable'));
+      this.showTools();
       return undefined;
     }
     const preferred = this.preferredId();
     const choice = await vscode.window.showQuickPick(available.map(provider => ({
-      label: provider.label,
+      label: agents[provider.tool].name,
       description: provider.id === preferred ? localize('extension.aiChat.currentDefault') : undefined,
       provider,
     })), { title });
     return choice?.provider;
   }
 
-  /** 打开默认助手；有多个可用助手且未设置默认值时，仅为本次对话选取。 */
-  async invokeChat(): Promise<boolean> {
-    const available = await this.availableProviders();
+  async invokeChat(only?: AgentTool): Promise<boolean> {
     const preferred = this.preferredId();
-    const provider = available.find(entry => entry.id === preferred)
-      ?? (available.length === 1 ? available[0] : await this.choose(available, localize('extension.aiChat.chooseOnce')));
+    const target = only ?? enabledAgents(this.state).find(tool => chatId(tool) === preferred);
+    const available = await this.availableProviders(target);
+    const provider = available.length === 1
+      ? available[0] : await this.choose(available, localize('extension.aiChat.chooseOnce'));
     if (!provider) { return false; }
     try {
-      await vscode.commands.executeCommand(provider.command);
+      await provider.open();
       return true;
     } catch (error) {
-      getMainOutputChannel().appendLine(`[Chat] ${provider.command}: ${error}`);
-      void vscode.window.showErrorMessage(localize('extension.aiChat.openFailed', provider.label));
+      getMainOutputChannel().appendLine(`[Chat] ${provider.id}: ${error}`);
+      void vscode.window.showErrorMessage(localize('extension.aiChat.openFailed', agents[provider.tool].name));
       return false;
     }
   }
 
-  /** 保存下一次左键打开的助手，保留当前对话。 */
   async pickProvider(): Promise<void> {
     const provider = await this.choose(await this.availableProviders(), localize('extension.aiChat.chooseDefault'));
     if (provider) {

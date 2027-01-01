@@ -27,6 +27,9 @@ updates:
     labels:
       - extension
       - dependencies
+    groups:
+      deck-gl:
+        patterns: ["@deck.gl/*"]
     ignore:
       # typescript-eslint does not support the TypeScript 7 compiler API yet.
       - dependency-name: typescript
@@ -41,6 +44,11 @@ updates:
     labels:
       - frontend
       - dependencies
+    groups:
+      deck-gl:
+        patterns: ["@deck.gl/*"]
+      surveyjs:
+        patterns: ["survey-core", "survey-react-ui"]
     ignore:
       # Keep patch/minor updates while the lint toolchain remains on TS 6 APIs.
       - dependency-name: typescript

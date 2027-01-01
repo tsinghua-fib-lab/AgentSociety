@@ -10,6 +10,8 @@
 
 在这个实验中，**硅基参与者（Silicon Participants）** 扮演通勤者。你可以回看他们如何选择出行方式，判断结果是否支持假设。
 
+只想先聊聊研究想法？[选择并登录 AI 助手](command:aiSocialScientist.openClaudeCodeConfig)，然后[打开 AI 对话](command:aiSocialScientist.openChat)。可以等到要运行仿真时再连接模型。
+
 ### 开始第一项研究
 
 1. 打开项目文件夹，[使用推荐配置或手动连接模型](command:aiSocialScientist.openSetupWizard)。

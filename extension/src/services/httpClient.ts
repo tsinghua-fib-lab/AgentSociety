@@ -6,6 +6,7 @@ export interface RequestJsonOptions {
   headers?: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
+  redirect?: RequestRedirect;
   fallbackToNodeOnFetchError?: boolean;
 }
 
@@ -97,7 +98,7 @@ async function requestJsonWithFetch<T>(
     headers.set(k, v);
   }
 
-  const init: RequestInit = { method, headers };
+  const init: RequestInit = { method, headers, redirect: options.redirect };
   if (serialized !== undefined) {
     init.body = serialized;
   }

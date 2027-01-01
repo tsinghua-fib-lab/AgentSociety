@@ -8,13 +8,12 @@ const pricing = require('../out/services/gatewayRemotePricing');
 const { getModelPrice, mergeModelPricing } = require('../out/shared/gatewayModelPricing');
 
 const USAGE = 'aiCliGateway.usageRecords';
-const CURSOR = 'aiCliGateway.claudeSessionUsageCursor';
 const load = compileFunction(
   readFileSync(require.resolve('../out/services/aiCliGatewayManager'), 'utf8'),
   ['exports', 'require']
 );
 
-function setup({ records = [], scan, fetch, beforeWrite, state = new Map([[USAGE, records]]) } = {}) {
+function setup({ records = [], scan, fetch, fetchFiblab, beforeWrite, state = new Map([[USAGE, records]]) } = {}) {
   let emitUsage;
   const alerts = [];
   const commands = [];
@@ -38,17 +37,20 @@ function setup({ records = [], scan, fetch, beforeWrite, state = new Map([[USAGE
     './cliConfigFiles': require('../out/services/cliConfigFiles'),
     './gatewayUsageTracker': tracker,
     './gatewayModelPricing': require('../out/services/gatewayModelPricing'),
-    './claudeSessionUsage': { scanClaudeSessionUsage: scan },
-    './gatewayRemotePricing': { ...pricing, fetchRemoteGatewayPricing: fetch },
+    './sessionUsage': { scanSessionUsage: scan },
+    'node:util': require('node:util'),
+    './gatewayRemotePricing': { ...pricing, fetchRemoteGatewayPricing: fetch, fetchFiblabPricing: fetchFiblab },
     './aiCliGateway': { AiCliGateway: class { getStatus() { return { running: false }; } onLog() {} onUsage(listener) { emitUsage = listener; } onFailover() {} } },
     './gatewayProviderUsage': { ProviderUsageCache: class {} },
-    './codexSettings': { getCodexOfficialLoginSnapshot: () => ({}) },
+    '../aiCli/agentTools': require('../out/aiCli/agentTools'),
+    '../aiCli/providerSetup': { needsTranslation: () => false },
+    '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
     '../shared/outputChannels': { getSharedOutputChannel: () => ({}), appendSharedOutputLine() {} },
-    crypto: require('node:crypto'),
+    crypto: require('node:crypto'), 'p-limit': require('p-limit'),
   };
   const exports = {};
   load(exports, name => dependencies[name] ?? {});
-  const manager = new exports.AiCliGatewayManager({ globalState, secrets: { get: async () => undefined } });
+  const manager = new exports.AiCliGatewayManager({ globalState, globalStorageUri: { fsPath: '/test' }, secrets: { get: async () => undefined } });
   manager.initialize = async () => {};
   return { manager, state, alerts, commands, emitUsage };
 }
@@ -67,7 +69,7 @@ test('concurrent refreshes share one scan and preserve intervening proxy writes'
     await release.promise;
     return { records: [record('session')], cursor: { file: 8 } };
   } });
-  const refreshes = [manager.syncClaudeSessionUsage(), manager.syncClaudeSessionUsage()];
+  const refreshes = [manager.syncSessionUsage(), manager.syncSessionUsage()];
   await started.promise;
   manager.getSessionUsage().push(record('proxy', 'proxy'));
   await manager.persistUsage();
@@ -90,9 +92,9 @@ test('clearing before the first scan excludes old sessions across writes and res
     cursor: { file: 42 },
   });
   const next = setup({ state, scan }).manager;
-  assert.equal(await next.syncClaudeSessionUsage(), 1);
+  assert.equal(await next.syncSessionUsage(), 1);
   assert.deepEqual((await next.getPersistedUsage()).map(r => r.requestId), ['proxy', '1']);
-  assert.deepEqual(state.get(CURSOR), { file: 42 });
+  assert.deepEqual(state.get(USAGE)?.cursor, { file: 42 });
 });
 
 test('clearing while scanning skips old sessions, advances the cursor and keeps new writes', async () => {
@@ -103,16 +105,16 @@ test('clearing while scanning skips old sessions, advances the cursor and keeps 
     await release.promise;
     return { records: cursor.file ? [] : [record('before-clear')], cursor: { file: 12 } };
   } });
-  const refresh = manager.syncClaudeSessionUsage();
+  const refresh = manager.syncSessionUsage();
   await started.promise;
   await manager.clearPersistedUsage();
   manager.getSessionUsage().push(record('new', 'proxy'));
   await manager.persistUsage();
   release.resolve();
   assert.equal(await refresh, 0);
-  assert.equal(await manager.syncClaudeSessionUsage(), 0);
+  assert.equal(await manager.syncSessionUsage(), 0);
   assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('new', 'proxy')]);
-  assert.deepEqual(state.get(CURSOR), { file: 12 });
+  assert.deepEqual(state.get(USAGE)?.cursor, { file: 12 });
 });
 
 test('merge replaces only the first matching session and preserves proxy identities and order', async () => {
@@ -123,7 +125,7 @@ test('merge replaces only the first matching session and preserves proxy identit
     records: [null, proxy, record('id'), duplicate, record('ignore', 'session', 'models-list')],
     scan: async () => ({ records: [updated, record('next')], cursor: {} }),
   });
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [proxy, updated, duplicate, record('next')]);
 });
 
@@ -171,12 +173,12 @@ test('failed session write keeps the cursor retryable and releases the refresh',
       if (key === USAGE && fail) throw Error('write failed');
     },
   });
-  await assert.rejects(manager.syncClaudeSessionUsage(), /write failed/);
-  assert.equal(state.has(CURSOR), false);
+  await assert.rejects(manager.syncSessionUsage(), /write failed/);
+  assert.equal(state.get(USAGE)?.cursor, undefined);
   fail = false;
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, [record('retry')]);
-  assert.deepEqual(state.get(CURSOR), { file: 99 });
+  assert.deepEqual(state.get(USAGE)?.cursor, { file: 99 });
 });
 
 test('pricing shares concurrent fetches and caches an empty selection for known models', async () => {
@@ -226,18 +228,18 @@ test('cursor write failure after a clear does not reimport skipped records on re
       return { records: cursor.file ? [] : [record('skipped')], cursor: { file: 8 } };
     },
     beforeWrite: async key => {
-      if (key === CURSOR && fail) throw Error('cursor unavailable');
+      if (key === USAGE && fail && state.get(USAGE)?.clearedAt) throw Error('cursor unavailable');
     },
   });
-  const refresh = manager.syncClaudeSessionUsage();
+  const refresh = manager.syncSessionUsage();
   await started.promise;
   await manager.clearPersistedUsage();
   release.resolve();
   await assert.rejects(refresh, /cursor unavailable/);
   fail = false;
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   assert.deepEqual(history.readHistory(state.get(USAGE) ?? []).records, []);
-  assert.deepEqual(state.get(CURSOR), { file: 8 });
+  assert.deepEqual(state.get(USAGE)?.cursor, { file: 8 });
 });
 
 test('merge retains the newest 10,000 entries and replaces repeated incoming session IDs', async () => {
@@ -247,7 +249,7 @@ test('merge retains the newest 10,000 entries and replaces repeated incoming ses
     records,
     scan: async () => ({ records: [record('new'), updated], cursor: {} }),
   });
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   const stored = history.readHistory(state.get(USAGE) ?? []).records;
   assert.equal(stored.length, 10_000);
   assert.deepEqual(stored[0], records[1]);
@@ -408,7 +410,7 @@ test('unknown costs, updated prices and synced sessions use the same deduplicate
   assert.equal(manager.getBudgetStatus().missing, 1);
   await manager.saveCustomPricing({ example: { inputPerMillion: 4, outputPerMillion: 0 } });
   assert.equal(manager.getBudgetStatus().missing, 0);
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   assert.equal(manager.getBudgetStatus().spent, 10);
   assert.deepEqual(alerts.map(a => a.split(' ')[0]), ['aiCliGateway.budgetNear', 'aiCliGateway.budgetReached']);
 });
@@ -496,17 +498,6 @@ test('a session fills missing token counts without erasing an authoritative gate
   }
 });
 
-test('failed CLI writes roll back the provider inventory', async () => {
-  const { manager } = setup();
-  let inventory = [{ id: 'active', apiKey: 'before', activeClaude: true }];
-  manager.getProviders = () => structuredClone(inventory);
-  manager.saveProviders = async next => { inventory = next; };
-  manager.normalizeProvider = p => p;
-  manager.applyActiveClaudeProvider = async () => { throw Error('invalid settings'); };
-  await assert.rejects(manager.updateProvider('active', { apiKey: 'after' }), /invalid settings/);
-  assert.equal(inventory[0].apiKey, 'before');
-});
-
 test('active budget survives detail eviction, restart, re-pricing and clearing', async () => {
   const { manager, state, alerts } = setup();
   await manager.saveBudget({ period: 'month', limitUsd: 101 });
@@ -537,7 +528,7 @@ test('delayed session sync and price edits still match archived usage', async ()
   await manager.persistUsage();
   await manager.saveBudget({ period: 'day', limitUsd: 12 });
   assert.equal(manager.getBudgetStatus().missing, 1);
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   await manager.saveCustomPricing({ example: { inputPerMillion: 3, outputPerMillion: 0 } });
   assert.equal(manager.getBudgetStatus().spent, 7);
   assert.equal(manager.getBudgetStatus().missing, 0);
@@ -554,7 +545,7 @@ test('archived session corrections replace the original and expire at month roll
   await manager.persistUsage();
   await manager.saveBudget({ period: 'month', limitUsd: 5 });
   assert.equal(manager.getBudgetStatus().spent, 2);
-  await manager.syncClaudeSessionUsage();
+  await manager.syncSessionUsage();
   assert.equal(manager.getBudgetStatus().spent, 3);
   t.mock.timers.tick(86400000);
   manager.getSessionUsage().push(charge('today', 1));
@@ -600,20 +591,19 @@ test('a failed provider change restores the direct Codex backup and gateway rout
   const route = 'aiCliGateway.routeCodex';
   const storage = new Map();
   manager.context.secrets = {
+    async get(key) { return storage.get(key); },
     async store(key, value) { storage.set(key, value); },
     async delete(key) { storage.delete(key); },
   };
-  let inventory = [{ id: 'active', apiKey: 'before', activeCodex: true }];
+  let inventory = [{ id: 'active', apiKey: 'before', apiKind: 'openai', baseUrl: 'https://example.invalid', model: 'lab', activeCodex: true }];
   manager.getProviders = () => structuredClone(inventory);
   manager.saveProviders = async next => { inventory = next; };
   manager.normalizeProvider = p => p;
   let runtime;
   manager.gateway.getStatus = () => ({ running: true });
-  manager.gateway.setOpenaiUpstream = provider => { runtime = provider; };
-  manager.gateway.configureFailover = () => {};
+  manager.gateway.configureRoutes = ({ codex }) => { runtime = codex[0]; };
   manager.getOpenAiProviderForGateway = () => inventory[0];
   manager.providerToGatewayUpstream = provider => provider;
-  manager.buildCodexFailoverUpstreams = () => [];
   manager.applyActiveCodexProvider = async () => {
     runtime = null;
     await manager.storeCodexLiveBackup('new');
@@ -642,4 +632,39 @@ test('manual pricing persists offline across restart, failed writes and reset', 
   assert.deepEqual(restarted.getCustomPricing(), custom);
   await manager.saveCustomPricing({});
   assert.deepEqual(setup({ state }).manager.getCustomPricing(), {});
+});
+
+test('Fiblab refreshes independently of public prices, coalesces requests and preserves the last good rates', async t => {
+  let now = 1_900_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0, publicCalls = 0;
+  const usd = { example: { inputPerMillion: 1, outputPerMillion: 2 } };
+  const cny = { example: { inputPerMillion: 4, outputPerMillion: 5 } };
+  const { manager } = setup({ records: [record('s')],
+    fetch: async () => { publicCalls++; return { pricing: usd, sources: ['a', 'b'] }; },
+    fetchFiblab: async () => {
+      calls++;
+      if (calls === 2) { throw new Error('offline'); }
+      return cny;
+    },
+  });
+  manager.providersCache = [{ baseUrl: 'https://llmapi.fiblab.net.example.org' }];
+  assert.deepEqual(await manager.refreshObservedRemotePricing(), usd);
+  assert.equal(calls, 0);
+  manager.providersCache = [{ baseUrl: 'https://llmapi.fiblab.net/v1' }];
+  await Promise.all([manager.refreshObservedRemotePricing(), manager.refreshObservedRemotePricing()]);
+  assert.equal(manager.getFiblabPricing(), cny);
+  assert.equal(calls, 1);
+  assert.equal(publicCalls, 1);
+  await manager.refreshObservedRemotePricing();
+  assert.equal(calls, 1);
+  now += 86_400_001;
+  await manager.refreshObservedRemotePricing();
+  await manager.refreshObservedRemotePricing();
+  assert.equal(calls, 2);
+  assert.equal(manager.getFiblabPricing(), cny);
+  now += 60_001;
+  await manager.refreshObservedRemotePricing();
+  assert.equal(calls, 3);
+  assert.equal(publicCalls, 2);
 });

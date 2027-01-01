@@ -47,6 +47,7 @@
     "onCustomEditor:aiSocialScientist.initConfig",
     "onCommand:aiSocialScientist.initProject",
     "onCommand:aiSocialScientist.openChat",
+    "onCommand:aiSocialScientist.openAntigravityChat",
     "onCommand:aiSocialScientist.selectAiChat",
     "onCommand:aiSocialScientist.deleteLiterature",
     "onCommand:aiSocialScientist.renameLiterature",
@@ -61,6 +62,7 @@
     "onCommand:aiSocialScientist.restartBackend",
     "onCommand:aiSocialScientist.showBackendLogs",
     "onCommand:aiSocialScientist.openApiDocs",
+    "onCommand:aiSocialScientist.switchGatewayProvider",
     "onCommand:aiSocialScientist.showGatewayUsage",
     "onCommand:aiSocialScientist.openConfigPage",
     "onCommand:aiSocialScientist.openSetupWizard",
@@ -182,6 +184,17 @@
             ]
           },
           {
+            "id": "cliAssistants",
+            "title": "%walkthrough.step.cliAssistants.title%",
+            "description": "%walkthrough.step.cliAssistants.description%",
+            "media": {
+              "markdown": "%walkthrough.step.cliAssistants.media%"
+            },
+            "completionEvents": [
+              "onCommand:aiSocialScientist.openClaudeCodeConfig"
+            ]
+          },
+          {
             "id": "startChat",
             "title": "%walkthrough.step.startChat.title%",
             "description": "%walkthrough.step.startChat.description%",
@@ -189,7 +202,8 @@
               "markdown": "%walkthrough.step.startChat.media%"
             },
             "completionEvents": [
-              "onCommand:aiSocialScientist.openChat"
+              "onCommand:aiSocialScientist.openChat",
+              "onCommand:aiSocialScientist.openAntigravityChat"
             ]
           },
           {
@@ -201,18 +215,6 @@
             },
             "completionEvents": [
               "onCommand:aiSocialScientist.openSkillMarketplace"
-            ]
-          },
-          {
-            "id": "cliAssistants",
-            "title": "%walkthrough.step.cliAssistants.title%",
-            "description": "%walkthrough.step.cliAssistants.description%",
-            "media": {
-              "markdown": "%walkthrough.step.cliAssistants.media%"
-            },
-            "completionEvents": [
-              "onCommand:aiSocialScientist.openClaudeSkillSourcesSettings",
-              "onCommand:aiSocialScientist.openClaudeCodeConfig"
             ]
           },
           {
@@ -262,6 +264,12 @@
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openChat.title%",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "aiSocialScientist.openAntigravityChat",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.openAntigravityChat.title%",
+        "icon": "$(terminal)"
       },
       {
         "command": "aiSocialScientist.selectAiChat",
@@ -392,6 +400,11 @@
         "command": "aiSocialScientist.openApiDocs",
         "category": "AI Social Scientist",
         "title": "%command.aiSocialScientist.openApiDocs.title%"
+      },
+      {
+        "command": "aiSocialScientist.switchGatewayProvider",
+        "category": "AI Social Scientist",
+        "title": "%command.aiSocialScientist.switchGatewayProvider.title%"
       },
       {
         "command": "aiSocialScientist.showGatewayUsage",
@@ -849,23 +862,28 @@
             "",
             "claude-code",
             "codex",
-            "cursor",
-            "vscode-chat"
+            "antigravity"
           ],
           "enumDescriptions": [
             "%settings.preferredAiChat.auto%",
-            "Claude Code (anthropic.claude-code)",
-            "Codex (openai.chatgpt)",
-            "Cursor Chat",
-            "VS Code Chat"
+            "Claude Code",
+            "Codex",
+            "Antigravity CLI (agy)"
           ],
           "description": "%settings.preferredAiChat.description%"
+        },
+        "aiSocialScientist.customColor": {
+          "type": "string",
+          "scope": "application",
+          "default": "#256058",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "%settings.customColor.description%"
         },
         "aiSocialScientist.colorTheme": {
           "type": "string",
           "scope": "application",
           "default": "pine",
-          "enum": ["pine", "ocean", "iris", "clay", "vscode"],
+          "enum": ["pine", "ocean", "iris", "clay", "vscode", "custom"],
           "description": "%settings.colorTheme.description%"
         },
         "aiSocialScientist.language": {
@@ -884,16 +902,25 @@
           "description": "%settings.language.description%"
         },
         "aiSocialScientist.webConfigImport.webBaseUrl": {
+          "scope": "machine",
           "type": "string",
           "default": "https://agentsociety2.fiblab.net",
           "description": "%settings.webConfigImport.webBaseUrl.description%"
         },
+        "aiSocialScientist.webConfigImport.casdoorIssuer": {
+          "scope": "machine",
+          "type": "string",
+          "default": "https://login.fiblab.net",
+          "description": "%settings.webConfigImport.casdoorIssuer.description%"
+        },
         "aiSocialScientist.webConfigImport.clientId": {
+          "scope": "machine",
           "type": "string",
           "default": "7ffcbfe4ae0fcb2c0d63",
           "description": "%settings.webConfigImport.clientId.description%"
         },
         "aiSocialScientist.webConfigImport.scope": {
+          "scope": "machine",
           "type": "string",
           "default": "openid profile email offline_access",
           "description": "%settings.webConfigImport.scope.description%"
@@ -1016,13 +1043,14 @@
     "@types/node": "^26.1.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/semver": "^7.8.0",
     "@types/vscode": "^1.95.0",
     "@types/write-file-atomic": "^4.0.3",
     "@vscode/vsce": "^4.1.1",
     "concurrently": "^10.0.5",
     "css-loader": "^7.1.5",
     "eslint": "^10.10.0",
-    "globals": "^17.12.0",
+    "globals": "^17.15.1",
     "less": "^4.9.1",
     "less-loader": "^13.0.0",
     "style-loader": "^4.0.0",
@@ -1039,30 +1067,32 @@
     "@ant-design/icons": "^6.3.4",
     "@ant-design/x": "^2.9.0",
     "@ant-design/x-markdown": "^2.10.0",
-    "@deck.gl/core": "^9.4.2",
-    "@deck.gl/layers": "^9.4.2",
-    "@deck.gl/react": "^9.4.0",
-    "@deck.gl/widgets": "^9.4.0",
-    "@luma.gl/webgpu": "^9.4.1",
+    "@deck.gl/core": "~10.0.0",
+    "@deck.gl/layers": "~10.0.0",
+    "@deck.gl/react": "~10.0.0",
+    "@deck.gl/widgets": "~10.0.0",
     "antd": "~6.7.0",
     "dayjs": "^1.11.23",
     "https-proxy-agent": "^9.1.0",
     "i18next": "~27.2.2",
     "js-yaml": "^5.4.2",
     "mapbox-gl": "^3.30.0",
+    "p-limit": "^7.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^17.1.9",
     "react-map-gl": "^8.1.3",
+    "semver": "^7.8.6",
     "smol-toml": "^1.9.1",
-    "socks-proxy-agent": "^10.1.0",
+    "socks-proxy-agent": "^10.1.1",
+    "toml-eslint-parser": "^1.0.3",
     "write-file-atomic": "^8.0.0"
   },
   "overrides": {
     "htmlparser2@10.1.0": {
       "domutils": "^4.1.2"
     },
-    "minimatch": "^11.0.7",
+    "minimatch": "^11.0.25",
     "@azure/msal-node": "^7.1.0",
     "serialize-javascript": ">=7.0.3",
     "minimist": ">=1.0.0",
@@ -1070,7 +1100,6 @@
     "mermaid": {
       "uuid": ">=14.0.0"
     },
-    "brace-expansion": "5.0.12",
     "postcss": ">=8.5.18",
     "dompurify": ">=3.5.1",
     "cross-spawn": "~7.1.2",

@@ -31,7 +31,7 @@ function files(directory) {
 const sources = [
   ...files(docs), ...files(path.join(repo, 'extension/resources/walkthrough')),
   ...files(path.join(repo, 'extension/docs')),
-  ...['extension/README.md', 'extension/src/webview/README.md', 'frontend/README.md', 'packages/agentsociety2/README.md', 'packages/agentsociety2/README_zh.md'].map(file => path.join(repo, file)),
+  ...['extension/README.md', 'extension/CHANGELOG.md', 'frontend/README.md', 'packages/agentsociety2/README.md', 'packages/agentsociety2/README_zh.md'].map(file => path.join(repo, file)),
 ].filter(file => /\.(md|rst)$/.test(file));
 const used = new Set(hostedCompatibilityAssets);
 const errors = [];

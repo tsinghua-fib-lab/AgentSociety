@@ -4,6 +4,11 @@ export type {
 
 export type UsageProviderStats = {
   provider: string;
+  knownUsd: number;
+  knownCny?: number;
+  cnyCount?: number;
+  missing: number;
+  p95Ms?: number;
   requests: number;
   successes: number;
   failures: number;

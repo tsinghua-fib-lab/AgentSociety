@@ -2,7 +2,7 @@
 
 1. [Resume setup](command:aiSocialScientist.openSetupWizard) and choose a chat model. Keep the recommendation if unsure. For an empty list, fetch models again or type the full model ID and press Enter.
 2. Select **Send test message**. This contacts the provider and may incur a small charge. After success, select **Review settings**. A verified, unchanged connection needs no further test.
-3. Check the model and URL, then select **Save and continue**. Keep the project’s `.env` private. A new project prompts for a topic. Existing topics are preserved.
+3. Check the model, URL and API protocol, then select **Save and continue**. Keep the project’s `.env` private. A new project prompts for a topic. Existing topics are preserved.
 
 ### If something goes wrong
 

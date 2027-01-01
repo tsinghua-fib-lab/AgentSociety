@@ -5,17 +5,20 @@ import type { ClaudeModelOption } from './claudeCodeTypes';
 
 export type AiCliProviderRecord = {
   id: string;
+  source?: 'web';
   name: string;
   baseUrl: string;
   apiKey: string;
+  keyRef?: string;
   apiKind?: AiCliApiKind;
   authMode?: AiCliAuthMode;
   authHeaderMode?: AiCliAuthHeaderMode;
+  codexWire?: 'openai_chat' | 'openai_responses';
   usageQuery?: import('../../shared/providerUsage').ProviderUsageConfig;
   activeClaude: boolean;
   activeCodex: boolean;
-  failoverClaude: boolean;
-  failoverCodex: boolean;
+  failoverClaude: number;
+  failoverCodex: number;
   model?: string;
   codexModel?: string;
   sonnetModel?: string;
@@ -35,9 +38,11 @@ export type AiCliProviderRecord = {
   permissionMode?: string;
 };
 
+export const NEW_PROVIDER_ID = '__new__';
+
 export const EMPTY_PROVIDER_DRAFT: Omit<AiCliProviderRecord, 'id' | 'activeClaude' | 'activeCodex'> = {
-  failoverClaude: false,
-  failoverCodex: false,
+  failoverClaude: 0,
+  failoverCodex: 0,
   name: '',
   baseUrl: '',
   apiKey: '',

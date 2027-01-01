@@ -67,10 +67,20 @@ export interface BackendStatus {
   error?: string;
 }
 
+export type WebImportTargets = {
+  mergeDuplicates?: boolean;
+  simulation: boolean;
+  paper: boolean;
+  gateway: boolean;
+  claude: boolean;
+  codex: boolean;
+};
+
 export interface ImportedModelOptions {
   openaiCompatible: string[];
   claudeCode: string[];
   embedding: string[];
+  vision: string[];
 }
 
 export interface ImportedModelDefaults {
@@ -83,8 +93,9 @@ export interface ImportedModelDefaults {
   claudeCodeOpus: string;
   claudeCodeFable?: string;
   claudeCodeHaiku: string;
-  claudeCodeSonnet1m?: string;
-  claudeCodeOpus1m?: string;
+  embeddingDims?: number;
+  codexContextWindow?: number | null;
+  easyPaperLlm?: string;
   easyPaperVlm: string;
 }
 

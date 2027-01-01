@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Button } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
+import type { AgentSection } from './AgentHub';
+import { useAgentPreferences } from './agentPreferences';
 import type { GuideTarget } from './ConfigSetupWizard';
 
 const actions: Record<GuideTarget, string[]> = {
@@ -10,22 +12,27 @@ const actions: Record<GuideTarget, string[]> = {
   models: ['coder', 'coderConnection', 'coderLlmModel', 'validate', 'save'],
   embedding: ['vectorConnection', 'embeddingModel', 'embeddingDims', 'validate', 'save'],
   easypaper: ['writing', 'llmModelName', 'vision', 'savePaper'],
-  claude: ['client', 'provider', 'primary', 'routing'],
+  claude: ['client', 'account', 'provider', 'usage'],
 };
 
 type Props = {
   t: TFunction;
   target: GuideTarget;
+  gatewaySection: AgentSection;
   verified: boolean;
   onExit: () => void;
   onReturn: () => void;
 };
 
 /** Keep the actual settings usable while pointing out one action at a time. */
-export function FeatureWalkthrough({ t, target, verified, onExit, onReturn }: Props) {
+export function FeatureWalkthrough({ t, target, gatewaySection, verified, onExit, onReturn }: Props) {
   const [index, setIndex] = React.useState(0);
   const [inherited, setInherited] = React.useState(false);
-  const steps = actions[target];
+  const { tool } = useAgentPreferences();
+  const steps = target !== 'claude' ? actions[target]
+    : gatewaySection !== 'providers' ? [gatewaySection]
+    : tool === 'antigravity' ? ['client', 'googleAccount', 'accounts', 'usage']
+    : actions.claude;
   const action = steps[index];
   const last = index === steps.length - 1;
   const hint = action === 'save' && target === 'literature' ? 'saveLiterature'
@@ -70,9 +77,11 @@ export function FeatureWalkthrough({ t, target, verified, onExit, onReturn }: Pr
         <p>{guide('actions.' + hint)}</p>
       </div>
       <div>
-        <Button type="text" onClick={index ? () => setIndex(index - 1) : onReturn}>
-          {guide(index ? 'actionPrev' : 'returnWizard')}
-        </Button>
+        {steps.length > 1 && (
+          <Button type="text" onClick={index ? () => setIndex(index - 1) : onReturn}>
+            {guide(index ? 'actionPrev' : 'returnWizard')}
+          </Button>
+        )}
         <Button type="primary" disabled={inherited || (action === 'validate' && !verified)} onClick={last ? onReturn : () => setIndex(index + 1)}>
           {guide(last ? 'returnWizard' : 'next')}
         </Button>
