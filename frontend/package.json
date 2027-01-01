@@ -21,7 +21,7 @@
     "@deck.gl/react": "~10.0.0",
     "@deck.gl/widgets": "~10.0.0",
     "@monaco-editor/react": "^4.7.0",
-    "antd": "^6.6.5",
+    "antd": "^6.7.5",
     "casdoor-js-sdk": "^0.21.1",
     "dayjs": "^1.11.21",
     "i18next": "~27.2.2",
