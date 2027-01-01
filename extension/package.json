@@ -1060,7 +1060,7 @@
     "typescript-eslint": "^8.75.0",
     "webpack": "^5.113.0",
     "webpack-cli": "^7.2.3",
-    "ajv": "^8.17.1"
+    "ajv": "^8.21.0"
   },
   "dependencies": {
     "eventsource-parser": "4.1.4",
