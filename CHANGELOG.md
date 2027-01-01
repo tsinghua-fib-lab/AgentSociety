@@ -14,23 +14,34 @@ SDK 与扩展各自遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
-### Security
+## [2.13.1] - 2027-01-01
 
-- 前端与插件的开发工具升级 minimatch，修复处理复杂文件匹配规则时可能长时间占用 CPU 的问题（[GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)）。
+**迎新年，换新颜**
+
+- **agentsociety2** `2.13.1` · **extension** `1.12.0` · 标签 `agentsociety2-v2.13.1`
+
+### Added
+
+- Agent 网关按助手和接入方式分组，支持搜索供应商、套餐和域名。新增 OpenRouter、Vercel AI Gateway、硅基流动、Magpie 和 LiteLLM 等预设。
+- Claude Code 和 Codex 可分别设置备用线路及切换顺序。官方订阅可直接使用，切换到需要协议转换的接口时自动开启代理，关闭代理可恢复原配置。
+- 余额、密钥额度和订阅限额可分别查询。用量统计支持补录 Codex 直连会话，自动记录从插件启动的 Antigravity 会话。
 
 ### Changed
 
-- Agent 网关、快速入门和 AI 对话共用助手启用名单。Claude Code、Codex 和 Antigravity 可分别安装、检查更新和启停。只使用助手时，可跳过仿真配置。配置向导支持复用已验证的连接，插件配色支持取色和 HEX 输入。
-- 供应商按助手和接入方式分组，可搜索名称、套餐或域名。新增 OpenRouter、Vercel AI Gateway、硅基流动、Magpie 和 LiteLLM 等预设。选择需要协议转换的 API 时，界面会标明并自动开启本地代理。官方订阅继续直连，临时使用 API 后可关闭代理恢复原配置。
-- Claude Code 和 Codex 可分别设置备用线路和故障转移顺序。限流、余额不足或认证失败时停止请求。复用请求解析结果，减少大请求的转发延迟。
-- 用量统计支持补录 Codex 直连会话，并按增量记录插件新开的 Antigravity 会话。按时间窗口匹配重复记录，保留请求 ID 和跨日修正。并发读取会话，增量刷新时跳过未变化的明细。
-- 余额、远程密钥额度和订阅限额可单独查询。Antigravity 支持 Google 登录和独立的 Gemini API 会话。已保存的密钥留在扩展端。
-- 前端和插件的回放地图升级至 deck.gl 10，适配 React 新版底图接口。同步更新问卷编辑与预览组件、MobX 绑定、代理依赖和开发工具。
+- 在快速入门中选择要用的助手，网关和对话入口同步更新。Claude Code、Codex 和 Antigravity 支持单独安装和检查更新。只使用助手时可以跳过仿真配置。
+- 配置向导支持复用已验证的连接和选择推荐配置。一键导入会识别已有供应商，重复导入时复用匹配的配置。插件主题色支持取色器和 HEX 输入。
+- 会话统计按增量刷新，跳过未变化的明细。网关复用请求解析结果，减少大请求的转发延迟。
+- 回放地图升级至 deck.gl 10，更新问卷编辑与预览组件。同步更新中英文网关、配置和本地安装指南。
 
 ### Fixed
 
-- Fiblab 网关的人民币费用与美元费用分别显示。相同模型按来源匹配单价，人民币费用不计入美元预算，混合币种不再合并估算。保留余额的小数精度。
+- 修正 Fiblab 网关人民币金额的显示和预算统计。不同来源的同名模型分别匹配单价，人民币费用与美元费用分开显示。
+- 修正直连和网关重复记录、跨日归属问题。遇到限流、余额不足或认证失败时停止请求。
 - 配置页的后端链接直接打开 API 文档，兼容带路径前缀或末尾斜杠的服务地址。
+
+### Security
+
+- 前端和插件升级 minimatch，修复处理复杂文件匹配规则时可能长时间占用 CPU 的问题（[GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)）。
 
 ## [2.13.0] - 2026-12-27
 
@@ -1530,7 +1541,8 @@ See [Version 1.3](https://agentsociety.readthedocs.io/en/latest/02-version-1.3/0
 ### Security
 - N/A
 
-[Unreleased]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.13.0...HEAD
+[Unreleased]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.13.1...HEAD
+[2.13.1]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.13.0...agentsociety2-v2.13.1
 [2.13.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.12.0...agentsociety2-v2.13.0
 [2.12.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.11.0...agentsociety2-v2.12.0
 [2.11.0]: https://github.com/tsinghua-fib-lab/AgentSociety/compare/agentsociety2-v2.10.1...agentsociety2-v2.11.0
