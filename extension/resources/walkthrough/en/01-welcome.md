@@ -10,6 +10,8 @@ As the **researcher**, you decide what to compare. For example, have the same co
 
 **Silicon Participants** play the commuters in this simulation. You can replay their travel choices and judge whether the results support your hypothesis.
 
+Want to discuss an idea first? [Choose an assistant and sign in](command:aiSocialScientist.openClaudeCodeConfig), then [open AI Chat](command:aiSocialScientist.openChat). You can connect a simulation model later.
+
 ### Start your first study
 
 1. Open a project folder and [connect a model](command:aiSocialScientist.openSetupWizard) with recommended settings or your own key.

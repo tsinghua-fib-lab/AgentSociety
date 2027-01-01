@@ -1014,7 +1014,7 @@ export class BackendManager {
       void vscode.window.showWarningMessage(localize('extension.backend.statusOff'));
       return false;
     }
-    const target = vscode.Uri.parse(`${url}${pathname}`);
+    const target = vscode.Uri.parse(`${pathname ? url.replace(/\/+$/, '') : url}${pathname}`);
     if (vscode.env.uiKind === vscode.UIKind.Web) {
       // Coder 将本地端口映射到代理根路径，需在映射后拼回 API 路径。
       const proxy = await vscode.env.asExternalUri(target.with({ path: '/' }));

@@ -1,3 +1,4 @@
+import { agentCommand } from './agentTerminal';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { createInterface } from 'readline';
 
@@ -56,7 +57,7 @@ export class CodexDeviceLogin {
     let phase: CodexDeviceLoginState['phase'] = 'initializing';
     this.update({ status: 'starting', phase });
     // Windows npm installs expose a .cmd shim; all command arguments here are constants.
-    const child = spawn('codex', ['app-server', '--listen', 'stdio://'], {
+    const child = spawn(agentCommand('codex'), ['app-server', '--listen', 'stdio://'], {
       stdio: 'pipe', windowsHide: true, shell: process.platform === 'win32',
       env: { ...process.env, ...proxyEnv },
     });

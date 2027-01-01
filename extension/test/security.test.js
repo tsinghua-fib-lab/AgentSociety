@@ -4,14 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const vm = require('node:vm');
-const ts = require('typescript');
 const { parse } = require('smol-toml');
 
-
 function load(relative, dependencies = {}, extra = '') {
-  const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', relative), 'utf8') + extra, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  }).outputText;
+  const code = fs.readFileSync(require.resolve('../out/' + relative), 'utf8') + extra;
   const exported = {};
   vm.runInNewContext(code, { exports: exported, Buffer, process, console, URL, setTimeout, clearTimeout,
     require: (name) => dependencies[name] ?? (name.startsWith('.') || name === 'vscode' ? {} : require(name)),
@@ -26,6 +22,72 @@ function request(base, token) {
     }).on('error', reject);
   });
 }
+
+test('gateway usage delivers changes once, retries undelivered details and keeps live updates during a scan', async () => {
+  const { ConfigPageViewProvider } = load('configPageViewProvider');
+  const messages = [];
+  let delivered = true;
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  panel._panel = { visible: true, webview: { postMessage: async msg => { messages.push(msg); return delivered; } } };
+  panel._usageRevision = 0;
+  panel._webviewReady = true;
+  panel._gatewayPrices = () => ({ remote: {}, custom: {} });
+  let records = [{ requestId: 'a' }];
+  const manager = {
+    getPersistedUsage: async () => records, getSessionUsage: () => [],
+    getBudgetStatus: () => null, getPublicStatus: () => ({}),
+    getFiblabPricing: () => undefined, getRemotePricing: () => ({}), getPricingSources: () => undefined, refreshObservedRemotePricing: async () => ({}),
+  };
+  ConfigPageViewProvider.gatewayManager = manager;
+  await panel._postStoredGatewayUsage(manager, 1);
+  assert.equal(messages.at(-1).records, records);
+  await panel._postStoredGatewayUsage(manager, 2);
+  assert.equal(messages.at(-1).scannedAt, 2);
+  assert.ok(!('records' in messages.at(-1)) && !('prices' in messages.at(-1)));
+  await panel._refreshUsagePricing(manager);
+  assert.equal(messages.length, 2);
+  records = [{ requestId: 'b' }];
+  delivered = false;
+  await panel._postStoredGatewayUsage(manager);
+  assert.equal(messages.at(-1).records, records);
+  delivered = true;
+  await panel._postStoredGatewayUsage(manager);
+  assert.equal(messages.at(-1).records, records);
+  let release;
+  panel._usageRead = new Promise(resolve => { release = resolve; });
+  const pending = panel._pushGatewayUsageData();
+  records = [];
+  release();
+  await pending;
+  assert.equal(messages.at(-1).records, records);
+  panel._panel.visible = false;
+  await panel._pushGatewayUsageData();
+  assert.equal(messages.length, 5);
+});
+
+test('an interrupted wizard validation can retry and an older response cannot overwrite the latest health', async () => {
+  const { ConfigPageViewProvider } = load('configPageViewProvider');
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  const messages = [];
+  const updates = [];
+  ConfigPageViewProvider.configHealthStatus = { updateFromValidation: (...args) => updates.push(args) };
+  panel._panel = { webview: { postMessage: msg => messages.push(msg) } };
+  panel.validationRevision = 0;
+  panel._validateModel = async () => { throw new Error('sensitive workspace content'); };
+  await panel._handleValidateConfig({ llmModel: 'one' }, 'default', 1);
+  assert.equal(messages[0].requestId, 1);
+  assert.equal(messages[0].success, false);
+  assert.doesNotMatch(JSON.stringify(messages), /sensitive/);
+  let release;
+  panel._validateModel = () => new Promise(resolve => { release = resolve; });
+  const first = panel._handleValidateConfig({ llmModel: 'two' }, 'default', 2);
+  panel._validateModel = async () => ({ success: true });
+  await panel._handleValidateConfig({ llmModel: 'three' }, 'default', 3);
+  release({ success: false });
+  await first;
+  assert.deepEqual(updates.map(([, model]) => model), ['one', 'three']);
+  assert.deepEqual(messages.map(msg => msg.requestId), [1, 3, 2]);
+});
 
 test('half-open circuit admits one probe and recovers after success', () => {
   const cb = require('../out/services/gatewayFailover');
@@ -48,14 +110,14 @@ test('gateway rejects missing, placeholder and incorrect credentials before upst
   const { AiCliGateway } = require('../out/services/aiCliGateway');
   const { getOrCreateGatewayAuthToken } = require('../out/services/aiCliGatewayUpstream');
   const gateway = new AiCliGateway(); t.after(() => gateway.stop());
-  const status = await gateway.start({ baseUrl: `http://127.0.0.1:${upstream.address().port}`, apiKey: 'upstream-key', apiKind: 'openai' });
+  const status = await gateway.start({ claude: [{ baseUrl: `http://127.0.0.1:${upstream.address().port}`, apiKey: 'upstream-key', apiKind: 'openai' }], codex: [] });
   for (const token of [undefined, 'agentsociety-gateway', 'wrong']) assert.equal(await request(status.baseUrl, token), 401);
   assert.equal(calls, 0);
   assert.equal(await request(status.baseUrl, getOrCreateGatewayAuthToken()), 200);
 });
 
 test('MCP serialization quotes ids, headers and env keys without dropping data', () => {
-  const helpers = load('services/mcpServerManager.ts', {}, '\nexports.serialize = codexMcpBlockLines; exports.upsert = upsertCodexMcpBlocks; exports.claude = toClaudeMcpEntry;');
+  const helpers = load('services/mcpServerManager', {}, '\nexports.serialize = codexMcpBlockLines; exports.upsert = upsertCodexMcpBlocks; exports.claude = toClaudeMcpEntry;');
   const id = 'agentsociety-x]\n[mcp_servers.evil'; const header = 'X-Token\n[mcp_servers.other]';
   const server = { id, name: 'sample', transport: 'http', url: 'https://example.invalid', enabledCodex: true, httpHeaders: { [header]: 'value' }, env: { 'key.with.dot': 'value' } };
   const doc = parse(helpers.serialize(server).join('\n'));
@@ -142,7 +204,7 @@ test('MCP probe handles resources-only servers and rejects JSON-RPC errors and r
 });
 
 test('literature library embeds valid JavaScript and safely encodes index metadata', () => {
-  const { LiteratureIndexViewer } = load('literatureIndexViewer.ts', {
+  const { LiteratureIndexViewer } = load('literatureIndexViewer', {
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: '/fixture' } }] } },
     './i18n': { isExtensionZh: () => true },
     './atReference': { filePathToAtReference: () => '@paper.md' },
@@ -158,18 +220,18 @@ test('literature library embeds valid JavaScript and safely encodes index metada
 
 test('paper and PID data are escaped in rendered HTML', () => {
   const payload = '<img src=x onerror="PWN()">';
-  const { PaperArtifactViewer } = load('paperArtifactViewer.ts', { './viewerUi': require('../out/viewerUi') });
+  const { PaperArtifactViewer } = load('paperArtifactViewer', { './viewerUi': require('../out/viewerUi') });
   for (const data of [{ score: payload, dimensions: { [payload]: payload } }, { blocking_issues: [payload], summary: payload }]) {
     const html = PaperArtifactViewer.renderReview(data, 'review.json', false);
     assert.ok(!html.includes(payload)); assert.ok(html.includes('&lt;img'));
   }
   assert.ok(!PaperArtifactViewer.renderFigureArgMap({ [payload]: { figure_id: payload, roles: [payload], claim_ids: [payload] } }, 'map.json', false).includes(payload));
-  const { PidStatusViewer } = load('pidStatusViewer.ts');
+  const { PidStatusViewer } = load('pidStatusViewer');
   assert.ok(!PidStatusViewer.prototype.getWebviewContent({ pid: payload, status: payload, experiment_id: payload, start_time: payload, end_time: payload, step_count: payload, simulation_time: payload }, false).includes(payload));
 });
 
 test('both shipped env templates require replacing API key placeholders', () => {
-  const { hasConfiguredLlmApiKey } = load('runtimeConfig.ts');
+  const { hasConfiguredLlmApiKey } = load('runtimeConfig');
   for (const llmApiKey of ['', '   ', 'your_api_key', 'your-api-key-here', 'sk-your-litellm-virtual-key', 'your-litellm-api-key']) {
     assert.equal(hasConfiguredLlmApiKey({ llmApiKey }), false, llmApiKey);
   }
@@ -198,7 +260,8 @@ test('model discovery returns only provider data and reports unsupported endpoin
   assert.equal(unavailable.ok, false);
   assert.equal(unavailable.error, 'models_not_supported');
   const urls = [];
-  const official = load('services/providerModels.ts', {
+  const official = load('services/providerModels', {
+    '../aiCli/providerBaseUrl': require('../out/aiCli/providerBaseUrl'),
     '../aiCli/officialEndpoints': require('../out/aiCli/officialEndpoints'),
     './httpClient': { requestJson: async (url) => {
       urls.push(url);
@@ -248,7 +311,8 @@ function deviceLoginHarness(t) {
   const { EventEmitter } = require('node:events');
   const { PassThrough } = require('node:stream');
   const children = []; const states = [];
-  const { CodexDeviceLogin } = load('services/codexDeviceLogin.ts', {
+  const { CodexDeviceLogin } = load('services/codexDeviceLogin', {
+    './agentTerminal': require('../out/services/agentTerminal'),
     child_process: { spawn(command, args, options) {
       assert.equal(command, 'codex');
       assert.deepEqual(Array.from(args), ['app-server', '--listen', 'stdio://']);
@@ -338,7 +402,7 @@ test('device sign-in rejects unofficial URLs and clears codes on failure, cancel
 
 test('device sign-in opens the browser when clipboard access fails and reports each action separately', async () => {
   const messages = []; const opened = [];
-  const { ConfigPageViewProvider } = load('configPageViewProvider.ts', {
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
     vscode: { env: {
       clipboard: { writeText: async () => { throw new Error('clipboard unavailable'); } },
       openExternal: async (url) => { opened.push(url); return true; },
@@ -375,18 +439,20 @@ test('CLI primary selection enforces subscription and API protocol compatibility
     const normalized = clampProviderRoleFlags(provider);
     assert.equal(normalized.activeClaude, claude); assert.equal(normalized.activeCodex, codex);
   }
-  const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
     './cliConfigFiles': require('../out/services/cliConfigFiles'),
     '../aiCli/providerAuth': auth,
-    './codexSettings': { detectCodexOfficialLogin: async () => ({ present: true }) },
+    '../aiCli/providerSetup': require('../out/aiCli/providerSetup'),
+    './codexSettings': { detectCodexOfficialLogin: async () => true },
   });
   const manager = Object.create(AiCliGatewayManager.prototype);
   let providers = [
     { id: 'subscription', baseUrl: 'https://api.openai.com/v1', apiKind: 'openai', authMode: 'subscription', apiKey: '', activeClaude: false, activeCodex: false },
     { id: 'api', baseUrl: 'https://owned.example/v1', apiKind: 'openai', authMode: 'api', apiKey: 'test', activeClaude: true, activeCodex: true },
   ];
-  manager.context = { globalState: { get() {} } };
+  manager.context = { globalState: { get() {} }, secrets: { get: async () => undefined } };
   manager.initialize = async () => {}; manager.getProviders = () => providers.map((p) => ({ ...p }));
+  manager.gateway = { getStatus: () => ({ running: false }) };
   manager.normalizeProvider = clampProviderRoleFlags; manager.saveProviders = async (next) => { providers = next; };
   manager.applyActiveCodexProvider = async () => ({}); manager.getPublicStatus = () => ({});
   await manager.refreshCodexOfficialLogin();
@@ -446,7 +512,7 @@ test('MCP registry templates preserve argv boundaries, variables and client opt-
 
 function mcpImportHarness() {
   const client = require('../out/services/mcpClient');
-  return load('services/mcpImport.ts', { './mcpClient': client });
+  return load('services/mcpImport', { './mcpClient': client });
 }
 
 test('MCP import previews conflicts, isolates invalid rows and retains tool restrictions', () => {
@@ -474,7 +540,7 @@ function mcpManagerHarness(t, env = {}) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const codex = path.join(directory, 'config.toml'), claude = path.join(directory, '.claude.json');
   const state = new Map();
-  const { McpServerManager } = load('services/mcpServerManager.ts', {
+  const { McpServerManager } = load('services/mcpServerManager', {
     os: { homedir: () => directory }, '../envManager': { EnvManager: class { readEnv() { return env; } } },
     './mcpClient': require('../out/services/mcpClient'),
     './mcpImport': mcpImportHarness(), './codexSettings': {
@@ -489,7 +555,8 @@ function mcpManagerHarness(t, env = {}) {
 test('saving just the reader replaces a template credential and keeps model settings intact', t => {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-reader-env-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { EnvManager } = load('envManager.ts', {
+  const { EnvManager } = load('envManager', {
+    './services/cliConfigFiles': require('../out/services/cliConfigFiles'),
     './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: root } }] } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
@@ -519,7 +586,7 @@ test('the marketplace hides unconfigured readers and never receives the literatu
 test('missing catalogue credentials offer settings before running a remote operation', async () => {
   const calls = [];
   const config = { literatureSearchMcpUrl: 'https://example.invalid/mcp/', literatureSearchApiKey: '' };
-  const { requireLiteratureService } = load('services/literatureIngest.ts', {
+  const { requireLiteratureService } = load('services/literatureIngest', {
     vscode: {
       window: { showInformationMessage: (_, setup) => setup },
       commands: { executeCommand: (...args) => calls.push(args) },
@@ -574,7 +641,10 @@ test('MCP import refuses stale previews and protects malformed or unsupported cl
 
 test('Web provider import updates only selected clients and preserves permission policy', async () => {
   const writes = [];
-  const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
+    '../aiCli/providerSetup': { needsTranslation: () => false }, // Exercise the direct-write path.
+    '../aiCli/agentTools': require('../out/aiCli/agentTools'),
+    './webConfigGatewayImport': require('../out/services/webConfigGatewayImport'),
     './cliConfigFiles': require('../out/services/cliConfigFiles'),
     '../aiCli/officialEndpoints': require('../out/aiCli/officialEndpoints'),
     '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
@@ -582,12 +652,14 @@ test('Web provider import updates only selected clients and preserves permission
   });
   const manager = Object.create(AiCliGatewayManager.prototype);
   let providers = [{ id: 'owned', name: 'Owned', baseUrl: 'https://owned.example/v1', apiKind: 'openai', authMode: 'api', apiKey: 'old-key', model: 'old-model', codexModel: 'old-model', activeClaude: true, activeCodex: true }];
-  manager.context = { globalState: { get() {} } };
+  manager.context = { globalState: { get() {} }, secrets: { get: async () => undefined } };
   manager.initialize = async () => {}; manager.getProviders = () => providers.map((p) => ({ ...p }));
+  manager.gateway = { getStatus: () => ({ running: false }) };
+  manager.getPublicStatus = manager.gateway.getStatus;
   manager.normalizeProvider = (provider) => ({ ...provider }); manager.saveProviders = async (next) => { providers = next; };
   manager.projectCodexProviderLive = async (provider) => writes.push(['codex', provider]);
   manager.providerToClaudeConfig = (provider) => ({ model: provider.model, permissionMode: provider.permissionMode });
-  manager.providerToGatewayUpstream = () => ({}); manager.persistUpstream = async () => {};
+  manager.providerToGatewayUpstream = () => ({});
   const draft = { name: 'Imported', baseUrl: 'https://owned.example/v1', apiKind: 'openai', apiKey: 'new-key', model: 'new-model', codexModel: 'new-model', permissionMode: 'bypassPermissions' };
   await manager.upsertImportedGatewayProvider(draft, { targets: { claude: false, codex: true } });
   assert.deepEqual(writes.map(([role]) => role), ['codex']);
@@ -602,11 +674,75 @@ test('Web provider import updates only selected clients and preserves permission
   writes.length = 0;
   await manager.upsertImportedGatewayProvider(draft, { targets: { claude: false, codex: false } });
   assert.equal(providers.find((p) => p.id === 'owned').apiKey, 'old-key'); assert.equal(writes.length, 0);
+
+  // A renamed profile is still the same connection, even when recommendations changed.
+  const inventory = { targets: { claude: false, codex: false } };
+  const saved = { ...original, baseUrl: 'https://OWNED.example:443/', failoverClaude: 2,
+    codexModel: '', codexContextWindow: 64000, codexAutoCompactLimit: 52000, usageQuery: { mode: 'off' } };
+  providers = [saved];
+  const update = { ...draft, apiKey: 'old-key' };
+  assert.equal(manager.previewGatewayImport(update).provider.id, saved.id);
+  assert.equal(manager.previewGatewayImport({ ...update, baseUrl: 'https://owned.example/other/v1' }).provider, undefined);
+  let saves = 0;
+  manager.saveProviders = async next => { saves++; providers = next; };
+  await manager.upsertImportedGatewayProvider(update, inventory);
+  assert.equal(saves, 0);
+  assert.equal(writes.length, 0);
+  await manager.upsertImportedGatewayProvider(update, { targets: { claude: true, codex: false } });
+  assert.equal(providers.length, 1);
+  assert.equal(providers[0].name, 'Owned');
+  assert.equal(providers[0].model, 'new-model');
+  assert.equal(providers[0].codexModel, 'old-model');
+  assert.equal(providers[0].codexAutoCompactLimit, 52000);
+  assert.equal(providers[0].usageQuery.mode, 'off');
+  assert.equal(providers[0].failoverClaude, 2);
+  await manager.upsertImportedGatewayProvider({ ...update, model: 'other' }, { targets: { claude: false, codex: true } });
+  assert.equal(providers[0].model, 'new-model');
+  assert.equal(providers[0].codexModel, 'new-model');
+  assert.equal(providers[0].codexContextWindow, undefined);
+  assert.deepEqual(writes.map(([role]) => role), ['claude', 'codex']);
+  await Promise.all([manager.upsertImportedGatewayProvider(draft, inventory), manager.upsertImportedGatewayProvider(draft, inventory)]);
+  assert.equal(providers.length, 2);
+  assert.equal(providers[0].apiKey, 'old-key');
+  assert.equal(providers[1].apiKey, 'new-key');
+  assert.equal(saves, 3);
+
+  const web = { ...draft, source: 'web', webAccountRef: 'account', apiKey: 'new-key' };
+  const stale = { ...web, id: 'stale', apiKey: '', usageQuery: { mode: 'auto' } };
+  providers = [stale];
+  assert.equal(manager.previewGatewayImport(web).repair, true);
+  providers = [{ ...stale, usageQuery: { mode: 'custom' } }];
+  assert.equal(manager.previewGatewayImport(web).repair, false);
+  providers = [stale];
+  assert.equal(manager.previewGatewayImport({ ...web, webAccountRef: 'other' }).provider, undefined);
+  await assert.rejects(manager.upsertImportedGatewayProvider(web, inventory), /gateway_import_changed/);
+  await manager.upsertImportedGatewayProvider(web, { ...inventory, repairId: stale.id });
+  assert.equal(providers.length, 1);
+  assert.equal(providers[0].apiKey, web.apiKey);
+
+  providers = [
+    { ...web, id: 'copy1' }, { ...web, id: 'copy2', baseUrl: 'https://OWNED.example:443/' },
+    { ...web, id: 'selected', activeClaude: true }, { ...web, id: 'backup', failoverCodex: 1 },
+    { ...web, id: 'custom', codexModel: 'different' }, { ...web, id: 'direct' },
+    { ...web, id: 'another-key', apiKey: 'other' }, { ...web, id: 'manual', source: undefined },
+  ];
+  manager.context.globalState.get = key => key === 'aiCliGateway.directCodex' ? 'direct' : undefined;
+  const plan = manager.previewGatewayImport(web);
+  assert.equal(plan.provider.id, 'selected');
+  assert.deepEqual([...plan.duplicates], ['copy1', 'copy2']);
+  await manager.upsertImportedGatewayProvider(web, inventory);
+  assert.equal(providers.length, 8);
+  providers[0].failoverClaude = 1;
+  const merge = { ...inventory, mergeIds: plan.duplicates };
+  await assert.rejects(manager.upsertImportedGatewayProvider(web, merge), /gateway_import_changed/);
+  providers[0].failoverClaude = 0;
+  await manager.upsertImportedGatewayProvider(web, merge);
+  assert.deepEqual([...providers.map(p => p.id)], ['selected', 'backup', 'custom', 'direct', 'another-key', 'manual']);
 });
 
 test('LLM validation sends thinking controls on the selected protocol and detects ignored disable requests', async () => {
   const sent = []; let reply = { choices: [{ message: { content: 'OK', reasoning_content: 'fixture reasoning' } }] };
-  const { LLMValidator } = load('services/llmValidator.ts', {
+  const { LLMValidator } = load('services/llmValidator', {
     './httpClient': { requestJson: async (url, request) => { sent.push({ url, request }); return { ok: true, status: 200, data: reply }; } },
     './validateTimeouts': { CONFIG_PAGE_API_VALIDATE_TIMEOUT_MS: 15000 },
     '../shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
@@ -639,7 +775,7 @@ test('Bedrock thinking optimization preserves explicit disable instructions', ()
 
 test('LLM validation translates explicit control formats while default mode leaves the request unchanged', async () => {
   let body;
-  const { LLMValidator } = load('services/llmValidator.ts', {
+  const { LLMValidator } = load('services/llmValidator', {
     './httpClient': { requestJson: async (_url, request) => { body = request.body; return { ok: true, status: 200, data: { choices: [{ message: { content: 'OK', thinking_blocks: [{ type: 'thinking', thinking: '' }] } }] } }; } },
     './validateTimeouts': { CONFIG_PAGE_API_VALIDATE_TIMEOUT_MS: 15000 },
     '../shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
@@ -665,7 +801,8 @@ test('quoted JSON reasoning settings reach the runtime while their .env lines re
   const os = require('node:os');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-thinking-env-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const { EnvManager } = load('envManager.ts', {
+  const { EnvManager } = load('envManager', {
+    './services/cliConfigFiles': require('../out/services/cliConfigFiles'),
     './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: directory } }] } },
     './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) },
@@ -717,7 +854,8 @@ test('MCP OAuth starts the selected official CLI, reuses running login and rejec
     terminals, createTerminal: (options) => { created.push(options); const terminal = { name: options.name, show: () => {}, exitStatus: undefined }; terminals.push(terminal); return terminal; },
   } };
   let failure;
-  const { openMcpAuthentication } = load('services/mcpAuthentication.ts', {
+  const { openMcpAuthentication } = load('services/mcpAuthentication', {
+    './agentTerminal': require('../out/services/agentTerminal'),
     vscode, './mcpClient': require('../out/services/mcpClient'),
     child_process: { execFile: (app, args, options, callback) => { calls.push({ app, args, options }); callback(failure, 'Usage: mcp login --no-browser'); } },
   });
@@ -743,16 +881,17 @@ test('workspace temperatures survive save, validation, explicit zero and clearin
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-temperature-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const channel = { getMainOutputChannel: () => ({ appendLine() {} }) };
-  const { EnvManager } = load('envManager.ts', {
+  const { EnvManager } = load('envManager', {
+    './services/cliConfigFiles': require('../out/services/cliConfigFiles'),
     './shared/configDefaults': require('../out/shared/configDefaults'),
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: dir } }] } },
     './shared/outputChannels': channel,
   });
   const manager = new EnvManager();
   const sent = [];
-  const { LLMValidator, LLMType } = load('services/llmValidator.ts', {
+  const { LLMValidator, LLMType } = load('services/llmValidator', {
     '../shared/outputChannels': channel,
-    '../shared/samplingTemperature': load('shared/samplingTemperature.ts'),
+    '../shared/samplingTemperature': load('shared/samplingTemperature'),
     './httpClient': { requestJson: async (_url, request) => {
       sent.push(request.body);
       return { ok: true, status: 200, data: {} };
@@ -781,7 +920,7 @@ test('workspace temperatures survive save, validation, explicit zero and clearin
 });
 
 test('literature validation selects the complete reader and checks its catalogue status', async () => {
-  const { ConfigPageViewProvider } = load('configPageViewProvider.ts', { vscode: {}, './i18n': { localize: key => key }, './services/mcpClient': require('../out/services/mcpClient') });
+  const { ConfigPageViewProvider } = load('configPageViewProvider', { vscode: {}, './i18n': { localize: key => key }, './services/mcpClient': require('../out/services/mcpClient') });
   const panel = Object.create(ConfigPageViewProvider.prototype);
   const messages = [];
   panel._panel = { webview: { postMessage: message => messages.push(message) } };
@@ -817,7 +956,7 @@ test('literature validation selects the complete reader and checks its catalogue
 });
 
 test('one-click import uses the assigned reader key or derives the MCP endpoint from the OpenAI base', async () => {
-  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig.ts', {
+  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
     vscode: { workspace: { getConfiguration: () => ({ get: () => undefined }) } },
     './webConfigGatewayImport': require('../out/services/webConfigGatewayImport'),
   });
@@ -826,13 +965,14 @@ test('one-click import uses the assigned reader key or derives the MCP endpoint 
   service.getMetadata = async () => ({});
   service.getAccessToken = async () => 'fixture-session';
   service.getApi = async (path, token) => {
+    if (path.endsWith('/litellm')) return { models: ['claude-sonnet-4-6'] };
+    if (path.endsWith('/pricing')) return { data: [
+      { interface: 'claude_code', mode: 'chat', name: 'claude-sonnet-4-6' },
+    ] };
     assert.equal(path, '/api/users/me');
     assert.equal(token, 'fixture-session');
     return user;
   };
-  service.getOptionalApi = async path => path.endsWith('/pricing') ? {
-    data: [{ interface: 'claude_code', name: 'claude-sonnet-4-6' }],
-  } : null;
   const derived = await service.importConfig();
   assert.equal(derived.config.literatureSearchMcpUrl, 'https://llmapi.fiblab.net/mcp/');
   assert.equal(derived.config.literatureSearchApiKey, 'test-virtual');
@@ -865,95 +1005,570 @@ test('workspace validation cache drops legacy secrets and binds success to the t
   }
 });
 
-test('Python validation replies carry the request ID used by the configuration page', async () => {
-  const { ConfigPageViewProvider } = load('configPageViewProvider.ts', {
-    vscode: { workspace: {} },
-    './services/agentsocietyPythonResolver': { resolveAgentsocietyPython: () => '/fixture/python' },
-    './services/llmValidator': { PythonValidator: class {
-      async validate({ pythonPath }) { return { success: pythonPath === '/selected/python' }; }
-    } },
-  });
-  const panel = Object.create(ConfigPageViewProvider.prototype);
-  const messages = [];
-  panel._context = { extensionPath: '/fixture' };
-  panel._panel = { webview: { postMessage: message => messages.push(message) } };
-  await panel._handleValidatePython({ pythonPath: '/selected/python' }, 42);
-  assert.equal(messages[0].requestId, 42);
-  assert.equal(messages[0].success, true);
-});
-
-test('Claude connection changes preserve local policy and reject unreadable settings', (t) => {
-  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'as2-claude-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const claude = load('services/claudeCodeSettings.ts', { './cliConfigFiles': require('../out/services/cliConfigFiles'), os: { homedir: () => root } });
-  const file = claude.CLAUDE_SETTINGS_PATH;
-  fs.mkdirSync(path.dirname(file));
-  const settings = { permissions: { defaultMode: 'plan', deny: ['Read(private)'] }, effortLevel: 'low',
-    skipWebFetchPreflight: false, alwaysThinkingEnabled: false, env: { MY_TOOL: 'keep' } };
-  fs.writeFileSync(file, JSON.stringify(settings));
-  claude.writeClaudeConfig({ apiKey: 'fixture', baseUrl: 'https://example.invalid', model: 'test' });
-  const saved = JSON.parse(fs.readFileSync(file));
-  assert.equal(saved.env.ANTHROPIC_MODEL, 'test');
-  assert.equal(saved.env.MY_TOOL, 'keep');
-  claude.applyClaudeOfficialSubscription();
-  assert.deepEqual(JSON.parse(fs.readFileSync(file)), settings);
-  const gatewayConfig = { apiKey: 'fixture', baseUrl: 'http://localhost', model: 'glm-5.2', haikuModel: 'deepseek-v4-flash' };
-  claude.writeClaudeConfig(gatewayConfig, true);
-  assert.equal(JSON.parse(fs.readFileSync(file)).env.ANTHROPIC_MODEL, gatewayConfig.model);
-  for (const model of ['haiku', 'claude-haiku-4-5', 'deepseek-v4-flash']) {
-    fs.writeFileSync(file, JSON.stringify({ ...settings, model, env: { ANTHROPIC_MODEL: gatewayConfig.model } }));
-    claude.writeClaudeConfig(gatewayConfig, true);
-    const routed = JSON.parse(fs.readFileSync(file));
-    assert.equal(routed.model, model);
-    assert.equal(routed.env.ANTHROPIC_MODEL, undefined);
-    assert.equal(routed.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, gatewayConfig.haikuModel);
-    claude.writeClaudeConfig(gatewayConfig);
-    assert.equal(JSON.parse(fs.readFileSync(file)).env.ANTHROPIC_MODEL, gatewayConfig.model);
-  }
-  fs.writeFileSync(file, JSON.stringify({ permissionMode: 'default', permissions: { defaultMode: 'bypassPermissions', deny: ['Read(private)'] } }));
-  claude.writeClaudeConfig({ apiKey: 'example', baseUrl: '', permissionMode: 'default' });
-  assert.deepEqual(JSON.parse(fs.readFileSync(file)).permissions, { defaultMode: 'default', deny: ['Read(private)'] });
-  for (const invalid of ['{', '[]', '{"env":false}']) {
-    fs.writeFileSync(file, invalid);
-    assert.throws(() => claude.applyClaudeOfficialSubscription());
-    assert.equal(fs.readFileSync(file, 'utf8'), invalid);
-  }
-});
-
-test('startup, inventory removal and shutdown leave external CLI routes and local proxies alone', async () => {
+test('Claude subscription stays direct even with a saved OpenAI API and a separate Codex route', async () => {
   const state = new Map([['aiCliGateway.routeClaude', true], ['aiCliGateway.routeCodex', true]]);
   const writes = [];
-  const upstream = require('../out/services/aiCliGatewayUpstream');
-  let live = { baseUrl: 'http://localhost:8123', apiKey: 'external', model: 'local' };
-  const { AiCliGatewayManager } = load('services/aiCliGatewayManager.ts', {
-    './cliConfigFiles': require('../out/services/cliConfigFiles'),
-    './aiCliGatewayUpstream': upstream,
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
+    './cliConfigFiles': { withCliFileRollback: fn => fn() },
     '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
+    '../aiCli/officialEndpoints': require('../out/aiCli/officialEndpoints'),
     './claudeCodeSettings': {
-      readClaudeConfig: () => live, writeClaudeConfig: config => { writes.push('claude'); live = config; },
       applyClaudeOfficialSubscription: () => writes.push('subscription'),
+      writeClaudeConfig: () => writes.push('api'),
     },
-    './codexSettings': { readCodexConfigText: () => 'model="user-model"',
-      isCodexGatewayTakeoverConfig: () => false, getCodexRoutingSnapshot: () => ({ routedViaGateway: false }),
-      releaseCodexGatewayTakeover: () => writes.push('codex') },
   });
   const manager = Object.create(AiCliGatewayManager.prototype);
   manager.context = { globalState: { get: key => state.get(key), update: async (k,v) => state.set(k,v) },
-    secrets: { delete: async () => {}, store: async () => {} } };
+    secrets: { get: async () => undefined } };
   manager.initialize = async () => {};
-  manager.getProviders = () => [{ id: 'unused', apiKind: 'openai', baseUrl: 'https://example.invalid', apiKey: '', authMode: 'api' }];
-  manager.saveProviders = async () => {};
-  manager.codexLiveBackupCache = 'model="stale"';
-  manager.enableWithClaudeConfig = async () => writes.push('restart');
-  await manager.restoreIfEnabled();
+  manager.getPublicStatus = () => ({});
+  manager.gateway = { getStatus: () => ({ running: false }) };
+  manager.log = () => {};
+  manager.providersCache = [
+    { id: 'api', baseUrl: 'https://example.invalid', apiKey: 'test', authMode: 'api',
+      apiKind: 'openai', activeClaude: true, activeCodex: true },
+    { id: 'account', baseUrl: 'https://api.anthropic.com', apiKey: '', authMode: 'subscription',
+      apiKind: 'anthropic', activeClaude: false },
+  ];
+  manager.saveProviders = async providers => { manager.providersCache = providers; };
+  assert.equal(manager.getAnthropicProviderForGateway().id, 'api');
+  await manager.activateProvider('account', 'claude');
   assert.equal(manager.isRouteClaudeViaGateway(), false);
-  assert.equal(manager.isRouteCodexViaGateway(), false);
-  await manager.removeProvider('unused');
-  manager.restoreLiveConfigsBeforeShutdown();
-  assert.deepEqual(writes, []);
-  await manager.writeClaudeGateway(15721, live);
-  assert.equal(manager.ownsClaudeGateway(), true);
-  live = { ...live, apiKey: 'another-local-proxy' };
-  manager.restoreLiveConfigsBeforeShutdown();
-  assert.deepEqual(writes, ['claude']);
+  assert.equal(manager.isRouteCodexViaGateway(), true);
+  assert.equal(manager.getAnthropicProviderForGateway(), undefined);
+  assert.equal(manager.gatewayRoutes().claude.length, 0);
+  manager.providersCache[0].failoverClaude = true;
+  assert.equal(manager.gatewayRoutes().claude.length, 0);
+  await assert.rejects(manager.setGatewayRoute('claude', true), /route_requires_api/);
+  assert.deepEqual(writes, ['subscription']);
+  manager.providersCache[1].activeClaude = false;
+  assert.equal(manager.getAnthropicProviderForGateway(), undefined);
+});
+
+test('Claude sign-in detection ignores gateway settings and returns only the account state', async () => {
+  let launch;
+  const { detectClaudeOfficialLogin } = load('services/claudeOfficialLogin', {
+    './agentTerminal': require('../out/services/agentTerminal'),
+    'node:child_process': {
+      execFile(file, args, options, done) {
+        launch = { file, args, options };
+        done(null, '{"loggedIn":true,"authMethod":"claude.ai","email":"not-for-webview@example.test"}');
+      },
+    },
+  });
+  assert.equal(await detectClaudeOfficialLogin(), 'signedIn');
+  assert.equal(launch.file, 'claude');
+  assert.deepEqual([...launch.args], ['--setting-sources=', 'auth', 'status', '--json']);
+  assert.ok(launch.options.timeout > 0 && launch.options.timeout < 10000);
+  for (const key of ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) {
+    assert.equal(launch.options.env[key], undefined);
+  }
+});
+
+test('official login uses its own terminal, reopens pending login, never switches providers on login', async () => {
+  const opened = [], sent = [];
+  const login = require('../out/services/claudeOfficialLogin');
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    vscode: { window: { createTerminal(options) {
+      const terminal = { options, shown: 0, show() { this.shown++; } };
+      opened.push(terminal);
+      return terminal;
+    } } },
+    './aiCli/providerSetup': require('../out/aiCli/providerSetup'),
+    './services/agentTerminal': require('../out/services/agentTerminal'),
+    './services/claudeOfficialLogin': { ...login, detectClaudeOfficialLogin: async () => 'signedIn' },
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  panel._panel = { webview: { postMessage: async m => sent.push(m) } };
+  panel._loginTerminals = new Map();
+  panel._openClaudeLoginTerminal();
+  panel._openClaudeLoginTerminal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].shown, 2);
+  assert.equal(opened[0].options.env.ANTHROPIC_AUTH_TOKEN, null);
+  assert.deepEqual([...opened[0].options.shellArgs].slice(-3), ['--setting-sources=', 'auth', 'login']);
+  assert.equal(opened[0].options.isTransient, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].command, 'claudeOfficialLoginStatus');
+  assert.equal(sent[0].status, 'signedIn');
+});
+
+test('quick pick filters missing keys, preserves roles, and announces automatic proxy selection', async () => {
+  const providers = [
+    { id: 'g', name: 'Gemini', apiKey: 'example-secret', apiKind: 'openai', authMode: 'api',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'demo' },
+    { id: 'd', name: 'DeepSeek', apiKey: 'example-secret', apiKind: 'openai', authMode: 'api',
+      baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
+    { id: 'bad', apiKey: '', authMode: 'api', baseUrl: 'https://example.invalid' },
+  ];
+  let choice;
+  const switches = [], commands = [];
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    './aiCli/providerSetup': require('../out/aiCli/providerSetup'),
+    './aiCli/agentTools': require('../out/aiCli/agentTools'),
+    './i18n': { localize: s => s },
+    vscode: {
+      window: {
+        showQuickPick: async rows => {
+          assert.equal(rows.some(row => row.choice?.role === 'claude'), false);
+          assert.doesNotMatch(JSON.stringify(rows), /example-secret|example.invalid/);
+          assert.match(rows.find(row => row.choice?.id === 'g').description, /proxyRequired/);
+          return rows.find(row => row.choice?.id === choice && row.choice.role === 'codex');
+        },
+        setStatusBarMessage(text, timeout) { assert.ok(text); assert.ok(timeout > 0); },
+      },
+      commands: { executeCommand: id => commands.push(id) },
+    },
+  });
+  ConfigPageViewProvider.gatewayManager = {
+    initialize: async () => {}, getProviders: () => providers,
+    isRouteCodexViaGateway: () => false, isRouteClaudeViaGateway: () => false,
+    activateProvider: (id, role) => switches.push([id, role]),
+  };
+  for (choice of ['cancelled', 'g', 'd']) { await ConfigPageViewProvider.pickGatewayProvider({ get: () => ['codex'] }); }
+  assert.deepEqual(commands, []);
+  assert.deepEqual(switches, [['g', 'codex'], ['d', 'codex']]);
+});
+
+test('disabled clients skip login probes, session scans and writes for shared providers', async () => {
+  const events = [];
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
+    '../aiCli/providerSetup': { needsTranslation: () => false },
+    '../aiCli/agentTools': require('../out/aiCli/agentTools'),
+    './codexSettings': { detectCodexOfficialLogin: async () => { events.push('login'); return true; } },
+  });
+  const manager = Object.create(AiCliGatewayManager.prototype);
+  let enabled = ['claude'];
+  manager.initialize = async () => {};
+  manager.context = { globalState: { get: key => key === 'enabledAgents' ? enabled : undefined } };
+  manager.applyGatewayChange = apply => apply();
+  manager.checkOwner = async () => {};
+  manager.applyActiveClaudeProvider = async () => events.push('claude');
+  manager.applyActiveCodexProvider = async () => events.push('codex');
+  const shared = { activeClaude: true, activeCodex: true };
+  await manager.initialize();
+  await manager.checkCodexLogin();
+  await manager.saveProviderChange([shared], shared);
+  assert.deepEqual(events, ['claude']);
+  enabled = ['codex'];
+  await manager.initialize();
+  assert.deepEqual(events, ['claude']);
+  await Promise.all([manager.checkCodexLogin(), manager.checkCodexLogin()]);
+  await manager.saveProviderChange([shared], shared);
+  enabled = [];
+  assert.equal(await manager.syncSessionUsage(), 0);
+  assert.deepEqual(events, ['claude', 'login', 'codex']);
+  assert.deepEqual(shared, { activeClaude: true, activeCodex: true });
+});
+
+test('agent preferences persist independently of saved routes and skip checks for disabled tools', async () => {
+  const tools = require('../out/aiCli/agentTools');
+  const settings = new Map([['gatewayClient', 'codex']]);
+  const replies = [], inspected = [];
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    './aiCli/agentTools': tools,
+    './services/agentMaintenance': { agentMaintenance: { inspect: async tool => inspected.push(tool) } },
+    vscode: { workspace: { isTrusted: true } },
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  panel._panel = { webview: { postMessage: msg => replies.push(msg) } };
+  panel._context = { globalState: {
+    get: (key, fallback) => settings.get(key) ?? fallback, update: (key, value) => settings.set(key, value),
+  } };
+  let routed = true;
+  ConfigPageViewProvider.gatewayManager = { isRouteClaudeViaGateway: () => routed, getOutboundProxy: () => null };
+  await panel._setAgentEnabled('claude', false);
+  assert.deepEqual(replies.pop().enabled, tools.agentTools);
+  routed = false;
+  await panel._setAgentEnabled('claude', false);
+  await panel._setAgentEnabled('antigravity', false);
+  assert.deepEqual(settings.get('enabledAgents'), ['codex']);
+  assert.equal(replies.at(-1).client, 'codex');
+  await panel._agentStatus(false, 7);
+  assert.deepEqual(inspected, ['codex']);
+  await panel._launchAgent('antigravity');
+  assert.equal(replies.at(-1).error, 'invalid');
+  await panel._setAgentEnabled('claude', true);
+  assert.deepEqual(settings.get('enabledAgents'), ['claude', 'codex']);
+});
+
+test('standalone agent launches require trust and never read or inject gateway credentials', async () => {
+  const terminals = [], replies = [];
+  const workspace = { isTrusted: false };
+  const vscode = { workspace, window: { createTerminal: options => { terminals.push(options); return { show() {} }; } } };
+  const tools = require('../out/aiCli/agentTools');
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    './aiCli/agentTools': tools,
+    './services/agentLauncher': load('services/agentLauncher', { vscode, '../aiCli/agentTools': tools, './agentTerminal': require('../out/services/agentTerminal') }),
+    './services/agentTerminal': { agentExecutable: async tool => tool === 'antigravity' ? '/usr/bin/agy' : undefined },
+    vscode,
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  panel._context = { globalState: { get: (key, fallback) => fallback } };
+  panel._panel = { webview: { postMessage: msg => replies.push(msg) } };
+  let reads = 0;
+  ConfigPageViewProvider.gatewayManager = { getProviders: () => { reads++; return []; } };
+  await panel._launchAgent('antigravity');
+  workspace.isTrusted = true;
+  await panel._launchAgent('aider', 'old-provider');
+  await panel._launchAgent('antigravity', 'stale-provider');
+  await panel._launchAgent('sh');
+  await panel._launchAgent('opencode');
+  await panel._launchAgent('codex');
+  await panel._launchAgent('antigravity');
+  assert.deepEqual(replies.map(msg => msg.error), ['untrusted', 'invalid', 'invalid', 'invalid', 'invalid', 'missing', undefined]);
+  assert.equal(reads, 0);
+  assert.equal(terminals.length, 1);
+  assert.equal(terminals[0].env, undefined);
+  assert.equal(terminals[0].shellPath, '/usr/bin/agy');
+  assert.equal(terminals[0].name, 'Antigravity CLI');
+  assert.equal(terminals[0].isTransient, true);
+  assert.equal(terminals[0].shellArgs.length, 0);
+});
+
+test('switching, syncing and saving report inline and only explicit restart can close terminals', async () => {
+  const replies = [], confirmations = [], disposed = [];
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    './aiCli/agentTools': require('../out/aiCli/agentTools'),
+    './i18n': { localize: key => key },
+    vscode: { window: {
+      terminals: [{ name: 'Codex', dispose: () => disposed.push('codex') }],
+      showWarningMessage: async (...args) => { confirmations.push(args); },
+    } },
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  panel._panel = { webview: { postMessage: msg => replies.push(msg) } };
+  panel._context = { globalState: { get() {} } };
+  const feedback = () => replies.filter(r => r.command === 'gatewayFeedback');
+  ConfigPageViewProvider.gatewayManager = {
+    getPublicStatus: () => ({}), getProviderViews: () => [],
+    activateProvider: async () => {}, setGatewayRoute: async (_, enabled) => enabled ? {} : { restoredDirect: true },
+    syncCodexConfigFiles: async () => {}, updateProvider: async (_, p) => p,
+  };
+  await panel._handleGatewayActivateProvider('p', 'codex');
+  await panel._handleGatewaySetRoute('codex', true);
+  await panel._handleSyncCodexConfigFiles();
+  await panel._handleGatewayUpdateProvider({ id: 'p', apiKey: 'fixture', activeClaude: true, activeCodex: true });
+  assert.equal(feedback().length, 4);
+  assert.ok(feedback().every(item => !item.error));
+  await panel._handleGatewaySetRoute('codex', false);
+  assert.equal(feedback().at(-1).text, 'aiCliGateway.directRestored');
+  assert.equal(confirmations.length, 0);
+  assert.equal(disposed.length, 0);
+  await panel._handleRestartCodexCli();
+  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0][1].modal, true);
+  assert.equal(disposed.length, 0);
+});
+
+test('Antigravity only uses a selected Google key for an explicit single-session launch', async () => {
+  const terminals = [], replies = [];
+  const workspace = { isTrusted: false };
+  const vscode = { workspace, window: { createTerminal: options => {
+    terminals.push(options);
+    return { show() {} };
+  } } };
+  const tools = require('../out/aiCli/agentTools');
+  const { ConfigPageViewProvider } = load('configPageViewProvider', {
+    './aiCli/agentTools': tools,
+    './services/agentLauncher': load('services/agentLauncher', { vscode, '../aiCli/agentTools': tools, './agentTerminal': require('../out/services/agentTerminal') }),
+    './services/agentTerminal': { agentExecutable: async () => '/usr/bin/agy' },
+    vscode,
+  });
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  let enabled = [];
+  panel._context = { globalState: { get: () => enabled } };
+  panel._loginTerminals = new Map();
+  panel._panel = { webview: { postMessage: m => replies.push(m) } };
+  const { GEMINI_BASE_URL } = require('../out/aiCli/officialEndpoints');
+  ConfigPageViewProvider.gatewayManager = { getProviders: () => [
+    { id: 'good', baseUrl: GEMINI_BASE_URL, apiKey: 'one-session-key' },
+    { id: 'other', baseUrl: 'https://example.org/v1', apiKey: 'wrong-provider' },
+  ] };
+  await panel._antigravity('login');
+  assert.deepEqual(replies, []);
+  enabled = ['antigravity'];
+  await panel._antigravity('gemini', 'good');
+  assert.equal(replies.at(-1).status, 'untrusted');
+  workspace.isTrusted = true;
+  await panel._antigravity('gemini', 'other');
+  await panel._antigravity('gemini', 'missing');
+  await panel._antigravity('unknown');
+  assert.equal(terminals.length, 0);
+  await panel._antigravity('login');
+  await panel._antigravity('login');
+  await panel._antigravity('gemini', 'good');
+  assert.equal(terminals.length, 2);
+  assert.deepEqual([...terminals[0].shellArgs], ['login', '--no-browser']);
+  assert.equal(terminals[0].env, undefined);
+  assert.deepEqual([...terminals[1].shellArgs], ['--settings', '{"modelProvider":"gemini"}']);
+  assert.equal(terminals[1].env.GEMINI_API_KEY, 'one-session-key');
+  assert.doesNotMatch(JSON.stringify(replies), /one-session-key|wrong-provider/);
+});
+
+test('saved API keys stay in the extension and cannot be reused after changing provider, URL or key', () => {
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
+    '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
+    './gatewayProviderUsage': { providerUsageCacheKey: require('../out/services/gatewayIdentity').gatewayCacheKey },
+  });
+  const manager = Object.create(AiCliGatewayManager.prototype);
+  manager.providerUsageCacheSecret = Buffer.alloc(32);
+  const p = { id: 'one', baseUrl: 'https://example.org/v1', apiKey: 'fixture-secret', authMode: 'api' };
+  manager.providersCache = [p, { ...p, id: 'two' }];
+  const views = manager.getProviderViews();
+  assert.doesNotMatch(JSON.stringify(views), /fixture-secret/);
+  assert.equal(views[0].apiKey, '');
+  const key = views[0].keyRef;
+  assert.equal(manager.resolveProviderKey(p.id, p.baseUrl, key), p.apiKey);
+  assert.equal(manager.resolveProviderKey('two', p.baseUrl, key), undefined);
+  assert.equal(manager.resolveProviderKey(p.id, 'https://other.example.org', key), undefined);
+  p.apiKey = 'new-key';
+  assert.equal(manager.resolveProviderKey(p.id, p.baseUrl, key), undefined);
+});
+
+test('Codex login probes only the official status command and distinguish API keys', async () => {
+  for (const [text, error, expected] of [
+    ['Logged in using ChatGPT', null, true], ['Logged in using an API key', null, false],
+    ['Logged in using ChatGPT', Error('failed'), false],
+  ]) {
+    const { detectCodexOfficialLogin } = load('services/codexSettings', {
+      './agentTerminal': { agentCommand: tool => tool },
+      child_process: { execFile(bin, args, options, done) {
+        assert.equal(bin, 'codex');
+        assert.deepEqual([...args], ['login', 'status']);
+        done(error, '', text);
+      } },
+    });
+    assert.equal(await detectCodexOfficialLogin(), expected);
+  }
+});
+
+test('model discovery never retries with a different credential header or follows redirects', async t => {
+  const { fetchProviderModels } = require('../out/services/providerModels');
+  const seen = [];
+  let status;
+  const server = http.createServer((req, res) => {
+    seen.push(req.url);
+    res.writeHead(req.url === '/elsewhere' ? 200 : status, { Location: '/elsewhere' });
+    res.end('{}');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  for (status of [301, 307, 401, 403, 404, 429]) {
+    seen.length = 0;
+    const base = 'http://127.0.0.1:' + server.address().port;
+    assert.equal((await fetchProviderModels(base, 'test-only', 'anthropic')).ok, false);
+    assert.deepEqual(seen, ['/v1/models']);
+  }
+});
+
+test('subscriptions cannot use custom balance endpoints, redirects or lookalike origins', () => {
+  const { detectUsageTemplate } = require('../out/shared/providerUsage');
+  const options = { apiKind: 'openai', authMode: 'subscription' };
+  for (const url of ['http://api.openai.com', 'https://api.openai.com:8080', 'https://user@api.openai.com',
+    'https://api.openai.com/proxy', 'https://api.openai.com.example.org/v1']) {
+    assert.equal(detectUsageTemplate(url, { ...options, usageQuery: { mode: 'custom' } }), null);
+  }
+  assert.equal(detectUsageTemplate('https://api.openai.com/v1', options), 'codex_subscription');
+});
+
+test('backup order is independent per client, API-only, and stored without secrets', async () => {
+  const state = new Map([['aiCliGateway.routeClaude', true], ['aiCliGateway.routeCodex', true]]);
+  const { AiCliGatewayManager } = load('services/aiCliGatewayManager', {
+    '../aiCli/providerAuth': require('../out/aiCli/providerAuth'),
+  });
+  const manager = Object.create(AiCliGatewayManager.prototype);
+  manager.context = { globalState: { get: (k, d) => state.get(k) ?? d, update: async (k, v) => state.set(k, v) } };
+  manager.initialize = async () => {};
+  manager.gateway = { getStatus: () => ({ running: false }) };
+  manager.providerToGatewayUpstream = p => p;
+  const api = { apiKind: 'openai', authMode: 'api', baseUrl: 'https://example.invalid', model: 'lab', apiKey: 'test-only' };
+  manager.providersCache = [
+    { ...api, id: 'primary', activeClaude: true, activeCodex: true },
+    { ...api, id: 'a' }, { ...api, id: 'b' },
+    { ...api, id: 'subscription', authMode: 'subscription', baseUrl: 'https://api.openai.com', apiKey: '' },
+    { ...api, id: 'empty', apiKey: '' }, { ...api, id: 'unconfigured', model: '' },
+  ];
+  const ids = role => Array.from(manager.gatewayRoutes()[role], p => p.id);
+  await manager.setBackupOrder('codex', ['b', 'a']);
+  await manager.setBackupOrder('claude', ['a', 'b']);
+  await manager.setFailoverEnabled('codex', true);
+  assert.deepEqual(ids('codex'), ['primary', 'b', 'a']);
+  assert.deepEqual(ids('claude'), ['primary']);
+  await manager.setFailoverEnabled('claude', true);
+  assert.deepEqual(ids('claude'), ['primary', 'a', 'b']);
+  for (const order of [['a', 'a'], ['empty'], ['subscription'], ['primary'], ['unconfigured']]) {
+    await assert.rejects(manager.setBackupOrder('codex', order), /invalid_backup_order/);
+  }
+  assert.equal(JSON.stringify(state.get('aiCliGateway.providers')).includes(api.apiKey), false);
+  await manager.setBackupOrder('codex', []);
+  await manager.setBackupOrder('codex', ['a']);
+  assert.deepEqual(ids('codex'), ['primary']);
+  assert.deepEqual(ids('claude'), ['primary', 'a', 'b']);
+});
+
+test('Web import intersects key access with capabilities and keeps model-specific limits together', () => {
+  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
+    './webConfigGatewayImport': require('../out/services/webConfigGatewayImport'),
+    '../shared/configDefaults': require('../out/shared/configDefaults'),
+  });
+  const service = Object.create(AgentsocietyWebConfigService.prototype);
+  const data = [
+    { name: 'vector', mode: 'embedding', interface: 'openai_compatible' },
+    { name: 'private', mode: 'chat', interface: 'claude_code' },
+    { name: 'down', mode: 'chat', available: false },
+    { name: 'text', mode: 'chat', interface: 'claude_code' },
+    { name: 'image', mode: 'chat', interface: 'openai_compatible', capabilities: { chat: true, vision: true } },
+  ];
+  const build = (models, defaults = {}) => service.buildImportedConfig(
+    { litellm_api_base: 'https://example.test', litellm_api_key: 'key' }, { models }, { data, defaults });
+  const visible = ['text', 'image', 'down', 'vector'];
+  for (const models of [[], ['vector'], ['down']]) assert.throws(() => build(models));
+  const limited = build(visible, { simulation: 'private', codex: 'private', codexContextWindow: 1048576,
+    claudeCodeOpus: 'down', easyPaperVlm: 'text', embedding: 'private', embeddingDims: 512 });
+  assert.deepEqual([...limited.modelOptions.openaiCompatible], ['text', 'image']);
+  assert.equal(limited.config.llmModel, 'text');
+  assert.equal(limited.gatewayProvider.opusModel, 'text');
+  assert.equal(limited.gatewayProvider.codexModel, 'text');
+  assert.equal(limited.gatewayProvider.codexEnable1m, false);
+  assert.equal(limited.gatewayProvider.codexContextWindow, undefined);
+  assert.equal(limited.easyPaperConfig.vlmEnabled, false);
+  assert.equal(limited.config.embeddingModel, undefined);
+  assert.equal(limited.substituted, true);
+  const full = build(visible, { simulation: 'text', claudeCode: 'text', codex: 'text', codexContextWindow: 131072,
+    embedding: 'vector', embeddingDims: 768, easyPaperVlm: 'image', easyPaperLlm: 'image' });
+  assert.equal(full.config.embeddingDims, 768);
+  assert.equal(full.gatewayProvider.codexContextWindow, 131072);
+  assert.equal(full.easyPaperConfig.llmModelName, 'image');
+  assert.equal(full.easyPaperConfig.vlmEnabled, true);
+  assert.equal(full.substituted, false);
+});
+
+test('Web sign-in accepts loopback issuers and checks both device links against the issuer', async () => {
+  const stopped = new Error('test stopped before polling');
+  for (const issuer of ['https://login.fiblab.net', 'http://localhost:18799', 'http://127.0.0.1:18799', 'http://[::1]:18799']) {
+    let verificationUri = issuer + '/device';
+    let verificationUriComplete = verificationUri + '?user_code=TEST-CODE';
+    const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
+      vscode: { workspace: { getConfiguration: () => ({ get: key => key === 'casdoorIssuer' ? issuer + '/' : undefined }) } },
+      './httpClient': { requestJson: async (url, options) => {
+        assert.equal(url, issuer + '/.well-known/openid-configuration');
+        assert.equal(options.redirect, 'error');
+        return { ok: true, data: { token_endpoint: issuer + '/token' } };
+      } },
+    });
+    const service = new AgentsocietyWebConfigService({});
+    service.readCache = async () => null;
+    service.postForm = async url => {
+      assert.equal(url, issuer + '/api/login/oauth/device/code');
+      return { user_code: 'TEST-CODE', verification_uri: verificationUri, verification_uri_complete: verificationUriComplete };
+    };
+    await assert.rejects(service.importConfig({
+      onDeviceAuthStarted(info) {
+        assert.equal(info.verificationUri, verificationUri);
+        assert.equal(info.verificationUriComplete, verificationUriComplete);
+        throw stopped;
+      },
+    }), error => error === stopped);
+
+    verificationUriComplete = 'https://other.example/device?user_code=TEST-CODE';
+    const neverOpen = { onDeviceAuthStarted: () => assert.fail('Unsafe authorization link published') };
+    await assert.rejects(service.importConfig(neverOpen), /地址必须与 Casdoor 服务地址匹配/);
+    verificationUriComplete = undefined;
+    verificationUri = issuer.replace('://', '://user:secret@') + '/device';
+    await assert.rejects(service.importConfig(neverOpen), /不能包含凭据/);
+    const wrongPort = new URL(issuer);
+    wrongPort.port = '1234';
+    verificationUri = new URL('/device', wrongPort).href;
+    await assert.rejects(service.importConfig(neverOpen), /地址必须与 Casdoor 服务地址匹配/);
+  }
+});
+
+test('Web sign-in rejects unsafe issuer settings before checking credentials or networking', async () => {
+  for (const issuer of ['http://login.fiblab.net', 'ftp://127.0.0.1', 'http://localhost.example:18799',
+    'https://user:secret@login.fiblab.net', 'https://login.fiblab.net/?a=b', 'https://login.fiblab.net/#fragment',
+    'http://127.0.0.1:18799/?', 'http://[::1]:18799/#']) {
+    const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
+      vscode: { workspace: { getConfiguration: () => ({ get: key => key === 'casdoorIssuer' ? issuer : undefined }) } },
+    });
+    const service = new AgentsocietyWebConfigService({ get: () => assert.fail('Unsafe issuer reached secret storage') });
+    await assert.rejects(service.importConfig(), /请使用 HTTPS 地址或本机服务|服务地址不能包含凭据/);
+  }
+});
+
+test('Web sign-in rejects token discovery on another origin before sending credentials', async () => {
+  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
+    vscode: { workspace: { getConfiguration: () => ({ get: () => undefined }) } },
+    './httpClient': { requestJson: async () => ({ ok: true, data: { token_endpoint: 'https://other.example/token' } }) },
+  });
+  const service = new AgentsocietyWebConfigService({});
+  service.readCache = async () => ({ refreshToken: 'private' });
+  service.postForm = () => assert.fail('Token discovery reached the form POST');
+  await assert.rejects(service.importConfig(), /地址必须与 Casdoor 服务地址匹配/);
+});
+
+test('Web sign-in moves a matching file only after verifying secret storage', async t => {
+  const home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'web-login-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, '.fiblab', 'agentsociety2-auth.json');
+  fs.mkdirSync(path.dirname(file));
+  const { AgentsocietyWebConfigService } = load('services/agentsocietyWebConfig', {
+    os: { homedir: () => home }, vscode: { workspace: { getConfiguration: () => ({ get: () => undefined }) } },
+  });
+  const memory = new Map();
+  const secrets = { get: async key => memory.get(key), store: async () => { throw new Error('locked'); } };
+  const service = new AgentsocietyWebConfigService(secrets);
+  const record = service.toCache({ access_token: 'fake', refresh_token: 'refresh' });
+  fs.writeFileSync(file, JSON.stringify({ ...record, webBaseUrl: 'https://other.invalid' }));
+  assert.equal(await service.readCache(), null);
+  fs.writeFileSync(file, JSON.stringify(record));
+  await assert.rejects(service.readCache(), /locked/);
+  secrets.store = async () => {};
+  await assert.rejects(service.readCache());
+  assert.equal(fs.existsSync(file), true);
+  secrets.store = async (key, data) => memory.set(key, data);
+  assert.equal(await service.getAccessToken({}), 'fake');
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(await service.hasLogin(), true);
+  assert.equal((await service.readCache()).refreshToken, 'refresh');
+});
+
+test('selected workspace imports roll back on gateway failure and can be retried', async t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'web-import-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const vscode = { workspace: { isTrusted: true, workspaceFolders: [{ uri: { fsPath: dir } }] } };
+  const files = require('../out/services/cliConfigFiles');
+  const { ConfigPageViewProvider } = load('configPageViewProvider', { vscode, './services/cliConfigFiles': files,
+    './services/easyPaperWorkspaceConfig': require('../out/services/easyPaperWorkspaceConfig') });
+  const { EnvManager } = load('envManager', { vscode, './services/cliConfigFiles': files,
+    './shared/outputChannels': { getMainOutputChannel: () => ({ appendLine() {} }) } });
+  const env = path.join(dir, '.env');
+  const paper = path.join(dir, 'easypaper_config.yaml');
+  fs.writeFileSync(env, 'OTHER=keep\n');
+  const panel = Object.create(ConfigPageViewProvider.prototype);
+  const messages = [];
+  panel._envManager = new EnvManager();
+  panel._panel = { webview: { postMessage: m => messages.push(m) } };
+  panel._context = { extensionPath: path.resolve(__dirname, '..') };
+  panel._pendingImport = { workspace: dir, data: { config: { llmModel: 'new' }, modelOptions: { openaiCompatible: ['new'] },
+    easyPaperConfig: { llmModelName: 'paper', llmApiKey: 'fixture-key', llmBaseUrl: 'https://test.invalid', vlmProvider: 'openai', vlmEnabled: false },
+    gatewayProvider: { model: 'new' } } };
+  ConfigPageViewProvider.gatewayManager = { upsertImportedGatewayProvider: async () => {
+    assert.equal(fs.existsSync(paper), true);
+    throw new Error('fixture-key');
+  } };
+  await panel._applyWebImport({ gateway: true, simulation: true, paper: true });
+  assert.equal(messages.at(-1).success, false);
+  assert.equal(JSON.stringify(messages).includes('fixture-key'), false);
+  assert.equal(fs.readFileSync(env, 'utf8'), 'OTHER=keep\n');
+  assert.equal(fs.existsSync(paper), false);
+  vscode.workspace.isTrusted = false;
+  await panel._applyWebImport({ simulation: true });
+  assert.equal(messages.at(-1).success, false);
+  vscode.workspace.isTrusted = true;
+  await panel._applyWebImport({ simulation: true });
+  assert.equal(messages.at(-1).success, true);
+  assert.match(fs.readFileSync(env, 'utf8'), /OTHER=keep\nAGENTSOCIETY_LLM_MODEL=new/);
+  assert.equal(fs.existsSync(paper), false);
 });

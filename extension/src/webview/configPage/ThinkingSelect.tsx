@@ -47,6 +47,24 @@ function ThinkingSelect({ t, id, value, onChange }: Props) {
   );
 }
 
+export const modelProtocols = {
+  openai: 'OpenAI Chat Completions',
+  anthropic: 'Anthropic Messages',
+};
+
+export function ModelProtocolField({ t, scope = 'default' }: Pick<Props, 't' | 'scope'>) {
+  const coder = scope === 'coder';
+  return (
+    <Form.Item layout="vertical" name={coder ? 'coderLlmApiType' : 'llmApiType'}
+      label={t('configPage.thinking.apiType')} tooltip={t('configPage.thinking.apiTypeHint')}>
+      <Select aria-label={t(coder ? 'configPage.thinking.coderApiType' : 'configPage.thinking.apiType')} options={[
+        ...(coder ? [{ value: '', label: t('configPage.thinking.inheritCoder') }] : []),
+        ...Object.entries(modelProtocols).map(([value, label]) => ({ value, label })),
+      ]} />
+    </Form.Item>
+  );
+}
+
 export function ModelOptions({ t, scope = 'default' }: Pick<Props, 't' | 'scope'>) {
   const form = Form.useFormInstance();
   const ownApiType = Form.useWatch(scope === 'coder' ? 'coderLlmApiType' : 'llmApiType', form);
@@ -75,13 +93,7 @@ export function ModelOptions({ t, scope = 'default' }: Pick<Props, 't' | 'scope'
         <Input inputMode="decimal" autoComplete="off"
           placeholder={t(scope === 'coder' ? 'configPage.thinking.inheritCoder' : 'configPage.thinking.inheritDefault')} />
       </Form.Item>
-      <Form.Item layout="vertical" name={scope === 'coder' ? 'coderLlmApiType' : 'llmApiType'} label={t('configPage.thinking.apiType')} tooltip={t('configPage.thinking.apiTypeHint')}>
-        <Select aria-label={t(scope === 'coder' ? 'configPage.thinking.coderApiType' : 'configPage.thinking.apiType')} options={[
-          ...(scope === 'coder' ? [{ value: '', label: t('configPage.thinking.inheritCoder') }] : []),
-          { value: 'openai', label: 'OpenAI Chat Completions' },
-          { value: 'anthropic', label: 'Anthropic Messages' },
-        ]} />
-      </Form.Item>
+      <ModelProtocolField t={t} scope={scope} />
       <Form.Item layout="vertical" hidden={apiType === 'anthropic'} name={formatName} label={t('configPage.thinking.format')} tooltip={t('configPage.thinking.formatHint')}>
         <Select aria-label={t(scope === 'coder' ? 'configPage.thinking.coderFormat' : 'configPage.thinking.format')} disabled={apiType === 'anthropic'} options={[
           { value: '', label: t(scope === 'coder' ? 'configPage.thinking.inheritCoder' : 'configPage.thinking.standard') },

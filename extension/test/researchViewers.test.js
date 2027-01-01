@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
-const ts = require('typescript');
 
 function fixture(t, viewer, zh = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as2-research-view-'));
@@ -34,10 +33,7 @@ function fixture(t, viewer, zh = false) {
     './i18n': { isExtensionZh: () => zh },
     './atReference': { filePathToAtReference: (_, file) => '@' + file },
   };
-  const source = fs.readFileSync(path.join(__dirname, '../src', viewer + '.ts'), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
+  const outputText = fs.readFileSync(require.resolve('../out/' + viewer), 'utf8');
   const exports = {};
   vm.compileFunction(outputText, ['exports', 'require'])(exports, id => modules[id] || {});
   return { root, panels, errors, warnings, textDocuments, ...exports };

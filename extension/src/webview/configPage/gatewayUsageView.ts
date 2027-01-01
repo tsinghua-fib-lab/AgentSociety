@@ -6,11 +6,12 @@ import {
   selectAccountingUsageRecords,
   sanitizeUsageRecords,
 } from '../../services/gatewayUsageTracker';
-import { localDateKey } from '../../shared/gatewayUsageSummary';
-import { formatCost } from './modelPricing';
+import type { ModelPricingMap } from './modelPricing';
+import { localDateKey, usagePricer } from '../../shared/gatewayUsageSummary';
+import { formatCost, isFiblabUpstream } from './modelPricing';
 import type { TokenUsageRecord, UsageAggregation, UsageProviderStats } from './gatewayUsageTypes';
 
-export type UsageAppFilter = 'all' | 'claude' | 'codex';
+export type UsageAppFilter = 'all' | TokenUsageRecord['app'];
 export type UsageRangeFilter = 'today' | '7d' | '30d' | 'all';
 export type UsageTrendMetric = 'requests' | 'tokens' | 'cost';
 
@@ -27,14 +28,18 @@ export function formatTokenCount(n: number): string {
   return String(Math.round(n));
 }
 
-export function formatChartCost(cost: number): string {
+export function formatChartCost(cost: number, symbol = '$'): string {
   if (cost <= 0) {
-    return '$0';
+    return symbol + '0';
   }
   if (cost < 0.01) {
-    return `$${cost.toFixed(4)}`;
+    return cost < 0.000001 ? '<' + symbol + '0.000001' : symbol + Number(cost.toFixed(6));
   }
-  return formatCost(cost);
+  return formatCost(cost, symbol);
+}
+
+export function formatCharges(usd?: number, cny?: number, format = formatChartCost): string {
+  return [usd !== undefined && format(usd, '$'), cny !== undefined && format(cny, '¥')].filter(Boolean).join(' · ') || '—';
 }
 
 export function selectAccountingRecords(records: TokenUsageRecord[]): TokenUsageRecord[] {
@@ -98,13 +103,17 @@ export function computeUsageSuccessRate(records: TokenUsageRecord[]): number | n
   return Math.round((successes / withStatus.length) * 1000) / 10;
 }
 
-export function aggregateByProvider(records: TokenUsageRecord[]): UsageProviderStats[] {
+export function aggregateByProvider(records: TokenUsageRecord[], prices: ModelPricingMap, fiblab?: ModelPricingMap): UsageProviderStats[] {
+  const pricer = usagePricer(prices, fiblab);
+  const durations = new Map<string, number[]>();
   const map = new Map<string, UsageProviderStats>();
   for (const record of records) {
     const provider = resolveRecordProvider(record);
-    const stats = map.get(provider) ?? {
+    const stats: UsageProviderStats = map.get(provider) ?? {
       provider,
       requests: 0,
+      knownUsd: 0,
+      missing: 0,
       successes: 0,
       failures: 0,
       input: 0,
@@ -113,6 +122,17 @@ export function aggregateByProvider(records: TokenUsageRecord[]): UsageProviderS
       cacheCreation: 0,
     };
     stats.requests += 1;
+    const cost = pricer.cost(record);
+    if (!cost) { stats.missing++; }
+    else if (isFiblabUpstream(record.upstream)) {
+      stats.knownCny = (stats.knownCny ?? 0) + cost.amount;
+      stats.cnyCount = (stats.cnyCount ?? 0) + 1;
+    } else { stats.knownUsd += cost.amount; }
+    if (record.source !== 'session' && record.durationMs && record.durationMs > 0) {
+      const samples = durations.get(provider) ?? [];
+      samples.push(record.durationMs);
+      durations.set(provider, samples);
+    }
     const status = record.status;
     if (typeof status === 'number') {
       if (status >= 200 && status < 300) {
@@ -127,7 +147,11 @@ export function aggregateByProvider(records: TokenUsageRecord[]): UsageProviderS
     stats.cacheCreation += record.cacheCreationTokens;
     map.set(provider, stats);
   }
-  return [...map.values()].sort((a, b) => b.requests - a.requests);
+  for (const [provider, samples] of durations) {
+    samples.sort((a, b) => a - b);
+    map.get(provider)!.p95Ms = samples[Math.ceil(samples.length * 0.95) - 1];
+  }
+  return [...map.values()].sort((a, b) => b.knownUsd - a.knownUsd || b.requests - a.requests);
 }
 
 export function buildUsageChartSeries(

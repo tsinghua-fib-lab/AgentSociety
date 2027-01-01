@@ -145,20 +145,12 @@ msgid "CLI 网关配置"
 msgstr "Configure the CLI gateway"
 
 #: ../../user_guide/cli-gateway.rst:6
-msgid ""
-"**AI Gateway** 是插件内置的本地 HTTP 代理，运行在 ``127.0.0.1:15721-15820`` 端口范围内。它拦截 Claude Code 和 Codex CLI 的"
-" API 请求，将其转发到你配置的上游供应商，并自动完成协议格式转换与模型名映射。"
-msgstr ""
-"The **AI Gateway** is a local HTTP proxy built into the extension, listening on the "
-"``127.0.0.1:15721-15820`` port range. It intercepts API requests from Claude Code and the Codex "
-"CLI, forwards them to the upstream providers you configure, and transparently converts protocol "
-"formats and model names."
+msgid "在 **Agent 网关** 中选择助手、登录账户或配置 API。Claude Code 和 Codex 的官方订阅直接连接各自的服务。Antigravity 使用独立的 Google 账户或 Gemini API 密钥。"
+msgstr "Use **Agent Gateway** to select an assistant, sign in or configure an API. Claude Code and Codex subscriptions connect directly to their respective services. Antigravity uses a separate Google account or Gemini API key."
 
 #: ../../user_guide/cli-gateway.rst:8
-msgid "网关按当前角色和供应商配置转发请求。添加服务前，请核对其接口协议与模型权限。请求流如下："
-msgstr ""
-"The gateway forwards requests using the selected role and provider configuration. Check the "
-"service's protocol and model permissions before adding it. The request flow is shown below:"
+msgid "需要协议转换或备用线路时，Claude Code 和 Codex 可通过插件的本地代理发送 API 请求。代理在运行插件的主机上监听 ``127.0.0.1`` ，从 15721 到 15820 中选择可用端口。"
+msgstr "For protocol conversion or failover, Claude Code and Codex can send API requests through the local proxy. It listens on ``127.0.0.1`` on the extension host and uses an available port between 15721 and 15820."
 
 #: ../../user_guide/cli-gateway.rst:10
 #: ../../user_guide/cli-gateway.rst:16
@@ -166,197 +158,470 @@ msgid "本地 AI Gateway 请求流"
 msgstr "Local AI Gateway request flow"
 
 #: ../../user_guide/cli-gateway.rst:18
-msgid ""
-"从左向右读取：客户端请求进入本地 Gateway，再按当前供应商配置转发。仿真 LLM 的配置单独保存在工作区 ``.env``，不由这条 Claude / Codex "
-"路由控制。"
-msgstr ""
-"Read from left to right: client requests enter the local Gateway, then forward "
-"according to the selected provider. Simulation LLM settings are stored separately in "
-"workspace ``.env``."
+msgid "图中展示的是开启本地代理后的请求路径。仿真模型单独使用工作区 ``.env`` 中的配置，切换助手供应商不会改变仿真模型。"
+msgstr "The diagram shows the request path with the proxy enabled. Simulation models use the workspace ``.env`` settings. Switching assistant providers leaves those settings unchanged."
 
 #: ../../user_guide/cli-gateway.rst:20
-msgid ""
-"Gateway 对 Claude Code 始终呈现一个标准的 Anthropic Messages 端点（``/v1/messages``），对 Codex 始终呈现一个标准的 OpenAI "
-"Responses 端点（``/v1/responses``）。因此这两个 CLI 不需要知道背后其实是哪家供应商、哪种协议——Gateway 会在中间完成所有转换。"
-msgstr ""
-"To Claude Code the Gateway always presents a standard Anthropic Messages endpoint "
-"(``/v1/messages``); to Codex it always presents a standard OpenAI Responses endpoint "
-"(``/v1/responses``). Neither CLI needs to know which provider or protocol actually sits behind "
-"it."
+msgid "本地代理为 Claude Code 提供 Anthropic Messages 端点 ``/v1/messages`` ，为 Codex 提供 OpenAI Responses 端点 ``/v1/responses`` 。"
+msgstr "The proxy exposes the Anthropic Messages endpoint ``/v1/messages`` to Claude Code and the OpenAI Responses endpoint ``/v1/responses`` to Codex."
 
 #: ../../user_guide/cli-gateway.rst:23
 msgid "供应商与路由"
 msgstr "Providers and routing"
 
 #: ../../user_guide/cli-gateway.rst:25
-msgid "Gateway 提供一个**共享供应商池**——供应商只保存一份，但可以在供应商卡片上分别「激活」到 Claude Code 或 Codex CLI 角色："
-msgstr ""
-"The Gateway maintains a **shared provider pool** — each provider is stored once, and can be "
-"individually *activated* for the Claude Code or Codex CLI role on its provider card:"
+msgid "Claude Code 和 Codex 共用供应商列表，各自保存当前选择。先选助手，再在供应商行点 **切换** 或 **代理使用** 。后者会自动开启该助手的本地代理。"
+msgstr "Claude Code and Codex share a provider list and keep separate selections. Select an assistant, then choose **Switch** or **Use proxy** in the provider row. **Use proxy** enables the local proxy for that assistant."
 
 #: ../../user_guide/cli-gateway.rst:27
-msgid ""
-"**Anthropic 原生供应商** （如 ``api.anthropic.com``、DeepSeek 的 ``/anthropic`` 端点）：直接服务 "
-"Claude Code，请求直通转发。"
-msgstr ""
-"**Native Anthropic providers** (e.g. ``api.anthropic.com``, DeepSeek's ``/anthropic``"
-" endpoint): serve Claude Code directly, with requests forwarded as-is."
+msgid "**Claude Code** 可直连 Anthropic Messages 接口，例如 DeepSeek 的 ``/anthropic`` 端点。使用 OpenAI 兼容接口时，本地代理负责转换请求和流式响应。"
+msgstr "**Claude Code** can connect directly to Anthropic Messages endpoints such as DeepSeek’s ``/anthropic``. For OpenAI-compatible endpoints, the proxy translates requests and streaming responses."
 
 #: ../../user_guide/cli-gateway.rst:28
-msgid ""
-"**OpenAI 兼容供应商** （如 ``api.openai.com``、智谱 ``paas/v4``、DeepSeek ``/v1``）：可同时服务 Claude "
-"Code 和 Codex CLI。 - 服务 Claude Code 时，Gateway 会把 Claude Code 发出的 **Anthropic "
-"Messages** 请求实时翻译成 **OpenAI Chat Completions**，再把返回的 SSE 流翻译回去。 - 服务 Codex CLI "
-"时，Gateway 会把 Codex 发出的 **OpenAI Responses** 请求翻译成 **OpenAI Chat Completions**。"
-msgstr ""
-"**OpenAI-compatible providers** (e.g. ``api.openai.com``, Zhipu ``paas/v4``, DeepSeek"
-" ``/v1``): can serve both Claude Code and the Codex CLI. - When serving Claude Code, "
-"the Gateway translates the **Anthropic Messages** requests it emits into **OpenAI "
-"Chat Completions** in real time, and translates the returned SSE stream back. - When "
-"serving the Codex CLI, the Gateway translates the **OpenAI Responses** requests into "
-"**OpenAI Chat Completions**."
+msgid "**Codex** 可直连 OpenAI Responses 接口。若供应商只支持 Chat Completions，请在 **Codex 请求协议** 中选择该协议，切换时由本地代理转换。"
+msgstr "**Codex** can connect directly to OpenAI Responses endpoints. For a Chat Completions-only provider, select that protocol in the Codex request settings. The proxy handles conversion when you switch."
 
-#: ../../user_guide/cli-gateway.rst:32
-msgid "添加供应商时需要选择正确的接口类型："
-msgstr "When adding a provider, pick the correct interface type:"
-
-#: ../../user_guide/cli-gateway.rst:34
-msgid "若供应商提供 Anthropic Messages 协议（``/v1/messages``），选择 **Anthropic**。"
-msgstr ""
-"If the provider exposes the Anthropic Messages protocol (``/v1/messages``), choose "
-"**Anthropic**."
+#: ../../user_guide/cli-gateway.rst:33
+msgid "添加供应商"
+msgstr "Add a provider"
 
 #: ../../user_guide/cli-gateway.rst:35
-msgid "若供应商只提供 OpenAI Chat 协议（``/v1/chat/completions``），选择 **OpenAI 兼容**。"
+msgid ""
+"在 **Agent 网关 → 供应商** 中选择 Claude Code 或 Codex，点击 **添加供应商** 。预设分为官方订阅、编程套餐、API"
+" 密钥和远程网关。选择服务后，插件会按客户端填好地址和协议。"
 msgstr ""
-"If it only exposes the OpenAI Chat protocol (``/v1/chat/completions``), choose "
-"**OpenAI-compatible**."
+"Select Claude Code or Codex under **Agent gateway → Providers** and click "
+"**Add provider**. Presets are grouped into official accounts, coding plans, "
+"API keys and remote gateways. Pick a service to fill in its address and "
+"protocol for the selected client."
 
 #: ../../user_guide/cli-gateway.rst:37
 msgid ""
-"内置预设已覆盖常见供应商（Anthropic、DeepSeek、智谱、Kimi、MiniMax、火山引擎、OpenRouter、阿里百炼、Moonshot、SiliconFlow "
-"等），可直接选用。"
+"默认显示 **常用** ，点击 **全部预设** 可浏览完整列表。按名称、套餐或域名搜索会查找所有可用预设。未列出的服务可以使用 **自定义接口** 。"
 msgstr ""
-"Built-in presets cover common providers (Anthropic, DeepSeek, Zhipu, Kimi, MiniMax, Volcengine, "
-"OpenRouter, Alibaba Bailian, Moonshot, SiliconFlow, and more) for direct selection."
+"The picker starts on **Common**. Open **All presets** to browse the full "
+"list. Searching by name, plan or domain checks all available presets. Choose"
+" **Custom endpoint** for other services."
 
-#: ../../user_guide/cli-gateway.rst:40
+#: ../../user_guide/cli-gateway.rst:39
+msgid ""
+"图标随插件提供。请在填写密钥前核对请求地址，尤其是自行命名的服务。在列表里点铅笔图标可以编辑供应商。右上角的 **更多** "
+"菜单保留了工作区保存和启动操作，网关配置单独保存。"
+msgstr ""
+"The extension includes its icons. Check the endpoint before entering a key, "
+"especially for a service with a custom name. Select the pencil icon to edit a "
+"provider. The **More** menu at the top right still contains the workspace save "
+"and start commands. Gateway settings are saved separately."
+
+#: ../../user_guide/cli-gateway.rst:42
+msgid "使用 API Key"
+msgstr "Use an API key"
+
+#: ../../user_guide/cli-gateway.rst:44
+msgid ""
+"选择供应商。以 DeepSeek 为例，选择 Claude Code 或 Codex "
+"后会显示对应的协议和请求地址。自定义接口需要填写服务地址，并按服务端文档选择协议。"
+msgstr ""
+"Select a provider. For DeepSeek, for example, choosing Claude Code or Codex "
+"shows the corresponding protocol and endpoint. For a custom endpoint, enter the "
+"service URL and select the protocol specified by the service."
+
+#: ../../user_guide/cli-gateway.rst:45
+msgid ""
+"核对地址后粘贴密钥，点击 **验证并获取模型** "
+"。插件仅在点击时查询模型列表。编辑已保存的供应商时，页面不显示旧密钥。修改地址后需要重新输入密钥。服务未提供列表时，可手动填写 **默认模型** 的 "
+"ID。"
+msgstr ""
+"Check the endpoint, paste the key and click **Verify and fetch models** to "
+"request the model list. The editor never receives saved keys. Enter a key "
+"again after changing the endpoint. If no list is available, enter the "
+"**Default model** ID manually."
+
+#: ../../user_guide/cli-gateway.rst:46
+msgid ""
+"**仅保存** 会保留当前默认供应商。要立即使用，请在 **设为默认** 勾选客户端，再点 **保存并切换** 。设为 Codex "
+"默认前请填好模型。若页面提示需要转换协议，请为对应客户端打开本地代理。"
+msgstr ""
+"**Save only** keeps the current default. To switch immediately, select a client "
+"under **Set as default** and save the change. Codex requires a model before you "
+"can make it the default. If the page indicates that protocol conversion is "
+"required, enable the local proxy for that client."
+
+#: ../../user_guide/cli-gateway.rst:48
+msgid ""
+"在 **高级设置** 中可调整 Codex 请求协议、认证头、额度查询与模型映射。OpenAI API 和 Anthropic API 使用各自的 API "
+"Key 计费，和官方账号登录分开配置。"
+msgstr ""
+"In **Advanced settings**, adjust the Codex request protocol, authentication "
+"headers, quota queries, and model mapping. Configure billing for OpenAI and "
+"Anthropic API keys separately from official account sign-in."
+
+#: ../../user_guide/cli-gateway.rst:51
+msgid "使用官方订阅"
+msgstr "Use a subscription"
+
+#: ../../user_guide/cli-gateway.rst:53
+msgid ""
+"**Claude Code** 打开专用终端运行官方登录流程。根据终端提示在浏览器中授权，如需粘贴验证码，请仅在官方 CLI "
+"内输入。完成后页面会重新检测，也可以手动刷新。"
+msgstr ""
+"**Claude Code** opens a dedicated terminal for the official sign-in flow. Follow"
+" the terminal prompts to authorize in your browser. Enter any verification code "
+"only in the official CLI. The page checks the login again when you finish. You "
+"can also refresh it manually."
+
+#: ../../user_guide/cli-gateway.rst:54
+msgid ""
+"**Codex · ChatGPT** 使用官方设备码授权。复制设备码并打开官方验证页。账号和组织需要允许设备码登录。插件通过官方 CLI "
+"检查登录状态。"
+msgstr ""
+"**Codex · ChatGPT** uses official device authorization. Copy the device code"
+" and open the verification page. Your account and organization must allow "
+"device sign-in. The extension checks sign-in status through the official "
+"CLI."
+
+#: ../../user_guide/cli-gateway.rst:56
+msgid ""
+"**官方订阅无需转换协议。** 登录只更新官方 CLI 的登录状态。点击 **使用此账户** 后，对应客户端切回 **官方直连** "
+"并关闭本地代理，另一客户端的选择保持不变。已保存的 API 密钥和备用线路不会接管订阅请求。登录状态不代表套餐权益或剩余额度。"
+msgstr ""
+"**Official subscriptions require no protocol conversion.** Signing in updates "
+"only the official CLI login. Selecting **Use this account** connects that client"
+" directly and turns off its local proxy. The other client keeps its selection. "
+"Saved API keys and backup routes never take over subscription requests. Sign-in "
+"status alone tells you nothing about plan eligibility or remaining quota."
+
+#: ../../user_guide/cli-gateway.rst:56
+msgid "想临时使用 API 时，先把供应商设为 **仅保存** ，再点 **临时用 API** 选择它。关闭该助手的 **本地代理** 后，插件会恢复开启代理前的供应商和连接配置。已有终端可能需要重新打开。"
+msgstr "To try an API temporarily, choose **Save only**, then pick the provider under **Use API temporarily**. Turning off the local proxy restores the previous provider and connection settings for that assistant. You may need to reopen existing terminals."
+
+#: ../../user_guide/cli-gateway.rst:62
+msgid "在 code-server 和远程环境中，登录凭据保存在运行插件的系统用户下。若多人共用同一系统账号，请勿登录个人订阅。"
+msgstr ""
+"On code-server and other remote hosts, credentials belong to the operating "
+"system user running the extension. Avoid signing in to a personal subscription "
+"on a shared operating system account."
+
+#: ../../user_guide/cli-gateway.rst:65
+msgid "快速切换"
+msgstr "Switch providers quickly"
+
+#: ../../user_guide/cli-gateway.rst:67
+msgid ""
+"在 **供应商** 页签选择 Claude Code 或 "
+"Codex，展开旁边的供应商选择框，按名称、域名或模型搜索。快切菜单只显示适用于该客户端的接口，切换只影响该客户端。若 Codex "
+"需要重启，页面会提示。保存工作后再主动点重启，确认后才会关闭相关终端。"
+msgstr ""
+"In **Providers**, select Claude Code or Codex and search the adjacent provider "
+"selector by name, domain, or model. It shows only compatible endpoints and "
+"affects only the selected client. If Codex requires a restart, save your work "
+"before restarting. Closing the relevant terminals requires confirmation."
+
+#: ../../user_guide/cli-gateway.rst:69
+msgid ""
+"供应商按接入方式分组。点组名可收起，单组超过四项时会分页。搜索会显示折叠组中的匹配项，清空搜索后恢复原来的折叠状态。翻页、收起分组或临时切到 **余额与额度**"
+" 和 **用量统计** 都会保留正在编辑的内容。关闭或重载配置页前请保存草稿。"
+msgstr ""
+"Providers are grouped by connection type. Click a group heading to collapse it. "
+"Groups with more than four entries are paginated. Search includes collapsed "
+"groups and clearing it restores their previous state. Drafts survive pagination,"
+" collapsing groups, and switching to **Balances and limits** or **Usage "
+"Statistics**. Save before closing or reloading the configuration page."
+
+#: ../../user_guide/cli-gateway.rst:69
+msgid "按 ``Ctrl+Shift+P`` 或 ``Cmd+Shift+P`` ，运行 **切换 Agent 供应商** 。输入助手、供应商或模型名。带勾的条目是当前选择。选中标有 **将开启本地代理** 的条目时，插件会同时切换供应商并开启代理。"
+msgstr "Press ``Ctrl+Shift+P`` or ``Cmd+Shift+P`` and run **Switch Agent Provider**. Search by assistant, provider or model. A check mark identifies the current selection. Choosing an entry marked **Enables local proxy** switches providers and enables the proxy in one step."
+
+#: ../../user_guide/cli-gateway.rst:74
+msgid "查询余额与充值"
+msgstr "Check balances and buy credits"
+
+#: ../../user_guide/cli-gateway.rst:74
+msgid "打开 **余额与额度** （窄栏显示为 **额度** ）可查询单个账户，或搜索后批量查询匹配的账户。只有提供查询接口的服务才参与批量请求。刷新失败时保留上次成功的数据与时间。更换密钥或账户后请重新查询。 **用量统计** 显示本地请求记录，实际收费以供应商账单为准。"
+msgstr "Open **Balances and limits** (**Limits** in narrow views) to check one account or search and refresh all matching accounts. Batch refresh includes only services with a usage endpoint. If a refresh fails, the last successful result and timestamp stay visible. Refresh again after changing keys or accounts. **Usage Statistics** shows local requests. Check the provider bill for actual charges."
+
+#: ../../user_guide/cli-gateway.rst:78
+msgid ""
+"**Codex** 通过官方 CLI 的 ``account/rateLimits/read`` "
+"查询限额窗口、重置时间及可用点数。接口未返回的字段不显示。无需先切换默认供应商。点击 **官方用量与充值** 打开 ChatGPT "
+"页面，浏览器可能登录了其他账号，请先核对。可购买的项目与价格由官方决定。点数和 API 余额分开，插件不会代为付款。"
+msgstr ""
+"**Codex** uses the official CLI's ``account/rateLimits/read`` to show available "
+"limit windows, reset times, and credits. You can check before changing your "
+"default provider. **Usage and credits** opens ChatGPT. Check which account is "
+"signed in there. ChatGPT determines purchase options and prices. Credits are "
+"separate from the API balance. The extension cannot make payments."
+
+#: ../../user_guide/cli-gateway.rst:79
+msgid ""
+"**DeepSeek** 可选择 Claude 的 Messages 或 Codex 的 Responses "
+"接口。两者均可查余额。返回明细时，充值余额和赠送余额会分开展示。"
+msgstr ""
+"**DeepSeek** supports the Claude Messages and Codex Responses endpoints. Both "
+"support balance queries. When available, the results separate purchased and "
+"promotional balances."
+
+#: ../../user_guide/cli-gateway.rst:78
+msgid "**Google Gemini** 使用 AI Studio 的 API 密钥。在 Claude Code 或 Codex 中选用该预设时，插件通过本地代理转换协议。账单在 AI Studio 查看。"
+msgstr "**Google Gemini** uses an AI Studio API key. Selecting this preset for Claude Code or Codex enables protocol conversion through the local proxy. Check your bill in AI Studio."
+
+#: ../../user_guide/cli-gateway.rst:81
+msgid "**Claude 订阅** 可从官方用量页面查看套餐限额。使用 Anthropic API 时，计费入口指向开发者控制台。"
+msgstr ""
+"**Claude subscribers** can check plan limits on the official usage page. For "
+"Anthropic API keys, the billing link opens the developer console."
+
+#: ../../user_guide/cli-gateway.rst:84
+msgid "选择、安装和更新工具"
+msgstr "Choose, install and update tools"
+
+#: ../../user_guide/cli-gateway.rst:86
+msgid "在 **Agent 网关 → 工具管理** （窄栏显示为 **工具** ）用工具名称左侧的开关选择常用助手。只启用 Codex 时，供应商页直接显示 Codex。停用工具会保留配置和历史用量。如已开启本地代理，请先在对应客户端关闭代理。"
+msgstr "In **Agent gateway → Tools**, use the switches beside the tool names to choose your assistants. With only Codex enabled, **Providers** opens directly on Codex. Disabling a tool keeps its configuration and usage history. If a local proxy is active, turn it off for that client first."
+
+#: ../../user_guide/cli-gateway.rst:88
+msgid "点击 **AI 对话** 打开助手。只有一个可用助手时直接打开，有多个时可右键 **AI 对话** 选择默认助手。Claude Code 和 Codex 优先打开对应编辑器扩展，也可以通过已安装的 CLI 启动。命令面板中的 **打开 Antigravity 对话** 在工作区终端启动 ``agy`` ，使用独立的 Google 账号。缺少工具时会打开工具管理页。"
+msgstr "Click **AI Chat** to open the only available assistant directly. If several are available, right-click **AI Chat** to choose a default. Claude Code and Codex open their editor extensions when available and otherwise use the installed CLI. **Open Antigravity Chat** in the command palette starts ``agy`` in a workspace terminal using its own Google account. If the tool is missing, the extension opens **Tools**."
+
+#: ../../user_guide/cli-gateway.rst:90
+msgid "顶部显示运行插件的主机。连接容器时，安装、更新和启动都在容器内完成。在可信工作区打开此页时，插件只为已启用的工具检测本机版本并查询官方发布信息。查询结果缓存 6 小时，点 **检查更新** 可立即刷新。仅在点击 **安装** 或 **更新** 后才下载程序。"
+msgstr "The host running the extension appears at the top. When connected to a container, tools are installed, updated, and launched inside it. In trusted workspaces, opening this page checks local versions and official releases for enabled tools only. Release results are cached for six hours. Select **Check for updates** to refresh immediately. Downloads start only when you select **Install** or **Update**."
+
+#: ../../user_guide/cli-gateway.rst:92
+msgid ""
+"`Claude Code <https://code.claude.com/docs/en/setup>`_ 和 `Codex "
+"<https://developers.openai.com/codex/cli/>`_ 使用官方 npm 包，需要插件运行环境安装 Node.js 和 "
+"npm。"
+msgstr ""
+"`Claude Code <https://code.claude.com/docs/en/setup>`_ and `Codex "
+"<https://developers.openai.com/codex/cli/>`_ use official npm packages. The "
+"extension host needs Node.js and npm."
+
+#: ../../user_guide/cli-gateway.rst:93
+msgid ""
+"`Antigravity CLI "
+"<https://antigravity.google/docs/getting-started/?tab=cli>`_ 使用 Google 发布的 "
+"``agy`` 。在 **供应商 → Antigravity** 点击 **登录 Google** "
+"，按终端提示打开链接并粘贴授权码。登录后可以查看模型、各模型组的剩余额度和重置时间，并开启对话。"
+msgstr ""
+"`Antigravity CLI "
+"<https://antigravity.google/docs/getting-started/?tab=cli>`_ uses Google's "
+"``agy``. Open **Providers → Antigravity** and click **Sign in with Google**."
+" Follow the link in the terminal and paste the authorization code. Once "
+"signed in, view models, remaining quota and reset times for each model "
+"group, or start a chat."
+
+#: ../../user_guide/cli-gateway.rst:95
+msgid ""
+"支持在 x64 和 arm64 的 Linux、macOS 环境中安装插件专用版本。Antigravity 在 Linux 上需要 "
+"glibc。其他环境可点击工具右侧的外链图标查看官方指南。悬停在版本号上可查看实际路径。"
+msgstr ""
+"Extension-managed installs support Linux and macOS on x64 and arm64. Antigravity"
+" requires glibc on Linux. On other platforms, use the external link beside each "
+"tool to open its official guide. Hover over a version to see the executable "
+"path."
+
+#: ../../user_guide/cli-gateway.rst:97
+msgid ""
+"点击 **更新** 后，插件会安装并校验新版本。新终端和后续登录、用量查询会使用更新后的版本。现有终端、系统程序和 shell 的 PATH 保持不变。"
+msgstr ""
+"Click **Update** to install and verify a new version. New terminals, "
+"sign-ins and quota checks use the updated version. Existing terminals, "
+"system binaries and the shell PATH stay unchanged."
+
+#: ../../user_guide/cli-gateway.rst:99
+msgid "在 **Antigravity → Gemini API** 中添加密钥，或复用已保存的 Google Gemini 密钥。点击 **用密钥开启对话** 时，插件仅向该会话传入 ``GEMINI_API_KEY`` ，按 Gemini API 单独计费。默认登录和其他助手的线路保持不变。"
+msgstr "Add a key under **Antigravity → Gemini API** or reuse a saved Google Gemini key. **Start chat with key** passes ``GEMINI_API_KEY`` only to that session. Gemini API charges apply separately. The default sign-in and other agents’ routes stay unchanged."
+
+#: ../../user_guide/cli-gateway.rst:100
+msgid "使用远程网关"
+msgstr "Use a remote gateway"
+
+#: ../../user_guide/cli-gateway.rst:102
+msgid ""
+"在 **添加供应商 → 远程网关** 选择服务。OpenRouter 和 Vercel AI Gateway 已预填 Claude Code 和 "
+"Codex 的直连接口。硅基流动可在 **全部预设** 中找到。"
+msgstr ""
+"Choose a service under **Add provider → Remote gateways**. OpenRouter and "
+"Vercel AI Gateway include direct endpoints for Claude Code and Codex. "
+"SiliconFlow is available under **All presets**."
+
+#: ../../user_guide/cli-gateway.rst:103
+msgid ""
+"使用 Magpie 或 LiteLLM 时，填写插件所在环境能访问的服务地址，例如 ``https://example.org/team/v1`` "
+"。使用 code-server 时，回环地址指向运行插件的容器。请使用 HTTPS，回环地址允许使用 HTTP。"
+msgstr ""
+"For Magpie or LiteLLM, provide an address reachable from the extension host,"
+" such as ``https://example.org/team/v1``. In code-server, loopback points to"
+" the container running the extension. Use HTTPS. HTTP is allowed for "
+"loopback addresses."
+
+#: ../../user_guide/cli-gateway.rst:104
+msgid "填写服务商签发的密钥，选择协议和模型。OpenRouter 和 Vercel AI Gateway 为 Codex 默认使用 Responses。仅支持 Chat Completions 的接口，请选择该协议，保存后点 **代理使用** 。"
+msgstr "Enter the provider’s API key, then select a protocol and model. OpenRouter and Vercel AI Gateway default to Responses for Codex. For a Chat Completions-only endpoint, choose that protocol, save the provider, then select **Use proxy**."
+
+#: ../../user_guide/cli-gateway.rst:105
+msgid ""
+"在供应商卡片查询额度。OpenRouter 显示密钥用量和限额，Vercel AI Gateway "
+"显示团队余额和累计支出，硅基流动显示账户余额。Magpie 查询 ``/v1/magpie/limit`` ，LiteLLM 查询 "
+"``/key/info`` ，保留地址中的路径前缀。远端额度单独显示，不累加到本地费用。"
+msgstr ""
+"Check quota on the provider card. OpenRouter shows key usage and limits, "
+"Vercel AI Gateway shows the team balance and lifetime spend, and SiliconFlow"
+" shows the account balance. Magpie queries ``/v1/magpie/limit`` and LiteLLM "
+"queries ``/key/info``, preserving the configured path prefix. Remote quota "
+"is kept separate from local costs."
+
+#: ../../user_guide/cli-gateway.rst:108
 msgid "协议格式转换"
 msgstr "Protocol format conversion"
 
-#: ../../user_guide/cli-gateway.rst:42
-msgid "Gateway 在转发过程中会做以下转换，确保第三方模型的行为尽可能贴近原生体验："
-msgstr ""
-"While forwarding, the Gateway performs the following conversions so third-party "
-"models behave as close to native as possible:"
+#: ../../user_guide/cli-gateway.rst:110
+msgid "本地代理根据目标协议转换请求和响应。不同模型支持的工具和推理参数可能不同。"
+msgstr "The local proxy translates requests and responses for the upstream protocol. Tool support and reasoning parameters vary by model."
 
-#: ../../user_guide/cli-gateway.rst:44
+#: ../../user_guide/cli-gateway.rst:112
 msgid ""
 "**请求方向**：``system`` 提示、``tools`` 工具定义、``tool_choice``、 ``thinking``（扩展思考，会映射为 "
 "``reasoning_effort``）、``max_tokens`` 等都会按目标协议规范化。"
 msgstr ""
-"**Request direction**: ``system`` prompts, ``tools`` definitions, ``tool_choice``, "
-"``thinking`` (extended thinking, mapped to ``reasoning_effort``), and ``max_tokens`` "
-"are all normalized to the target protocol."
+"**Request direction**: ``system`` prompts, ``tools`` definitions, "
+"``tool_choice``, ``thinking`` (extended thinking, mapped to "
+"``reasoning_effort``), and ``max_tokens`` are all normalized to the target "
+"protocol."
 
-#: ../../user_guide/cli-gateway.rst:45
+#: ../../user_guide/cli-gateway.rst:113
+msgid "**响应方向** 将 ``reasoning_content`` 转成 Anthropic 的 ``thinking`` 内容块，将 ``tool_calls`` 转成 ``tool_use`` 内容块，供 Claude Code 处理。"
+msgstr "**Responses** map ``reasoning_content`` to Anthropic ``thinking`` blocks and ``tool_calls`` to ``tool_use`` blocks for Claude Code."
+
+#: ../../user_guide/cli-gateway.rst:114
 msgid ""
-"**响应方向**：第三方模型的 ``reasoning_content``（思考过程）会被翻译成 Anthropic 的 ``thinking`` 内容块；``tool_calls`` "
-"会被翻译成 ``tool_use`` 内容块，保证 Claude Code 能正确识别工具调用（这是保证工具调用 / 多轮对话不中断的关键）。"
+"**模型名映射**：Claude Code 发出的 ``claude-sonnet-*`` / ``claude-opus-*`` / ``claude-"
+"haiku-*`` / ``claude-fable-*`` 会自动映射为供应商配置的对应角色模型；``[1M]`` "
+"等本地能力标记会在转发前剥离，避免泄漏给供应商。"
 msgstr ""
-"**Response direction**: a third-party model's ``reasoning_content`` (chain of thought) is "
-"translated into Anthropic ``thinking`` content blocks; ``tool_calls`` are translated into "
-"``tool_use`` blocks so Claude Code recognizes tool calls correctly (this is what keeps tool "
-"calling and multi-turn conversations from breaking)."
+"**Model-name mapping**: ``claude-sonnet-*`` / ``claude-opus-*`` / ``claude-"
+"haiku-*`` / ``claude-fable-*`` from Claude Code are automatically mapped to the "
+"role models configured for the provider; local capability markers such as "
+"``[1M]`` are stripped before forwarding so they never leak to the provider."
 
-#: ../../user_guide/cli-gateway.rst:46
-msgid ""
-"**模型名映射**：Claude Code 发出的 ``claude-sonnet-*`` / ``claude-opus-*`` / ``claude-haiku-*`` / "
-"``claude-fable-*`` 会自动映射为供应商配置的对应角色模型；``[1M]`` 等本地能力标记会在转发前剥离，避免泄漏给供应商。"
-msgstr ""
-"**Model-name mapping**: ``claude-sonnet-*`` / ``claude-opus-*`` / ``claude-haiku-*`` / ``claude-"
-"fable-*`` from Claude Code are automatically mapped to the role models configured for the "
-"provider; local capability markers such as ``[1M]`` are stripped before forwarding so they never "
-"leak to the provider."
-
-#: ../../user_guide/cli-gateway.rst:49
+#: ../../user_guide/cli-gateway.rst:117
 msgid "故障转移与用量统计"
 msgstr "Failover and usage statistics"
 
-#: ../../user_guide/cli-gateway.rst:51
+#: ../../user_guide/cli-gateway.rst:119
 msgid ""
-"**故障转移**：可为 Claude 和 Codex 分别开启多供应商优先级，单点失败后自动切换到下一个候选供应商，并由断路器（circuit "
-"breaker）抑制反复失败的上游。切换成功后会更新活跃供应商，UI 会同步反映。"
+"**故障转移** 适用于开启本地代理的 Claude Code 和 Codex API 线路。在各自的 **备用线路** 中添加最多 5 "
+"个供应商，用上下箭头排序，再开启 **自动故障转移** "
+"。连接失败、超时或上游服务故障时，网关会按顺序尝试备用线路。认证失败、余额不足、拒绝访问和限流会停止请求。能识别会话时，该会话优先复用成功的备用线路，空闲"
+" 5 分钟后失效。默认供应商保持不变。官方订阅和 Antigravity 直连。"
 msgstr ""
-"**Failover**: per-CLI (Claude and Codex) multi-provider priorities can be enabled; on failure the"
-" gateway automatically falls back to the next candidate, while a circuit breaker suppresses "
-"repeatedly failing upstreams. On a successful switch the active provider is updated and the UI "
-"reflects it."
+"**Failover** applies to Claude Code and Codex API routes through the local "
+"proxy. For each client, add up to five **Backup routes**, order them with "
+"the arrows, then enable **Auto failover**. Network failures, timeouts and "
+"upstream server errors can trigger retries in that order. Authentication, "
+"payment, permission and rate-limit errors stop the request. Identifiable "
+"sessions prefer a successful backup until idle for five minutes. The default"
+" provider stays unchanged. Official subscriptions and Antigravity connect "
+"directly."
 
-#: ../../user_guide/cli-gateway.rst:52
+#: ../../user_guide/cli-gateway.rst:120
 msgid ""
-"**用量统计**：面板按天展示请求趋势，区分 Claude 与 Codex 来源，支持 7 天 / 30 天 / 全部 筛选。会分别统计输入、输出、缓存读取、缓存写入 "
-"token。"
+"**流式响应** 在首个有效事件前可检测过载和限流，检查窗口最多 250 毫秒或 64 "
+"KiB。开始转发后不再重放请求。遇到中断时，请先核对工具执行结果再决定是否重试。"
 msgstr ""
-"**Usage statistics**: the panel shows daily request trends, split by Claude vs Codex "
-"origin, with 7-day / 30-day / all filters. Input, output, cache-read, and cache-write"
-" tokens are counted separately."
+"**Streaming** checks for overload and rate limits before the first "
+"meaningful event, for up to 250 ms or 64 KiB. Once forwarding begins, the "
+"gateway never replays the request. Check tool results before retrying "
+"interrupted streams."
 
-#: ../../user_guide/cli-gateway.rst:53
-msgid "**费用估算**：优先使用上游报告的费用，包括零费用。没有报价时，按自定义、远程（OpenRouter / LiteLLM）、内置的顺序查找单价。两份远程价目表均获取成功时缓存 24 小时，仅获取一份时缓存 15 分钟。OpenAI 兼容请求的缓存读取与普通输入分开计费。计划调用按可计价请求的均价估算，缺少数据时显示样本数。上游返回的零费用也计入平均。"
-msgstr "**Cost estimates** use the charge reported by the provider, including zero. When the charge is missing, the gateway looks up custom, remote (OpenRouter or LiteLLM), then built-in rates. Remote rates are cached for 24 hours when both sources respond and for 15 minutes when only one responds. Cache reads are billed separately from ordinary input for OpenAI-compatible requests. The plan uses the average cost of priced requests, including reported zero charges. When data is incomplete, it shows the sample size."
+#: ../../user_guide/cli-gateway.rst:121
+msgid ""
+"**最近请求路径**：打开命令面板中的 **查看网关用量与预算** ，展开 **最近请求路径** "
+"查看每一步的供应商、协议、状态码、耗时和上游建议等待时间。仅在内存保留最近 50 条，重启网关或清除记录后移除。"
+msgstr ""
+"**Recent routes**. Open the gateway usage and budget command and expand the "
+"recent routes section to see each provider, protocol, status, duration, and "
+"suggested retry delay. Only the last 50 routes are kept in memory. Restarting "
+"the gateway or clearing records removes them."
 
-#: ../../user_guide/cli-gateway.rst:54
-msgid "**预算提醒**：按插件所在时区，合计 Claude 和 Codex 在自然日或自然月内的已知费用。达到 80% 和 100% 时会提醒，请求仍会继续。改价只影响估算金额。清空记录会重置本地已用金额，再次同步时只导入清空之后的 Claude 会话记录。"
-msgstr "**Budget alerts** combine known Claude and Codex costs for the calendar day or month in the extension host’s time zone. Alerts at 80% and 100% leave requests running. Rate changes affect estimates only. Clearing usage resets local spending. Later syncs import only Claude session records dated after the reset."
+#: ../../user_guide/cli-gateway.rst:122
+msgid ""
+"**用量统计** 支持按工具和日期筛选。刷新时仅从插件所在环境的本地会话提取用量元数据。Codex "
+"会读取当前用户的会话和归档记录，跳过已由本地代理记账的线路。Antigravity "
+"通过官方状态栏接口记录由插件新开的会话，每条记录对应一次计数增量。已有自定义状态栏时跳过采集。历史额度百分比无法换算成 Token。"
+msgstr ""
+"**Usage** can be filtered by agent and date. Refresh extracts usage metadata"
+" from local sessions on the extension host. Codex reads the current user’s "
+"active and archived sessions, excluding routes already counted by the local "
+"gateway. Antigravity records changes in the official status line token "
+"counters for new sessions launched by the extension. A custom status line "
+"takes precedence and disables collection. Historical quota percentages "
+"cannot be converted to tokens."
 
-#: ../../user_guide/cli-gateway.rst:56
+#: ../../user_guide/cli-gateway.rst:123
+msgid "**费用估算** 优先使用上游上报的费用，包括零费用。发往 ``https://llmapi.fiblab.net`` 的请求按人民币单独计价。 **模型定价** 中可展开 Fiblab 价目表，缺少人民币单价时不会套用同名模型的美元价格。其他请求依次使用手动美元单价、OpenRouter 或 LiteLLM 的参考价、内置单价。两份美元参考价均获取成功时缓存 24 小时，仅获取一份时缓存 15 分钟。"
+msgstr "**Cost estimates** use reported charges first, including zero. Requests to ``https://llmapi.fiblab.net`` are priced separately in CNY. Expand the Fiblab rates in **Pricing** to see the list. A missing CNY rate stays unknown even if the same model has a USD price. Other requests use manual USD rates, then OpenRouter or LiteLLM reference rates, then built-in prices. Reference rates are cached for 24 hours if both sources respond successfully, or 15 minutes if only one does."
+
+#: ../../user_guide/cli-gateway.rst:124
+msgid "**核对费用** 时，点上报、估算或缺数据分类查看对应请求。缓存读取与普通输入分开计价。重试中间的失败请求仅在上游明确上报正费用时单独计入。计划调用按可计价请求的均价估算，零费用计入平均。混合币种时请先按供应商筛选。供应商表的 P95 耗时包含重试和流式输出。"
+msgstr "**Review charges** by selecting reported, estimated or missing costs to see the matching requests. Cache reads are priced separately from regular input. Failed intermediate attempts count separately only if the upstream reports a positive charge. Projections use the mean of priced requests, including zero. Filter by provider before projecting costs across currencies. Provider P95 latency includes retries and streaming."
+
+#: ../../user_guide/cli-gateway.rst:125
+msgid "**预算提醒** 只合计各助手的已知美元费用，按插件所在时区的自然日或自然月计算。人民币费用不折算。达到 80% 和 100% 时提醒，请求仍会继续。清空统计后只导入新产生的用量。订阅会话的 API 估算金额仅供参考。"
+msgstr "**Budget alerts** count known USD charges across assistants per calendar day or month in the extension host’s time zone. CNY charges are excluded. Alerts at 80% and 100% do not pause requests. Clearing usage starts a new record of future activity. API-based estimates for subscription sessions are for reference only."
+
+#: ../../user_guide/cli-gateway.rst:127
 msgid "网关保留最近 10,000 条请求明细，另行保存当月预算核算所需的数据。若升级前明细已达上限，旧版丢弃的记录无法恢复，面板会提示本期费用可能不全。"
-msgstr "The gateway keeps the latest 10,000 request records and separately retains the data needed to calculate this month’s spending. If the previous version had already reached the limit, it cannot recover discarded records. The panel warns that costs for the current period may be incomplete."
+msgstr ""
+"The gateway keeps the latest 10,000 request records and separately retains the "
+"data needed to calculate this month’s spending. If the previous version had "
+"already reached the limit, it cannot recover discarded records. The panel warns "
+"that costs for the current period may be incomplete."
 
-#: ../../user_guide/cli-gateway.rst:57
+#: ../../user_guide/cli-gateway.rst:128
 msgid ""
 "**状态栏**：启用 Gateway 后，VS Code 状态栏会显示 Gateway 端口及路由状态（Claude / Codex / Claude + "
-"Codex），点击可打开后端状态菜单或回到配置页。"
+"Codex），运行正常时点击可查看用量，异常时点击可回到配置页。"
 msgstr ""
-"**Status bar**: with the Gateway enabled, the VS Code status bar shows the gateway "
-"port and routing state (Claude / Codex / Claude + Codex); clicking opens the backend "
-"status menu or returns to the config page."
+"**Status bar**. When the gateway is enabled, the VS Code status bar shows its "
+"port and active routes (Claude, Codex, or both). Click to view usage while "
+"healthy or to open settings if a problem occurs."
 
-#: ../../user_guide/cli-gateway.rst:60
+#: ../../user_guide/cli-gateway.rst:131
 msgid "Gateway 排错"
 msgstr "Gateway troubleshooting"
 
-#: ../../user_guide/cli-gateway.rst:62
+#: ../../user_guide/cli-gateway.rst:133
 msgid ""
-"**查看日志**：打开 ``AI CLI Gateway`` 输出通道，每行记录请求路径、上游地址、HTTP 状态码、耗时与模型名，形如 ``POST /v1/messages → 200 "
-"(4183ms) [deepseek-v4-pro] [https://...]``。"
+"**查看日志**：打开 ``AI CLI Gateway`` 输出通道，每行记录请求路径、上游地址、HTTP 状态码、耗时与模型名，形如 ``POST "
+"/v1/messages → 200 (4183ms) [deepseek-v4-pro] [https://...]``。"
 msgstr ""
-"**View logs**: open the ``AI CLI Gateway`` output channel; every line records the request path, "
-"upstream, HTTP status, latency, and model, e.g. ``POST /v1/messages → 200 (4183ms) "
-"[deepseek-v4-pro] [https://...]``."
+"**View logs**: open the ``AI CLI Gateway`` output channel; every line records "
+"the request path, upstream, HTTP status, latency, and model, e.g. ``POST "
+"/v1/messages → 200 (4183ms) [deepseek-v4-pro] [https://...]``."
 
-#: ../../user_guide/cli-gateway.rst:63
+#: ../../user_guide/cli-gateway.rst:134
 msgid "日志显示 ``in:0 out:0``：表示该次响应未提取到 token 用量，常见于流式响应提前中断或上游未返回 usage 字段。"
 msgstr ""
-"Logs show ``in:0 out:0``: no token usage was extracted for that response — common with early-"
-"aborted streaming responses or upstreams that omit the usage field."
+"Logs show ``in:0 out:0``: no token usage was extracted for that response — "
+"common with early-aborted streaming responses or upstreams that omit the usage "
+"field."
 
-#: ../../user_guide/cli-gateway.rst:64
-msgid "**请求中断 / 对话到一半停止**：通常是对话中触发了工具调用，但旧版本网关未正确翻译 ``tool_calls``。请确认使用的是已修复该问题的扩展版本。"
+#: ../../user_guide/cli-gateway.rst:135
+msgid "**流式响应中断** 时，在 **最近请求路径** 查看最后一次请求的状态码和耗时。重试前，请确认工具是否已执行，避免重复操作。"
+msgstr "**Interrupted stream**. Check the last status code and duration in the recent request path. Before retrying, check whether the tool has already run to avoid repeating the action."
+
+#: ../../user_guide/cli-gateway.rst:136
+msgid ""
+"**403 key_model_access_denied**：上游拒绝该 API Key "
+"访问请求的模型，说明模型名映射未生效或供应商未开通该模型权限，请在供应商卡片核对模型。"
 msgstr ""
-"**Requests interrupted / conversations stop halfway**: usually a tool call was triggered mid-"
-"conversation but an older gateway version failed to translate ``tool_calls`` correctly. Make sure"
-" you are on an extension version with the fix."
+"**403 key_model_access_denied**: the upstream rejected this API key for the "
+"requested model — the model-name mapping did not take effect, or the provider "
+"has not enabled that model; verify the model on the provider card."
 
-#: ../../user_guide/cli-gateway.rst:65
-msgid "**403 key_model_access_denied**：上游拒绝该 API Key 访问请求的模型，说明模型名映射未生效或供应商未开通该模型权限，请在供应商卡片核对模型。"
-msgstr ""
-"**403 key_model_access_denied**: the upstream rejected this API key for the requested model — the"
-" model-name mapping did not take effect, or the provider has not enabled that model; verify the "
-"model on the provider card."
-
-#: ../../user_guide/cli-gateway.rst:66
+#: ../../user_guide/cli-gateway.rst:137
 #, python-brace-format
 msgid "**手动校验健康状态**：``curl http://127.0.0.1:<port>/health`` 应返回 ``{\"ok\": true, ...}``。"
 msgstr ""
@@ -389,8 +654,12 @@ msgstr ""
 "Optional wizard steps can be skipped:"
 
 #: ../../user_guide/configuration.rst:16
-msgid "**步骤 1：选择连接方式** — 首次使用可选「使用推荐配置」。登录 AgentSociety Web 后，确认平台推荐的模型、账号密钥和文献检索设置，无需提前在网页上配置模型。如果想用自己的 API 密钥，请选「手动配置」。"
-msgstr "**Step 1: Choose a connection** — Select **Use recommended settings** and sign in to AgentSociety Web to review the suggested model, account key and literature search settings. You do not need to configure a model on the website first. To use your own API key, select **Configure manually**."
+msgid "**步骤 1　选择连接方式**　点「一键导入推荐配置」并登录 AgentSociety Web。在受信任的项目中，向导默认勾选网关供应商、仿真与检索、EasyPaper。只有勾选 Claude Code 或 Codex 才会切换对应工具的连接。配置页中的「导入推荐配置」默认不勾选任何项。也可以选「手动配置」使用自己的 API 密钥。"
+msgstr "**Step 1. Choose a connection** — Select **Import recommended settings** and sign in to AgentSociety Web. In a trusted workspace, the wizard preselects the gateway provider, simulation and literature search, and EasyPaper. Select Claude Code or Codex only to switch its connection. The import dialog in Settings starts with nothing selected. To use your own API key, select **Configure manually**."
+
+#: ../../user_guide/configuration.rst:18
+msgid "确认导入后，扩展立即写入所选配置。VS Code 安全存储保管登录凭据。仿真与检索的 API 密钥写入工作区 ``.env``，EasyPaper 的密钥写入 ``easypaper_config.yaml``。请勿将这些文件提交到版本库。"
+msgstr "Confirming the import immediately saves the selected settings. VS Code SecretStorage holds the sign-in credentials. The extension writes API keys for simulation and literature search to ``.env`` and the EasyPaper keys to ``easypaper_config.yaml`` in your workspace. Keep both files out of version control."
 
 #: ../../user_guide/configuration.rst:18
 msgid "**步骤 2：仿真 LLM** — 填写默认大模型 API 信息并点击验证："
@@ -753,10 +1022,8 @@ msgstr ""
 "}"
 
 #: ../../user_guide/local-installation.rst:71
-msgid "也可以通过扩展的 **Claude / Codex** 区域打开配置页，按 :doc:`/user_guide/cli-gateway` 配置本地网关。"
-msgstr ""
-"You can also open the configuration page from **Claude / Codex** in the extension and follow "
-":doc:`/user_guide/cli-gateway` to set up the local gateway."
+msgid "也可以在扩展的 **Agent 网关 → 供应商** 中选择助手，按 :doc:`/user_guide/cli-gateway` 登录官方账户或添加 API 供应商。"
+msgstr "You can also select an assistant under **Agent Gateway → Providers** in the extension. Follow :doc:`/user_guide/cli-gateway` to sign in to your official account or add an API provider."
 
 #: ../../user_guide/local-installation.rst:73
 msgid "可从扩展侧边栏的“AI 对话”进入协作界面，也可在工作区终端启动 Claude Code。首次使用时按当前客户端提示完成登录。"

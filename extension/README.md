@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.11.0-informational)](package.json)
 
-VS Code / Cursor 扩展：面向社会科学研究的 LLM 工作台，对接 [AgentSociety2](https://github.com/tsinghua-fib-lab/agentsociety) 模拟框架，并统一管理 Claude Code / Codex 的本地路由与供应商。
+VS Code / Cursor 扩展：面向社会科学研究的 LLM 工作台，对接 [AgentSociety2](https://github.com/tsinghua-fib-lab/agentsociety) 模拟框架，管理 Claude Code、Codex 和 Antigravity CLI。
 
 ## AI Social Scientist 研究闭环
 
@@ -24,7 +24,9 @@ AI Social Scientist 将社会科学研究组织成七个可检查、可回退的
 
 ### ② 对话式推进研究
 
-从侧边栏进入 AI Chat，直接描述研究目标；AI Social Scientist 围绕 `TOPIC.md` 与工作区产物推进文献检索、假设设计、实验配置与运行、分析等阶段。
+在「Agent 网关 → 工具管理」启用常用助手。点击侧边栏的「AI 对话」打开会话，右键可选择默认助手。也可以在命令面板运行「打开 Antigravity 对话」。
+
+在对话中描述研究目标，AI Social Scientist 围绕 `TOPIC.md` 与工作区产物推进文献检索、假设设计、实验配置与运行、分析等阶段。
 
 ![启动 AI Social Scientist 对话](resources/readme/ai-social-scientist.gif)
 
@@ -88,8 +90,8 @@ hypothesis_1/experiment_1/
 
 - **研究工作区**：项目树、文献索引、假设与实验目录、技能管理
 - **分享工作区**：选择研究问题、实验、数据、报告和技能生成分享包；导入时新建项目目录且不覆盖已有内容（不含密钥、`.env`、本地 IDE 状态）
-- **配置向导** 从「快速入门」打开，按步骤核对地址和密钥、测试模型、保存到项目，再填写研究主题并检查后端。最后的「选配」可逐项引导设置 Python、文献检索、代码生成、向量模型、EasyPaper 和 Claude / Codex。已有项目也能从第一步展开「设置其他功能」。
-- **插件配色**可在配置页「⋯ → 切换插件配色」中预览。上下键切换，回车应用，Esc 取消。
+- **配置向导** 从「快速入门」打开。只用 Claude Code、Codex 或 Antigravity 时，点「只配置 AI 助手」直接进入网关。配置仿真时，选择「继续使用当前连接」会复用已填写的地址和密钥。验证仍有效时，核对模型、地址和协议后即可保存。新连接需要先验证，再保存到项目。最后的「选配」可逐项引导设置 Python、文献检索、代码生成、向量模型、EasyPaper 和 AI 助手。已有项目也能从第一步展开「设置其他功能」。
+- **插件配色**可在配置页「⋯ → 切换插件配色」中预览。点击预设或色块取色，也可以输入六位 HEX 色值。「应用配色」保存到用户设置，Esc 取消。高对比度模式跟随编辑器。
 - **文献库**：用 DOI 或 arXiv 编号查找题录，给已有笔记关联本地 PDF，阅读馆藏章节或 PDF 页，按所选文献导出 BibTeX
 - **技能市场**：统一技能卡片；Agent 技能与 Claude 技能安装、版本管理，支持 GitHub / GitLab / Gitee 技能源；MCP 市场支持外部注册源浏览、MCP 导入（Claude / Codex / 文件 / 粘贴）与授权入口管理
 - **本地 AI Gateway**：Anthropic Messages / OpenAI Chat / Responses 协议转换、用量统计、故障转移、请求整流
@@ -111,16 +113,9 @@ code --install-extension ai-social-scientist.vsix
 # 或 Cursor / code-server：Extensions → Install from VSIX…
 ```
 
-Cursor / VS Code Remote（含 **Coder**）请将扩展安装到 **Workspace（远程）** 侧，以便读取远程环境中的 `~/.codex/auth.json` 与 CLI 配置。本扩展声明 `extensionKind: workspace`。
+在 VS Code Remote、Cursor 远程窗口或 Coder 中，将扩展安装到工作区一侧。CLI、登录状态和会话记录都来自运行扩展的主机或容器。多人共用同一系统账号时，请勿登录个人订阅。
 
-同一机器上只保留一个版本。若升级后侧边栏仍异常，先删除旧目录再强制安装：
-
-```bash
-rm -rf ~/.local/share/code-server/extensions/tsinghua-fib-lab.ai-social-scientist-*
-code-server --install-extension ai-social-scientist.vsix --force
-```
-
-然后执行 **Developer: Reload Window**。
+在 code-server 中更新现有安装，可运行 `code-server --install-extension ai-social-scientist.vsix --force`，然后执行 **Developer: Reload Window**。
 
 ### 本地打包
 
@@ -133,22 +128,14 @@ code --install-extension ai-social-scientist.vsix
 
 仅打包（跳过检查）：`npm run package`。
 
-### 开发调试
-
-```bash
-cd extension
-npm ci
-npm run build            # 或 npm run dev（watch）
-```
-
-在 VS Code 中打开 `extension` 目录，按 `F5` 启动 Extension Development Host。
+开发调试、单项测试和打包流程见[开发指南](docs/DEVELOPMENT.md)。
 
 ## 快速开始
 
 1. **打开工作区文件夹**（不要只打开单个文件；Coder 上请打开项目根目录，而不是整个 `$HOME`）
 2. 命令面板运行 **「AI Social Scientist: 打开配置」**
-3. 打开 **配置向导**，选择连接方式并验证模型，保存到 `.env`。新项目可以接着填写研究主题、启动后端。
-4. 也可运行 **「AI Social Scientist: 打开快速入门」** 查看入门指南（标题与正文随界面语言切换）
+3. 打开 **配置向导**。只用对话时，点 **只配置 AI 助手**，登录后打开 AI 对话。要运行仿真时，验证模型并保存到 `.env`，再填写研究主题、启动后端。
+4. 运行 **「AI Social Scientist: 打开快速入门」** 查看向导、供应商和工具管理的操作示例。文字和截图随界面语言切换。
 5. 需要把项目交给同事时，用侧边栏 **导出工作区** 选择关键研究内容；对方用 **导入工作区** 选择上级目录并新建项目，打开后再填写自己的密钥
 6. 在配置页的 **文献 MCP** 填写网关地址和密钥，点击 **验证配置** 查看连接状态。按主题找论文可使用[文献检索技能](skills/agentsociety-literature-search/SKILL.md)；阅读章节、管理 PDF 和导出引用请打开侧边栏 **文献库**。
 
@@ -157,7 +144,7 @@ npm run build            # 或 npm run dev（watch）
 | 依赖             | 版本                            |
 | ---------------- | ------------------------------- |
 | Node.js          | ^22.13.0 或 >=24（见 `.nvmrc`） |
-| Python           | >= 3.11                         |
+| Python（仿真后端） | 3.11.5 至 3.13                 |
 | uv               | 推荐（AgentSociety2）           |
 | VS Code / Cursor | >= 1.95.0                       |
 
@@ -178,61 +165,48 @@ npm run build            # 或 npm run dev（watch）
 | `BACKEND_HOST`                                                                      | 后端地址（默认 `127.0.0.1`）                                  |
 | `BACKEND_PORT`                                                                      | 本地后端端口                                                  |
 
-Claude / Codex 的供应商与 API Key 保存在扩展全局状态与 SecretStorage，不写入工作区 `.env`。
+供应商配置保存在扩展全局状态中，API Key 由 SecretStorage 保存。两者都不会写入工作区 `.env`。
 
-## CLI 网关（Claude / Codex）
+## Agent 网关
 
-配置页 **Claude / Codex** 区域：
+在 **工具管理** 启用常用助手。只启用一款时，**供应商** 直接显示它的配置。Claude Code 和 Codex 共用供应商列表，各自保存当前选择。Antigravity 单独使用 Google 账户或 Gemini API 密钥。
 
-1. **选择连接方式**：官方账号、第三方 API 直连，或第三方 API 经本地 Gateway
-2. **添加供应商**：填写 Base URL + API Key，指定 Claude / Codex 用途；检测后自动识别协议
-3. **按需开启 Gateway**：用于协议转换、用量统计、故障转移与请求整流；官方模式保持本地路由关闭
-4. **同步 Codex 配置**：扩展只改写自己管理的 `config.toml` 路由字段和模型目录，不覆盖 `auth.json` 或系统凭据库中的官方登录
-5. **重启 CLI**：供应商、模型目录或出站代理变化后，用页内「重启」按钮刷新终端会话
+### 选择连接方式
 
-Gateway 关闭或扩展卸载时会恢复可用的直连配置；若路由状态仍为开启，下次扩展激活会自动启动 Gateway 并重新应用本地路由。Gateway 覆盖 Anthropic Messages、OpenAI Chat Completions、OpenAI Responses；详情见配置页「格式转换」提示。
+| 想做什么 | 操作 |
+| --- | --- |
+| 使用官方订阅 | 在 Claude Code 或 Codex 中登录，点 **使用此账户**。订阅直接连接官方服务，无需协议转换。 |
+| 临时换用 API | **添加供应商**，选择预设、填写密钥和模型，点 **仅保存**。再从 **临时用 API** 选择它。关闭该助手的 **本地代理** 后自动恢复原连接。如果你在其他地方切换了连接，插件会保留你的选择。已有终端可能需要重新打开。 |
+| 切换供应商 | 在供应商行点 **切换**，或运行命令 **切换 Agent 供应商**。如果按钮显示 **代理使用**，选中时会自动开启本地代理并转换协议。 |
+| 使用 Antigravity | 选择 **登录 Google**，再打开对话。**用密钥开启对话** 只在这次会话中使用所选 Gemini API 密钥，按 API 单独计费。 |
 
-Claude 的模型菜单可能同时显示 **Custom Haiku model** 和 **From gateway**。前者来自本地角色配置，后者来自网关模型列表。两个入口可以指向同一上游模型。切换某个角色不会改变其他角色，也不会重算历史请求。核对新请求时，请在 **用量与预算** 的请求明细中查看模型名称。
+OpenRouter、Vercel AI Gateway 和硅基流动预设会按助手填写地址和协议。Magpie 和 LiteLLM 需要填写自己的网关地址。保存前请核对地址。切换后，已打开的终端可能需要重启才能读取新配置。
+
+本地代理可为 Claude Code 和 Codex 的 API 请求设置备用线路。遇到连接失败、超时或上游服务故障时，插件按顺序尝试备用供应商。认证失败、余额不足、拒绝访问或限流时停止请求。
+
+同步 Codex 配置时，扩展只改写自己管理的 `config.toml` 路由字段和模型目录，保留官方登录。扩展正常退出时恢复直连配置。下次启动时，如果代理开关仍开启且连接配置没有被手动更改，扩展会重新启用代理。
 
 ### 用量与预算
 
-打开配置首页的 **用量与预算**，或在命令面板运行 **AI Social Scientist: 查看网关用量与预算**。选择日期、应用、供应商和模型后，费用、趋势和请求日志会一起更新。趋势图支持鼠标指向和键盘左右键。保留最近 10,000 条请求明细，日志显示最近 200 条匹配请求。当月预算数据单独保留，明细滚动清理后仍计入已用金额。清空会影响所有筛选范围。
+- **余额与额度** 查询供应商返回的余额、密钥限额或订阅额度。OpenRouter 密钥没有消费上限时显示已用金额，Vercel AI Gateway 显示团队余额和累计支出。
+- **用量统计** 按助手、日期、供应商和模型筛选本地记录。刷新会补录同一环境中的 Claude Code 和 Codex 会话。Antigravity 通过状态栏记录由插件新开的会话增量，已有自定义状态栏时跳过采集。
+- **模型定价** 优先采用上游上报的金额，零费用也计入。Fiblab 网关按人民币单独计价。美元估算依次使用手动单价、OpenRouter 或 LiteLLM 的参考价、内置单价。未知缓存费率留空，明确免费时填 0。订阅估算仅供参考，实际收费以供应商账单为准。
+- **计划调用** 按所选请求中可计价的平均费用估算。结果同时含人民币和美元时，先按供应商筛选。趋势图可分别查看两种币种。
+- **设置预算提醒** 按插件所在时区的自然日或自然月统计全部助手的已知美元费用。筛选条件不影响预算，人民币费用不折算。达到 80% 和 100% 时提醒，超出预算仍可使用。要取消提醒，选择 **调整预算 → 关闭提醒**。
 
-费用优先采用上游上报的美元金额，包括零费用。未上报时按手动定价、已缓存的远程参考价和内置价格估算。打开 **模型定价**，添加模型并填写每百万 Token 的美元单价。未知的缓存费率留空，只有明确免费时才填 0。参考价来自 OpenRouter 和 LiteLLM，手动定价单独保存。
+命令面板中的 **查看网关用量与预算** 可直接打开统计页。插件保留最近 10,000 条明细，请求日志显示最近 200 条匹配记录。当月预算单独保留。清空记录会清除所有筛选范围的数据并重置预算进度，保留预算设置。
 
-选择 **设置预算提醒**，按日或按月填写美元预算。插件按所在时区的自然日或自然月，合计 Claude 和 Codex 的本地已知费用。达到 80% 和 100% 时各提醒一次，单次跨过两档只提醒已达预算。点击通知可查看用量。网关请求入账后即可提醒，直连 Claude 的记录在同步会话后计入。提醒不会暂停请求。
-
-筛选条件只影响明细和计划估算。清空记录会重置预算进度并保留设置。缺少费用数据，或旧版在升级前已清除本期部分记录时，页面会提示统计可能不全并隐藏剩余额度。要取消提醒，选择 **调整预算 → 关闭提醒**。
-
-**计划调用** 按所选范围内可计价请求的平均费用乘以计划次数估算。比如 10 次请求中有 8 次可计价，共 2 美元，计划再调用 100 次的估算费用为 25 美元。未计价请求不参与平均，上游明确返回的零费用计入平均。若没有可计价记录，可按提示补充单价或等待用量数据。只有样本和本期预算记录完整时才提示预计超出的金额。
-
-订阅额度和余额请在供应商设置中单独查询，最终收费以供应商账单为准。
-
-## 开发命令
-
-| 场景                 | 命令                    |
-| -------------------- | ----------------------- |
-| 安装依赖             | `npm ci`                |
-| 检查（lint+测+构建） | `npm run check`         |
-| 生产构建             | `npm run build`         |
-| 开发 watch           | `npm run dev`           |
-| 清理重建             | `npm run rebuild`       |
-| 打包 VSIX            | `npm run package`       |
-| 检查后打包           | `npm run package:check` |
-| Lint                 | `npm run lint`          |
-| 类型检查与全部 Node 单测 | `npm run test:gateway`  |
-
-更完整的模块说明见 [开发指南](docs/DEVELOPMENT.md)。发版与变更记录见 [CHANGELOG](CHANGELOG.md)。
+详细步骤见[CLI 网关配置](https://agentsociety2.readthedocs.io/zh-cn/latest/user_guide/cli-gateway.html)。
 
 ## 故障排除
 
-| 现象                                                   | 处理                                                                                                                            |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| 侧边栏 `no data provider` / 扩展一直 **Activating...** | 确认已打开**文件夹**；删除重复旧版扩展后 Reload；在 `.env` 设置 `PYTHON_PATH` 避免激活时阻塞式 Python 探测                      |
-| Codex catalog 仍是旧格式（含 `built by OpenAI`）       | 扩展激活后，在配置页点击 **Codex「刷新配置」**；或确认 `~/.codex/agentsociety-model-catalog.json` 含 `supported_reasoning_levels` |
-| Codex 官方登录检测不到                                 | 扩展须运行在远程工作区；配置页「检测路径」应指向当前环境的 `~/.codex/auth.json`                                                 |
-| 后端连不上                                             | 检查状态栏 Backend、工作区 `.env` 的 `BACKEND_HOST` / `BACKEND_PORT`，或「查看日志」                                            |
-| Extension Development Host 读错 `.env`                 | 确认调试窗口打开的是正确工作区根目录                                                                                            |
+| 现象 | 处理 |
+| --- | --- |
+| 侧边栏显示 `no data provider` | 确认当前窗口打开了项目文件夹，扩展已安装在对应环境，再运行 **Developer: Reload Window**。 |
+| 找不到 Codex 官方登录 | 在插件所在的主机或容器运行 `codex login status`，确认 CLI 和编辑器使用同一系统用户，再刷新登录状态。 |
+| 切换后仍在用旧模型 | 在当前助手页点 **刷新配置**，新开会话，在请求明细中核对模型名。Claude 菜单中的 **Custom Haiku model** 和 **From gateway** 可能指向同一个模型。 |
+| 看不到直连用量 | 核对助手是否启用、会话是否在同一环境中生成，再刷新 **用量统计**。Antigravity 只能采集插件新开且未占用自定义状态栏的会话。 |
+| 后端无法连接 | 检查当前工作区的 `.env`、`BACKEND_HOST` 和 `BACKEND_PORT`，从状态栏 Backend 菜单查看日志。 |
 
 ## 相关链接
 

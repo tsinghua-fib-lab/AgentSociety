@@ -1,5 +1,5 @@
-import * as fs from 'fs';
-import * as os from 'os';
+import { listJsonlFiles, mapSessionFiles, readSessionLines } from './sessionFiles';
+import { CLAUDE_SETTINGS_DIR } from './claudeCodeSettings';
 import * as path from 'path';
 import type { TokenUsageRecord } from './gatewayUsageTracker';
 
@@ -26,9 +26,9 @@ type SessionEntry = {
   message?: SessionMessage;
 };
 
-export type ClaudeSessionUsageCursor = Record<string, number>;
+type ClaudeSessionUsageCursor = Record<string, number>;
 
-export type ClaudeSessionUsageScanResult = {
+type ClaudeSessionUsageScanResult = {
   records: TokenUsageRecord[];
   cursor: ClaudeSessionUsageCursor;
 };
@@ -39,10 +39,8 @@ function tokenCount(value: unknown): number {
     : 0;
 }
 
-export function parseClaudeSessionUsageLine(
-  line: string,
-  provider?: string
-): TokenUsageRecord | null {
+function parseClaudeSessionUsageLine(line: string): TokenUsageRecord | null {
+  if (!line.includes('"assistant"')) { return null; }
   let entry: SessionEntry;
   try {
     entry = JSON.parse(line) as SessionEntry;
@@ -89,78 +87,29 @@ export function parseClaudeSessionUsageLine(
     serverToolUseTokens: 0,
     requestId: messageId,
     upstream: 'claude-session',
-    provider: provider?.trim() || 'Claude session',
+    provider: 'Claude Code',
     status: 200,
     ts: timestamp,
   };
 }
 
-async function listJsonlFiles(directory: string): Promise<string[]> {
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(directory, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const entryPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        return listJsonlFiles(entryPath);
-      }
-      return entry.isFile() && entry.name.endsWith('.jsonl') ? [entryPath] : [];
-    })
-  );
-  return nested.flat();
-}
-
-async function readAppendedLines(
-  filePath: string,
-  offset: number
-): Promise<{ lines: string[]; nextOffset: number }> {
-  const stat = await fs.promises.stat(filePath);
-  const start = offset <= stat.size ? offset : 0;
-  if (start === stat.size) {
-    return { lines: [], nextOffset: start };
-  }
-  const handle = await fs.promises.open(filePath, 'r');
-  try {
-    const buffer = Buffer.alloc(stat.size - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    const content = buffer.subarray(0, bytesRead);
-    const newlineIndex = content.lastIndexOf(0x0a);
-    if (newlineIndex < 0) {
-      return { lines: [], nextOffset: start };
-    }
-    const complete = content.subarray(0, newlineIndex + 1);
-    return {
-      lines: complete.toString('utf-8').split('\n').filter(Boolean),
-      nextOffset: start + newlineIndex + 1,
-    };
-  } finally {
-    await handle.close();
-  }
-}
-
 export async function scanClaudeSessionUsage(
   cursor: ClaudeSessionUsageCursor,
-  provider?: string,
-  projectsDirectory = path.join(os.homedir(), '.claude', 'projects')
+  projectsDirectory = path.join(CLAUDE_SETTINGS_DIR, 'projects')
 ): Promise<ClaudeSessionUsageScanResult> {
   const files = await listJsonlFiles(projectsDirectory);
   const nextCursor = { ...cursor };
   const recordsByRequestId = new Map<string, TokenUsageRecord>();
-  for (const filePath of files) {
-    const { lines, nextOffset } = await readAppendedLines(
-      filePath,
-      cursor[filePath] ?? 0
-    );
-    nextCursor[filePath] = nextOffset;
-    for (const line of lines) {
-      const record = parseClaudeSessionUsageLine(line, provider);
-      if (!record) {
-        continue;
-      }
+  const batches = await mapSessionFiles(files, async filePath => {
+    const rows: TokenUsageRecord[] = [];
+    nextCursor[filePath] = await readSessionLines(filePath, cursor[filePath] ?? 0, line => {
+      const record = parseClaudeSessionUsageLine(line);
+      if (record) { rows.push(record); }
+    });
+    return rows;
+  });
+  for (const rows of batches) {
+    for (const record of rows) {
       const previous = recordsByRequestId.get(record.requestId);
       const previousTotal = previous
         ? previous.inputTokens +

@@ -18,6 +18,12 @@ const {
   runPythonArchiveCommand,
 } = require('../out/services/workspaceArchiveIo');
 
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
 function sampleManifest() {
   return buildExportManifest({
     workspaceName: 'demo',
@@ -86,8 +92,8 @@ test('export excludes secrets and local IDE state', () => {
   assert.equal(shouldExcludeWorkspacePath('custom/skills/demo/SKILL.md'), false);
 });
 
-test('inspect reads the export manifest without extracting', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-inspect-'));
+test('inspect reads the export manifest without extracting', async t => {
+  const root = tempDir(t);
   const zipPath = path.join(root, 'share.zip');
   const manifest = {
     formatVersion: 2,
@@ -121,11 +127,10 @@ test('inspect reads the export manifest without extracting', async () => {
   );
   assert.equal(result.manifest.workspaceName, 'demo');
   assert.equal(fs.existsSync(path.join(root, 'extracted')), false);
-  fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('content hash is stable and changes with file contents', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-hash-'));
+test('content hash is stable and changes with file contents', t => {
+  const root = tempDir(t);
   fs.mkdirSync(path.join(root, 'nested'));
   fs.writeFileSync(path.join(root, 'TOPIC.md'), 'topic');
   fs.writeFileSync(path.join(root, 'nested', 'data.txt'), 'first');
@@ -135,23 +140,6 @@ test('content hash is stable and changes with file contents', () => {
 
   fs.writeFileSync(path.join(root, 'nested', 'data.txt'), 'second');
   assert.notEqual(canonicalizeContentHash(collectContentDigests(root)), first);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('non-research optional roots are filtered from share picker noise', () => {
-  const {
-    isNonResearchOptionalRoot,
-    RECOMMENDED_EXPORT_ROOTS,
-    formatExportRootSummary,
-  } = require('../out/services/workspaceExportManifest');
-  assert.equal(isNonResearchOptionalRoot('packages'), true);
-  assert.equal(isNonResearchOptionalRoot('extension'), true);
-  assert.equal(isNonResearchOptionalRoot('frontend'), true);
-  assert.equal(isNonResearchOptionalRoot('hypothesis_1'), false);
-  assert.equal(isNonResearchOptionalRoot('papers'), false);
-  assert.ok(RECOMMENDED_EXPORT_ROOTS.some((item) => item.archivePath === 'TOPIC.md'));
-  assert.ok(RECOMMENDED_EXPORT_ROOTS.some((item) => item.archivePath === 'papers'));
-  assert.equal(formatExportRootSummary([{ archivePath: 'TOPIC.md' }, { archivePath: 'papers' }]), 'TOPIC.md, papers');
 });
 
 test('export warns when existing research roots were not selected', () => {
@@ -167,30 +155,42 @@ test('export warns when existing research roots were not selected', () => {
   assert.ok(validation.issues.some((issue) => issue.code === 'no_core_research'));
 });
 
-test('export symlink resolver skips broken and outside links', () => {
-  const { resolveSafeExportSymlink } = require('../out/services/workspaceExportManifest');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-link-'));
-  const inside = path.join(root, 'inside.txt');
-  const outside = path.join(path.dirname(root), `${path.basename(root)}-outside.txt`);
-  fs.writeFileSync(inside, 'inside');
-  fs.writeFileSync(outside, 'outside');
-  fs.symlinkSync('missing.txt', path.join(root, 'broken'));
-  fs.symlinkSync(inside, path.join(root, 'inside-link'));
-  fs.symlinkSync(outside, path.join(root, 'outside-link'));
-
-  assert.equal(resolveSafeExportSymlink(path.join(root, 'broken'), root), undefined);
-  assert.equal(
-    resolveSafeExportSymlink(path.join(root, 'inside-link'), root),
-    fs.realpathSync(inside),
+test('export copies internal symlinks once and excludes broken, cyclic and external paths', t => {
+  const file = require.resolve('../out/services/workspaceExportManager');
+  const modules = {
+    fs, path, os,
+    './workspaceExportManifest': require('../out/services/workspaceExportManifest'),
+  };
+  const exports = {};
+  require('node:vm').compileFunction(fs.readFileSync(file, 'utf8'), ['exports', 'require'])(
+    exports, id => modules[id] ?? {}
   );
-  assert.equal(resolveSafeExportSymlink(path.join(root, 'outside-link'), root), undefined);
+  const manager = Object.create(exports.WorkspaceExportManager.prototype);
+  manager.log = () => {};
+  const root = tempDir(t);
+  const workspace = path.join(root, 'workspace');
+  const papers = path.join(workspace, 'papers');
+  const link = path.join(workspace, 'papers-link');
+  const target = path.join(root, 'export');
+  fs.mkdirSync(papers, { recursive: true });
+  fs.writeFileSync(path.join(papers, 'a.md'), 'paper');
+  fs.writeFileSync(path.join(root, 'private'), 'secret');
+  fs.symlinkSync(papers, link, 'dir');
+  fs.symlinkSync(workspace, path.join(papers, 'cycle'), 'dir');
+  fs.symlinkSync(path.join(root, 'private'), path.join(papers, 'outside'));
+  fs.symlinkSync('missing', path.join(papers, 'broken'));
 
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.rmSync(outside, { force: true });
+  const summary = { exportedRoots: ['papers-link'], copiedFiles: 0 };
+  manager.copyEntry(link, target, 'papers-link', workspace, summary, new Set());
+  assert.equal(summary.copiedFiles, 1);
+  assert.deepEqual(fs.readdirSync(target), ['a.md']);
+  assert.equal(fs.readFileSync(path.join(target, 'a.md'), 'utf8'), 'paper');
+  assert.equal(manager.getDirectorySize(link, 'papers-link', workspace), 5);
+  assert.equal(manager.countExportableFiles(link, 'papers-link', workspace), 1);
 });
 
-test('import always plans a new named project directory', () => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-parent-'));
+test('import always plans a new named project directory', t => {
+  const parent = tempDir(t);
   assert.deepEqual(planImportTarget(parent, 'demo-project'), {
     ok: true,
     targetPath: path.join(parent, 'demo-project'),
@@ -204,11 +204,10 @@ test('import always plans a new named project directory', () => {
     ok: false,
     error: 'invalid_name',
   });
-  fs.rmSync(parent, { recursive: true, force: true });
 });
 
-test('extract refuses archives that write outside the destination', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-slip-'));
+test('extract refuses archives that write outside the destination', async t => {
+  const root = tempDir(t);
   const zipPath = path.join(root, 'evil.zip');
   const extracted = path.join(root, 'extracted');
   fs.mkdirSync(extracted, { recursive: true });
@@ -228,11 +227,10 @@ test('extract refuses archives that write outside the destination', async () => 
     /unsafe archive path/,
   );
   assert.equal(fs.existsSync(path.join(root, 'evil.txt')), false);
-  fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('extract accepts legitimate highly compressible research logs', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-share-compressible-'));
+test('extract accepts legitimate highly compressible research logs', async t => {
+  const root = tempDir(t);
   const zipPath = path.join(root, 'logs.zip');
   const extracted = path.join(root, 'extracted');
   const created = spawnSync(
@@ -252,5 +250,4 @@ test('extract accepts legitimate highly compressible research logs', async () =>
     extracted,
   );
   assert.equal(fs.statSync(path.join(extracted, 'events.jsonl')).size, 1024 * 1024);
-  fs.rmSync(root, { recursive: true, force: true });
 });

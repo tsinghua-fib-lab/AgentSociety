@@ -68,7 +68,7 @@ Claude Code（推荐）：
      }
    }
 
-也可以通过扩展的 **Claude / Codex** 区域打开配置页，按 :doc:`/user_guide/cli-gateway` 配置本地网关。
+也可以在扩展的 **Agent 网关 → 供应商** 中选择助手，按 :doc:`/user_guide/cli-gateway` 登录官方账户或添加 API 供应商。
 
 可从扩展侧边栏的“AI 对话”进入协作界面，也可在工作区终端启动 Claude Code。首次使用时按当前客户端提示完成登录。
 

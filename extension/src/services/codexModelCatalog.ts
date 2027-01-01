@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { writeCliConfig } from './cliConfigFiles';
 
 export const CODEX_MODEL_CATALOG_FILENAME = 'agentsociety-model-catalog.json';
 export const CODEX_DEFAULT_CONTEXT_WINDOW = 272_000;
@@ -26,11 +25,6 @@ export type CodexCatalogEntry = {
   contextWindow: number;
   effectiveContextPercent?: number;
   baseInstructions?: string;
-};
-
-export type CodexCatalogWriteOptions = {
-  codexHome?: string;
-  entries: CodexCatalogEntry[];
 };
 
 function resolveCodexHome(codexHome?: string): string {
@@ -94,14 +88,6 @@ export function buildCodexModelCatalogDocument(entries: CodexCatalogEntry[]): Re
     };
   });
   return { models };
-}
-
-export function writeCodexModelCatalog(options: CodexCatalogWriteOptions): string {
-  const catalogPath = resolveCodexModelCatalogPath(options.codexHome);
-  const payload = buildCodexModelCatalogDocument(options.entries);
-  const json = `${JSON.stringify(payload, null, 2)}\n`;
-  writeCliConfig(catalogPath, json);
-  return catalogPath;
 }
 
 export function readCodexModelCatalogDocument(codexHome?: string): Record<string, unknown> | null {

@@ -21,6 +21,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { parseEnv } from 'node:util';
+import { writeCliConfig } from './services/cliConfigFiles';
 import { getMainOutputChannel } from './shared/outputChannels';
 
 export interface EnvConfig {
@@ -331,7 +332,7 @@ export class EnvManager {
     }
 
     // Write to file
-    fs.writeFileSync(envPath, newLines.join('\n') + '\n', 'utf-8');
+    writeCliConfig(envPath, newLines.join('\n') + '\n');
     this.log(`Updated .env file: ${envPath}`);
   }
 

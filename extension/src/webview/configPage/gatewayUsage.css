@@ -1,3 +1,14 @@
+.as-usage-scope {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--as-muted);
+  margin-bottom: 12px;
+}
+.as-usage-scope time { font-variant-numeric: tabular-nums; }
+.as-usage-apps { max-width: 100%; }
+.as-usage-apps .ant-segmented-group { flex-wrap: wrap; }
 .as-usage-summary {
   display: flex;
   flex-wrap: wrap;
@@ -70,3 +81,60 @@
   gap: 8px 14px;
 }
 .as-budget-row .ant-progress { flex: 1 1 140px; min-width: 90px; }
+
+.as-gateway-routes {
+  margin: 12px 0;
+  padding: 10px 12px;
+  color: var(--as-ink);
+  border: 1px solid var(--vscode-panel-border, #8884);
+  border-radius: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.as-gateway-routes summary { cursor: pointer; }
+.as-gateway-routes summary strong { margin-right: 12px; }
+.as-gateway-routes summary span,
+.as-gateway-routes p,
+.as-gateway-routes li > span { color: var(--vscode-descriptionForeground, inherit); }
+.as-gateway-routes ol { list-style: none; max-height: 310px; overflow: auto; padding: 0; margin: 0; }
+.as-gateway-routes li { border-top: 1px solid var(--vscode-panel-border, #8884); padding: 8px 0; }
+.as-gateway-routes li > div,
+.as-cost-split { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.as-route-step,
+.as-cost-split button {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  background: #8881;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+  padding: 4px 7px;
+}
+.as-route-step strong[data-failed="true"] { color: var(--vscode-errorForeground, #dc5757); }
+.as-cost-split button {
+  text-align: left;
+  border: 1px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+.as-cost-split button:disabled { cursor: default; opacity: 0.68; }
+.as-cost-split button:enabled:hover,
+.as-cost-split button[aria-pressed="true"] { border-color: var(--vscode-focusBorder, #4687d4); }
+.as-cost-split strong { display: block; font-size: 14px; }
+
+.as-usage-page {
+  box-sizing: border-box; max-width: 1100px; margin: 0 auto; width: 100%; padding: 24px;
+  color: var(--as-ink); background: var(--as-surface); outline: none;
+}
+.as-usage-page .as-hub-line { margin-bottom: 16px; font-size: 18px; justify-content: start; }
+.as-usage-page .as-price-editor .as-hub-line {
+  justify-content: space-between; background: var(--as-surface); padding-block: 10px; position: sticky; top: 0; z-index: 4;
+}
+.as-compact-rate { overflow-wrap: anywhere; color: var(--as-muted); }
+.as-compact-rate strong { color: var(--as-ink); }
+.as-compact-rate span { display: inline-block; margin-inline-end: 10px; }
+
+@container (max-width: 560px) {
+  .as-usage-actions .ant-space-item:first-child { flex-basis: 100%; }
+  .as-usage-actions .ant-btn-dangerous > span:not(.ant-btn-icon) { display: none; }
+}

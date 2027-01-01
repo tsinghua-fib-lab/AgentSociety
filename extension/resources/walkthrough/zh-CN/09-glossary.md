@@ -12,7 +12,8 @@
 | A | **AgentSociety²** | LLM 原生的智能体研究框架，用于把社会科学问题组织成可运行、可复查的计算实验。 |
 | A | **AGENTS.md** | 面向通用编码助手的项目说明文件，记录项目结构、运行命令和协作约定。 |
 | A | **AI Chat** | 插件中的对话入口，可用于询问研究问题、生成配置、检查结果或辅助操作项目。 |
-| A | **AI CLI Gateway** | 插件内置的本地代理网关，可将 Claude Code 和 Codex CLI 的请求经第三方供应商路由转发。 |
+| A | **Agent 网关** | 管理助手登录、API 供应商和用量。Claude Code 和 Codex 可按需通过本地代理使用 API。 |
+| A | **Antigravity CLI** | Google 的命令行助手。可用 Google 账户直连，也可单独打开按 Gemini API 计费的对话。 |
 | A | **AI Social Scientist（AI 社会科学家）** | 既指 VS Code 插件与研究工作台（项目管理、配置、技能、回放和帮助入口），也指协调文献、假设、实验设计、仿真执行、分析与论文草拟的智能体研究角色；早期材料也称该角色为 Silicon Scientist。 |
 | A | **API Base** | 模型服务的访问地址，例如 `https://api.openai.com/v1`。 |
 | A | **API Key** | 调用模型服务所需的密钥。请保存在本地配置中，不要提交到公开仓库。 |

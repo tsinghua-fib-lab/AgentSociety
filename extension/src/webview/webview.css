@@ -37,6 +37,27 @@ body.vscode-dark {
   --as-coral: #ff967f;
 }
 
+body.vscode-light[data-as-theme^="#"] {
+  --as-paper: var(--as-light-paper);
+  --as-surface: var(--as-light-surface);
+  --as-subtle: var(--as-light-subtle);
+  --as-selection: var(--as-light-selection);
+  --as-line: var(--as-light-line);
+  --as-primary: var(--as-light-primary);
+  --as-hover: var(--as-light-hover);
+  --as-accent: var(--as-primary);
+}
+body.vscode-dark[data-as-theme^="#"] {
+  --as-paper: var(--as-dark-paper);
+  --as-surface: var(--as-dark-surface);
+  --as-subtle: var(--as-dark-subtle);
+  --as-selection: var(--as-dark-selection);
+  --as-line: var(--as-dark-line);
+  --as-primary: var(--as-dark-primary);
+  --as-hover: var(--as-dark-hover);
+  --as-accent: var(--as-primary);
+}
+
 body.vscode-light[data-as-theme=ocean] {
   --as-paper: #f3f6fa;
   --as-subtle: #ebf0f7;
@@ -768,19 +789,6 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
 }
 .as-mapping summary { font-weight: 600; cursor: pointer; color: var(--as-accent); }
 .as-mapping[open] summary { margin-block-end: 8px; }
-.as-gateway-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 18px;
-  align-items: start;
-}
-.as-gateway-head details { flex: 1 1 250px; min-width: 0; }
-.as-gateway-head details[open] { flex-basis: 100%; }
-.as-gateway-head summary { cursor: pointer; line-height: 32px; color: var(--as-accent); }
-.as-gateway-head summary strong { font-size: 16px; color: var(--as-ink); margin-inline: 5px 12px; }
-.as-gateway-head .as-routes { margin-top: 12px; }
-.as-gateway-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 .as-active-provider, .as-provider-list .as-provider-name, .as-status-row strong, .as-status-subtitle {
   display: block;
   white-space: nowrap;
@@ -791,13 +799,9 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   max-width: min(32ch, 42vw);
   font-size: 14px;
 }
-.as-provider-list .ant-card-extra .ant-btn { width: 98px; }
 .as-provider-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .as-provider-title .as-provider-name { flex: 1 1 132px; min-width: 0; max-width: 100%; }
-.as-provider-role { width: 146px; }
 .as-provider-list .as-selected-tag { color: var(--as-accent); background: var(--as-selection); }
-.as-cli-tools .ant-tabs-nav::before { border-color: var(--as-line); }
-.as-cli-tools .ant-tabs-nav { margin-bottom: 10px; }
 
 .as-cli-stats, .as-cli-stats > div {
   display: flex;
@@ -809,7 +813,6 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   margin-block: 12px 18px;
   column-gap: 26px;
 }
-.as-cli-tools { margin-block: 12px 20px; }
 
 @media (min-width: 760px) and (min-height: 580px) {
   .as-config-head {
@@ -943,7 +946,7 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   margin: 24px auto 6px;
 }
 .as-guide-choices { display: grid; gap: 12px; }
-.as-config .as-guide-choices .ant-btn > span:not(.ant-btn-icon, .anticon) { white-space: normal; }
+.as-config .as-guide-choices .ant-btn > span:not(.ant-btn-icon, .anticon) { min-width: 0; white-space: normal; }
 .as-guide-choices .ant-btn {
   white-space: normal;
   width: 100%;
@@ -976,7 +979,7 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
 }
 .as-guide dl > div { display: flex; gap: 18px; padding: 8px 0; }
 .as-guide dt { color: var(--as-muted); flex-shrink: 0; }
-.as-guide dd { margin: 0 0 0 auto; font-weight: 600; }
+.as-guide dd { margin: 0 0 0 auto; font-weight: 600; overflow-wrap: anywhere; }
 .as-guide dd .anticon { color: var(--as-teal); }
 .as-guide-actions { flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .as-guide-help { margin: -10px auto 20px; max-width: 540px; color: var(--as-muted); }
@@ -1037,7 +1040,8 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   background: var(--as-teal);
 }
 .as-guide-results li[data-pending="true"]::before { background: var(--as-muted); }
-.as-guide-extras { margin: 20px auto 0; }
+.as-guide-extras { margin: 16px auto 0; display: grid; justify-items: center; gap: 10px; }
+.as-guide-extras details { width: 100%; }
 .as-guide-extras summary { cursor: pointer; text-align: center; color: var(--as-accent); font-weight: 500; }
 .as-guide-topics {
   display: grid;
@@ -1147,3 +1151,42 @@ body .ant-select-dropdown .ant-select-item-option-selected:not(:has(.ant-select-
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .as-participant-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 4px; }
+
+.as-import-summary { list-style: none; padding: 0; margin: 0; }
+.as-import-row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vscode-widget-border, var(--as-subtle));
+}
+.as-import-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.as-import-heading code { min-width: 0; }
+.as-import-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 4px 0 0;
+}
+.as-import-fields:empty { display: none; }
+.as-import-fields > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+}
+.as-import-fields dt { color: var(--vscode-descriptionForeground); }
+.as-import-fields dd { min-width: 0; margin: 0; }
+.as-import-overwrite { margin-top: 12px; padding: 8px; border: 1px solid var(--vscode-editorWarning-foreground, currentColor); border-radius: 5px; }
+.as-import-dialog .ant-modal-footer .ant-btn {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

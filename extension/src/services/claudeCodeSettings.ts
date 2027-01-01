@@ -1,13 +1,15 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as cp from 'child_process';
-import type { ClaudeCodeCliStatus, ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
+import { isDeepStrictEqual } from 'node:util';
+import type { ClaudeCodeConfigValues } from '../webview/configPage/claudeCodeTypes';
 import { writeCliConfig } from './cliConfigFiles';
-export const CLAUDE_SETTINGS_DIR = path.join(os.homedir(), '.claude');
+
+export const CLAUDE_SETTINGS_DIR = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude');
 export const CLAUDE_SETTINGS_PATH = path.join(CLAUDE_SETTINGS_DIR, 'settings.json');
 
 type EnvMappedKeys = Exclude<keyof ClaudeCodeConfigValues, 'permissionMode'>;
+const modelKeys = ['model', 'sonnetModel', 'opusModel', 'fableModel', 'haikuModel'] as const;
 const ENV_KEY_MAP: Record<EnvMappedKeys, string> = {
   apiKey: 'ANTHROPIC_AUTH_TOKEN',
   baseUrl: 'ANTHROPIC_BASE_URL',
@@ -20,10 +22,12 @@ const ENV_KEY_MAP: Record<EnvMappedKeys, string> = {
 
 function loadSettings(): Record<string, unknown> {
   if (!fs.existsSync(CLAUDE_SETTINGS_PATH)) { return {}; }
-  const settings = JSON.parse(fs.readFileSync(CLAUDE_SETTINGS_PATH, 'utf-8'));
+  let settings;
+  try { settings = JSON.parse(fs.readFileSync(CLAUDE_SETTINGS_PATH, 'utf-8')); }
+  catch { throw new Error('Cannot read Claude Code settings.json'); }
   if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
       (settings.env !== undefined && (!settings.env || typeof settings.env !== 'object' || Array.isArray(settings.env)))) {
-    throw new Error('Invalid Claude Code settings');
+    throw new Error('Invalid Claude Code settings.json');
   }
   return settings;
 }
@@ -59,12 +63,11 @@ export function extractClaudeConfig(settings: Record<string, unknown>): ClaudeCo
   };
 }
 
-export function readClaudeConfig(): ClaudeCodeConfigValues {
-  return extractClaudeConfig(readClaudeSettingsFile());
+export function readClaudeConfig(strict = false): ClaudeCodeConfigValues {
+  return extractClaudeConfig(strict ? loadSettings() : readClaudeSettingsFile());
 }
 
-export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = false): void {
-  const existing = loadSettings();
+function configuredSettings(existing: Record<string, unknown>, config: ClaudeCodeConfigValues, gateway: boolean) {
   const env = { ...((existing.env as Record<string, string> | undefined) ?? {}) };
 
   const token = config.apiKey.trim();
@@ -81,14 +84,14 @@ export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = fals
     delete env[ENV_KEY_MAP.baseUrl];
   }
 
-  (['model', 'sonnetModel', 'opusModel', 'fableModel', 'haikuModel'] as const).forEach((key) => {
+  for (const key of modelKeys) {
     const val = (config[key] || '').trim();
     if (val) {
       env[ENV_KEY_MAP[key]] = val;
     } else {
       delete env[ENV_KEY_MAP[key]];
     }
-  });
+  }
 
   if (gateway) {
     env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY ??= '1';
@@ -103,7 +106,12 @@ export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = fals
     updated.permissionMode = mode;
     updated.permissions = { ...(existing.permissions as Record<string, unknown>), defaultMode: mode };
   }
-  writeCliConfig(CLAUDE_SETTINGS_PATH, JSON.stringify(updated, null, 2));
+  return updated;
+}
+
+export function writeClaudeConfig(config: ClaudeCodeConfigValues, gateway = false): void {
+  const settings = configuredSettings(loadSettings(), config, gateway);
+  writeCliConfig(CLAUDE_SETTINGS_PATH, JSON.stringify(settings, null, 2));
 }
 
 export function applyClaudeOfficialSubscription(permissionMode?: string): void {
@@ -113,19 +121,78 @@ export function applyClaudeOfficialSubscription(permissionMode?: string): void {
   });
 }
 
-export function detectClaudeCli(): Promise<ClaudeCodeCliStatus> {
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      resolve({ installed: false, error: '检测超时' });
-    }, 5000);
+const routeKeys = [...Object.values(ENV_KEY_MAP), 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY'];
 
-    cp.execFile('claude', ['--version'], (error, stdout) => {
-      clearTimeout(timeout);
-      if (error) {
-        resolve({ installed: false, error: 'Claude Code CLI 未安装' });
-        return;
-      }
-      resolve({ installed: true, version: stdout.trim() });
-    });
+type Settings = Record<string, unknown>;
+type DirectSettings = { path?: string; exists: boolean; hadEnv: boolean; values: Settings; applied?: Settings };
+
+function routeValues(settings: Settings): Settings {
+  const env = settings.env as Settings | undefined;
+  return Object.fromEntries(routeKeys.map(key => [key, env?.[key]]));
+}
+
+function restoreSettings(settings: Settings, saved: DirectSettings) {
+  const env = { ...(settings.env as Settings) };
+  for (const key of routeKeys) {
+    if (saved.applied && env[key] !== saved.applied[key]) { continue; }
+    if (key in saved.values) { env[key] = saved.values[key]; }
+    else { delete env[key]; }
+  }
+  const direct = { ...settings };
+  if (saved.hadEnv || Object.keys(env).length) { direct.env = env; }
+  else { delete direct.env; }
+  return direct;
+}
+
+/** Older hosts saved only the proxy connection. Remove its overrides without inventing credentials. */
+export function legacyClaudeBackup(provider?: ClaudeCodeConfigValues): string {
+  const applied = routeValues(loadSettings());
+  const values = { ...applied };
+  delete values.ANTHROPIC_BASE_URL;
+  delete values.ANTHROPIC_AUTH_TOKEN;
+  if (values.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY === '1') {
+    delete values.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY;
+  }
+  for (const key of modelKeys) {
+    if (values[ENV_KEY_MAP[key]] === provider?.[key]) { delete values[ENV_KEY_MAP[key]]; }
+  }
+  return JSON.stringify({ path: CLAUDE_SETTINGS_PATH, exists: true, hadEnv: true, values, applied });
+}
+
+/** Keep only routing variables in SecretStorage. Permission policy and hooks stay in settings.json. */
+export function prepareClaudeGateway(config: ClaudeCodeConfigValues, previous?: string) {
+  const live = loadSettings();
+  const saved: DirectSettings | undefined = previous ? JSON.parse(previous) : undefined;
+  const original = saved ? restoreSettings(live, saved) : live;
+  const next = configuredSettings(original, config, true);
+  const backup = JSON.stringify({
+    path: CLAUDE_SETTINGS_PATH, exists: saved?.exists ?? fs.existsSync(CLAUDE_SETTINGS_PATH),
+    hadEnv: !!original.env, values: routeValues(original), applied: routeValues(next),
   });
+  return {
+    backup,
+    apply() {
+      const current = loadSettings();
+      if (current.model !== live.model || !isDeepStrictEqual(routeValues(current), routeValues(live))) {
+        throw new Error('Claude settings changed while enabling the proxy');
+      }
+      const settings = configuredSettings(current, config, true);
+      writeCliConfig(CLAUDE_SETTINGS_PATH, JSON.stringify(settings, null, 2));
+    },
+  };
+}
+
+export function matchesClaudeBackup(snapshot: string): boolean {
+  const saved: DirectSettings = JSON.parse(snapshot);
+  if (saved.path && saved.path !== CLAUDE_SETTINGS_PATH) { return false; }
+  const values = routeValues(loadSettings());
+  return ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'].every(key => saved.values[key] === values[key]);
+}
+
+export function restoreClaudeDirect(snapshot: string): void {
+  const saved: DirectSettings = JSON.parse(snapshot);
+  if (saved.path && saved.path !== CLAUDE_SETTINGS_PATH) { return; }
+  const direct = restoreSettings(loadSettings(), saved);
+  const remove = !saved.exists && !Object.keys(direct).length;
+  writeCliConfig(CLAUDE_SETTINGS_PATH, remove ? undefined : JSON.stringify(direct, null, 2));
 }

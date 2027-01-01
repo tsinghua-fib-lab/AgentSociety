@@ -8,7 +8,7 @@ import type { ClaudeModelOption } from './claudeCodeTypes';
 import type { ConfigValues, ValidationState } from './types';
 import { ValidationAction } from './ValidationAction';
 import { EnvLlmModelField, modelKeyTooltip } from './EnvLlmModelField';
-import { ModelOptions } from './ThinkingSelect';
+import { ModelOptions, ModelProtocolField } from './ThinkingSelect';
 import { SIM_LLM_PRESETS, matchSimLlmPreset } from './simLlmPresets';
 
 type Props = {
@@ -127,6 +127,8 @@ export function DefaultLlmConfigCard({
               <Input.Password placeholder={t('configPage.llm.apiKeyPlaceholder')} autoComplete="off" onChange={() => setEditing(true)} />
             </Form.Item>
           </div>
+          {guided === 'credentials' && (presetId === 'custom' || form.getFieldValue('llmApiType') === 'anthropic') &&
+            <ModelProtocolField t={t} />}
         </div>
       </>}
       {guided !== 'credentials' && <div className="as-model-main">

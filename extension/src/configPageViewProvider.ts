@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isValidPrice, type ModelPricingMap } from './shared/gatewayModelPricing';
 import { DEFAULT_ENV_CONFIG } from './shared/configDefaults';
 import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHttpEndpoint } from './services/mcpClient';
@@ -22,25 +23,30 @@ import { literatureGatewayHeaders, mcpJsonRpc, mcpSessionHeaders, normalizeMcpHt
 
 import { parseSamplingTemperature } from './shared/samplingTemperature';
 import * as vscode from 'vscode';
-import { currentTheme, syncWebviewTheme } from './webviewTheme';
+import { currentTheme, saveColorTheme, syncWebviewTheme } from './webviewTheme';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import {
-  CLAUDE_SETTINGS_PATH,
-  detectClaudeCli,
-} from './services/claudeCodeSettings';
 import { fetchProviderModels } from './services/providerModels';
+import { GatewayUsageFeed } from './services/gatewayUsageFeed';
+import { readAntigravityAccount, readAntigravityReport } from './services/antigravityAccount';
+import { accountLinks, agents, isGeminiProvider, agentTools, enabledAgents, CODEX_ACCOUNT_ID, type AccountSite, type AgentStatus, type AgentTool } from './aiCli/agentTools';
+import { openAgentTerminal } from './services/agentLauncher';
+import { agentCommand, agentExecutable } from './services/agentTerminal';
+import { agentMaintenance } from './services/agentMaintenance';
+import { needsTranslation, switchChoices } from './aiCli/providerSetup';
+import { CLAUDE_ACCOUNT_ARGS, CLAUDE_LOGIN_ENV, detectClaudeOfficialLogin } from './services/claudeOfficialLogin';
 import { CodexDeviceLogin, type CodexDeviceLoginState } from './services/codexDeviceLogin';
 import { inferApiKindFromBaseUrl } from './aiCli/officialEndpoints';
 import type { AiCliGatewayManager, AiCliProviderConfig } from './services/aiCliGatewayManager';
-import type { WebImportGatewayProviderDraft } from './services/webConfigGatewayImport';
+import { withCliFileRollback } from './services/cliConfigFiles';
+import type { WebImportTargets } from './webview/configPage/types';
 import { getCurrentLanguageCode, localize, syncWebviewLanguage } from './i18n';
 import type { BackendStatus, ConfigValues, WorkspaceInfo, EasyPaperConfigValues } from './webview/configPage/types';
 import { EnvManager } from './envManager';
-import { LLMValidator, PythonValidator, LLMType } from './services/llmValidator';
+import { LLMValidator, PythonValidator, LLMType, type ValidationResult } from './services/llmValidator';
 import { CONFIG_PAGE_API_VALIDATE_TIMEOUT_MS } from './services/validateTimeouts';
-import { AgentsocietyWebConfigService } from './services/agentsocietyWebConfig';
+import { AgentsocietyWebConfigService, type ImportedWebConfig } from './services/agentsocietyWebConfig';
 import type { ConfigHealthStatusBar } from './services/configHealthStatus';
 import {
   discoverPythonEnvironments,
@@ -63,7 +69,7 @@ export class ConfigPageViewProvider {
   public static attachGatewayManager(manager: AiCliGatewayManager): void {
     ConfigPageViewProvider.gatewayManager = manager;
     manager.setUsageChangeListener(() => {
-      void ConfigPageViewProvider.currentPanel?._pushGatewayUsageData();
+      ConfigPageViewProvider.currentPanel?._usageFeed.changed();
     });
   }
 
@@ -79,9 +85,17 @@ export class ConfigPageViewProvider {
   private readonly _extensionPath: string;
   private readonly _context: vscode.ExtensionContext;
   private readonly _envManager: EnvManager;
+  private readonly _usageFeed = new GatewayUsageFeed(() => this._pushGatewayUsageData());
+  private _usageRead?: Promise<void>;
+  private _usageRevision = 0;
+  private _postedUsage?: Awaited<ReturnType<AiCliGatewayManager['getPersistedUsage']>>;
+  private _claudeStatusCheck?: ReturnType<typeof detectClaudeOfficialLogin>;
+  private readonly _loginTerminals = new Map<'claude' | 'antigravity', vscode.Terminal>();
+  private _antigravityCheck?: ReturnType<typeof readAntigravityAccount>;
   private readonly _codexDeviceLogin: CodexDeviceLogin;
   private _webConfigImport: AgentsocietyWebConfigService | undefined;
-  private _pendingImportedGateway: WebImportGatewayProviderDraft | undefined;
+  private _pendingImport?: { data: ImportedWebConfig; workspace?: string; repairId?: string; duplicateIds?: string[] };
+  private _applyingImport = false;
   private _disposables: vscode.Disposable[] = [];
 
   private _webviewReady = false;
@@ -90,6 +104,44 @@ export class ConfigPageViewProvider {
   public static showSetupWizard(context: vscode.ExtensionContext): void {
     ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
     ConfigPageViewProvider.currentPanel?._navigate({ command: 'openSetupWizard' });
+  }
+
+  public static async pickGatewayProvider(state: vscode.Memento): Promise<void> {
+    const manager = ConfigPageViewProvider.gatewayManager;
+    if (!manager) { return; }
+    await manager.initialize();
+    const routes = { claude: manager.isRouteClaudeViaGateway(), codex: manager.isRouteCodexViaGateway() };
+    const enabled = enabledAgents(state);
+    const rows = switchChoices(manager.getProviders(), routes).filter(row => enabled.includes(row.role));
+    const openSettings = () => vscode.commands.executeCommand('aiSocialScientist.openClaudeCodeConfig');
+    if (!rows.length) { await openSettings(); return; }
+    type Item = vscode.QuickPickItem & { choice?: typeof rows[number] };
+    const items: Item[] = rows.map(choice => ({
+      choice,
+      label: (choice.active ? '$(check) ' : '') + choice.label,
+      description: [
+        choice.role === 'claude' ? 'Claude Code' : 'Codex',
+        choice.subscription ? localize('aiCliGateway.subscription') : choice.model,
+        choice.requiresProxy ? localize('aiCliGateway.proxyRequired') : '',
+      ].filter(Boolean).join(' · '),
+    }));
+    items.push({ label: '$(gear) ' + localize('aiCliGateway.manage') });
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: localize('aiCliGateway.chooseProvider'), matchOnDescription: true,
+    });
+    if (!picked) { return; }
+    const choice = picked.choice;
+    if (!choice) { await openSettings(); return; }
+    if (choice.active && !choice.requiresProxy) { return; }
+    const panel = ConfigPageViewProvider.currentPanel;
+    if (panel) { await panel._handleGatewayActivateProvider(choice.id, choice.role); return; }
+    try {
+      await manager.activateProvider(choice.id, choice.role);
+      vscode.window.setStatusBarMessage(localize(choice.role === 'codex'
+        ? 'aiCliGateway.codexRestartNeeded' : 'aiCliGateway.claudeHotSwitchHint'), 6000);
+    } catch {
+      void vscode.window.showErrorMessage(localize('aiCliGateway.switchFailed'));
+    }
   }
 
   public static showGatewayUsage(context: vscode.ExtensionContext): void {
@@ -147,6 +199,20 @@ export class ConfigPageViewProvider {
     syncWebviewLanguage(this._panel, () => localize('configPage.title'));
     this._panel.webview.html = this._getHtmlForWebview(this._panel.webview);
 
+    this._disposables.push(vscode.window.onDidCloseTerminal(terminal => {
+      for (const [role, active] of this._loginTerminals) {
+        if (active !== terminal) { continue; }
+        this._loginTerminals.delete(role);
+        if (role === 'antigravity') {
+          this._antigravityCheck = undefined;
+          void this._antigravity('status');
+        } else {
+          // Discard a status check that may have started before credentials were written.
+          this._claudeStatusCheck = undefined;
+          void this._postClaudeLoginStatus();
+        }
+      }
+    }));
     this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
     this._panel.onDidChangeViewState(
       ({ webviewPanel }) => {
@@ -168,17 +234,24 @@ export class ConfigPageViewProvider {
     this._panel.webview.onDidReceiveMessage(
       async (message: {
         command: string;
+        value?: string;
         action?: string;
+        order?: string[];
+        visible?: boolean;
+        tool?: AgentTool;
+        expected?: string;
+        site?: string;
         config?: Partial<ConfigValues>;
         llmType?: string;
         url?: string;
         baseUrl?: string;
         apiKey?: string;
+        keyRef?: string;
         enabled?: boolean;
         routeTarget?: 'claude' | 'codex';
         providerId?: string;
         requestId?: number;
-        role?: 'claude' | 'codex';
+        role?: AgentTool;
         provider?: unknown;
         apiKind?: 'anthropic' | 'openai';
         pricing?: ModelPricingMap;
@@ -190,15 +263,22 @@ export class ConfigPageViewProvider {
         fingerprint?: string;
         force?: boolean;
         guided?: boolean;
-        applyClaude?: boolean;
-        applyCodex?: boolean;
+        targets?: WebImportTargets;
       }) => {
         switch (message.command) {
-          case 'selectColorTheme':
-            await vscode.commands.executeCommand('aiSocialScientist.selectColorTheme');
+          case 'saveColorTheme':
+            try {
+              if (typeof message.value === 'string') { await saveColorTheme(message.value); }
+            } finally {
+              this._panel.webview.postMessage({ type: 'extensionThemeChanged', theme: currentTheme() });
+            }
             break;
           case 'requestConfig':
             this._webviewReady = true;
+            this.validationRevision++;
+            this._postedUsage = undefined;
+            this._usageRevision++;
+            this._postAgentPreferences();
             if (this._pendingNavigation) {
               void this._panel.webview.postMessage(this._pendingNavigation);
               this._pendingNavigation = undefined;
@@ -274,28 +354,26 @@ export class ConfigPageViewProvider {
               message.apiKind === 'openai' || message.apiKind === 'anthropic'
                 ? message.apiKind
                 : undefined,
-              typeof message.requestId === 'number' ? message.requestId : undefined
+              message.requestId, message.keyRef
             );
             break;
           case 'gatewaySetRoute':
             await this._handleGatewaySetRoute(
               message.routeTarget === 'codex' ? 'codex' : 'claude',
-              Boolean(message.enabled)
+              Boolean(message.enabled),
+              message.providerId
             );
-            break;
-          case 'gatewayListProviders':
-            await this._handleGatewayListProviders();
             break;
           case 'gatewaySaveProvider':
           case 'gatewayUpdateProvider':
             try {
               if (message.command === 'gatewaySaveProvider') {
-                await this._handleGatewaySaveProvider(message.provider as Partial<AiCliProviderConfig>);
+                await this._handleGatewaySaveProvider(message.provider as Partial<AiCliProviderConfig>, message.requestId);
               } else {
                 await this._handleGatewayUpdateProvider(message.provider as AiCliProviderConfig);
               }
             } catch {
-              this._panel.webview.postMessage({ command: 'gatewayProviderSaveFailed' });
+              this._panel.webview.postMessage({ command: 'gatewayProviderSaveFailed', requestId: message.requestId });
             }
             break;
           case 'gatewayRemoveProvider':
@@ -307,25 +385,46 @@ export class ConfigPageViewProvider {
               message.role === 'codex' ? 'codex' : 'claude'
             );
             break;
-          case 'gatewayToggleFailover':
-            await this._handleGatewayToggleFailover(
-              String(message.providerId ?? ''),
-              message.role === 'codex' ? 'codex' : 'claude'
-            );
-            break;
-          case 'gatewayCheckProvider':
-          case 'gatewaySpeedtest':
-            await this._handleGatewayCheckProvider(
-              String(message.baseUrl ?? ''),
-              String(message.apiKey ?? ''),
-              message.apiKind === 'openai' || message.apiKind === 'anthropic'
-                ? message.apiKind
-                : undefined
-            );
-            break;
           case 'gatewayShowLog':
             ConfigPageViewProvider.gatewayManager?.showLogChannel();
             break;
+          case 'gatewayUsageVisibility':
+            this._usageFeed.setVisible(message.visible === true);
+            break;
+          case 'gatewaySetAgentEnabled':
+            if (message.tool && agentTools.includes(message.tool) && typeof message.enabled === 'boolean') {
+              await this._setAgentEnabled(message.tool, message.enabled);
+            }
+            break;
+          case 'gatewaySelectClient':
+            if (message.role && enabledAgents(this._context.globalState).includes(message.role)) {
+              await this._context.globalState.update('gatewayClient', message.role);
+            }
+            break;
+          case 'gatewayAgentStatus':
+            await this._agentStatus(message.force === true, message.requestId);
+            break;
+          case 'gatewayChangeAgent':
+            await this._changeAgent(message.tool, message.action, message.expected);
+            break;
+          case 'gatewayAntigravity':
+            await this._antigravity(message.action, message.providerId);
+            break;
+          case 'gatewayLaunchAgent':
+            await this._launchAgent(message.tool, message.providerId);
+            break;
+          case 'gatewayAgentGuide':
+          case 'gatewayAccountSite': {
+            const { site, tool } = message;
+            const link = message.command === 'gatewayAgentGuide'
+              ? tool && agentTools.includes(tool) && agents[tool].guide
+              : typeof site === 'string' && Object.hasOwn(accountLinks, site) && accountLinks[site as AccountSite];
+            if (link) {
+              const opened = await vscode.env.openExternal(vscode.Uri.parse(link)).then(ok => ok, () => false);
+              if (!opened) { void this._panel.webview.postMessage({ command: 'gatewayAccountSiteFailed' }); }
+            }
+            break;
+          }
           case 'gatewayGetUsage':
             await this._handleGatewayGetUsage();
             break;
@@ -353,7 +452,9 @@ export class ConfigPageViewProvider {
             await this._handleGatewaySavePricing(message.pricing);
             break;
           case 'gatewaySetFailover':
-            await this._handleGatewaySetFailover(Boolean(message.enabled));
+            if (message.role === 'codex' || message.role === 'claude') {
+              await this._handleGatewaySetFailover(message.role, message.order, message.enabled);
+            }
             break;
           case 'gatewaySetOutboundProxy':
             await this._handleGatewaySetOutboundProxy(
@@ -376,21 +477,21 @@ export class ConfigPageViewProvider {
                 : {}
             );
             break;
+          case 'claudeOfficialLogin':
+            if (message.action === 'start') { this._openClaudeLoginTerminal(); }
+            else if (message.action === 'status') { await this._postClaudeLoginStatus(); }
+            break;
           case 'codexDeviceLogin':
             await this._handleCodexDeviceLoginAction(message.action ?? '');
             break;
+          case 'checkCodexLogin':
+            await ConfigPageViewProvider.gatewayManager?.checkCodexLogin();
+            if (this._webviewReady) { await this._postGatewayStatus(true); }
+            break;
           case 'refreshCodexOfficialLogin':
             await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin();
+            await this._panel.webview.postMessage({ command: 'codexAccountChanged' });
             await this._postGatewayStatus();
-            {
-              const present =
-                ConfigPageViewProvider.gatewayManager?.getPublicStatus().codexOfficialLoginPresent;
-              vscode.window.showInformationMessage(
-                present
-                  ? localize('aiCliGateway.codexLoginDetected')
-                  : localize('aiCliGateway.codexLoginNotDetected')
-              );
-            }
             break;
           case 'gatewayQueryProviderUsage':
             await this._handleGatewayQueryProviderUsage(String(message.providerId ?? ''), message.requestId ?? 0, message.force === true);
@@ -413,11 +514,11 @@ export class ConfigPageViewProvider {
           case 'cancelCasdoorDeviceAuth':
             this._cancelCasdoorDeviceAuth();
             break;
-          case 'gatewayUpsertWebImportProvider':
-            await this._handleGatewayUpsertWebImportProvider({ claude: message.applyClaude === true, codex: message.applyCodex === true });
+          case 'applyWebImport':
+            if (message.targets) { await this._applyWebImport(message.targets); }
             break;
           case 'dismissWebConfigImport':
-            this._clearPendingImportedGateway();
+            this._pendingImport = undefined;
             break;
           case 'markInitialSetupCompleted':
             await this._context.globalState.update(ONBOARDING_KEYS.hasCompletedInitialSetup, true);
@@ -444,8 +545,8 @@ export class ConfigPageViewProvider {
               message.config as EasyPaperConfigValues | undefined
             );
             break;
-          case 'openBackendInBrowser':
-            await vscode.commands.executeCommand('aiSocialScientist.openBackendInBrowser');
+          case 'openBackendDocs':
+            await vscode.commands.executeCommand('aiSocialScientist.openApiDocs');
             break;
           case 'openUrl':
             if (message.url) {
@@ -507,7 +608,7 @@ export class ConfigPageViewProvider {
       embeddingApiKey: envConfig.embeddingApiKey || '',
       embeddingApiBase: envConfig.embeddingApiBase || '',
       embeddingModel: envConfig.embeddingModel || DEFAULT_ENV_CONFIG.embeddingModel,
-      embeddingDims: envConfig.embeddingDims ?? 1024,
+      embeddingDims: envConfig.embeddingDims ?? DEFAULT_ENV_CONFIG.embeddingDims,
       literatureSearchMcpUrl:
         envConfig.literatureSearchMcpUrl || 'https://llmapi.fiblab.net/mcp/',
       literatureSearchApiKey: envConfig.literatureSearchApiKey || '',
@@ -530,15 +631,17 @@ export class ConfigPageViewProvider {
       workspaceInfo: workspaceInfo
     });
 
-    const webAuthPath = path.join(os.homedir(), '.fiblab', 'agentsociety2-auth.json');
-    if (fs.existsSync(webAuthPath)) {
-      this._panel.webview.postMessage({
-        command: 'webConfigAuthCached',
-        authPath: webAuthPath,
-      });
-    }
+    void new AgentsocietyWebConfigService(this._context.secrets).hasLogin().then(cached => {
+      if (cached) { this._panel.webview.postMessage({ command: 'webConfigAuthCached' }); }
+    }).catch(() => { /* A locked keychain should not prevent opening the configuration page. */ });
 
-    await this._sendClaudeInitialConfig();
+    try {
+      await ConfigPageViewProvider.gatewayManager?.initialize();
+      this._postProviders();
+      await this._postGatewayStatus();
+    } catch {
+      this._gatewayFeedback(localize('aiCliGateway.loadFailed'), true);
+    }
     await this._sendEasyPaperInitialConfig();
     await this._postOverviewStatus();
   }
@@ -565,7 +668,7 @@ export class ConfigPageViewProvider {
     }
   }
 
-  public navigateToAdvancedTab(tab: 'models' | 'python' | 'literature' | 'claude' | 'easypaper'): void {
+  public navigateToAdvancedTab(tab: 'models' | 'python' | 'literature' | 'claude' | 'agents' | 'easypaper'): void {
     this._navigate({ command: 'navigateAdvanced', tab });
   }
 
@@ -577,48 +680,36 @@ export class ConfigPageViewProvider {
     void ConfigPageViewProvider.currentPanel?.refreshBackendStatus();
   }
 
-  private async _sendClaudeInitialConfig(): Promise<void> {
-    const cliStatus = await detectClaudeCli();
-    await ConfigPageViewProvider.gatewayManager?.initialize();
-    const codexStatus = ConfigPageViewProvider.gatewayManager?.getCodexRoutingStatus();
-    this._panel.webview.postMessage({
-      command: 'initialClaudeConfig',
-      settingsPath: CLAUDE_SETTINGS_PATH,
-      cliStatus,
-      gatewayStatus: ConfigPageViewProvider.gatewayManager?.getPublicStatus(),
-      codexRouting: codexStatus,
-      failoverEnabled: ConfigPageViewProvider.gatewayManager?.isFailoverEnabled() ?? false,
-    });
-  }
-
-  private async _postGatewayStatus(): Promise<void> {
+  private async _postGatewayStatus(background = false): Promise<void> {
     if (!ConfigPageViewProvider.gatewayManager) {
       return;
     }
     const manager = ConfigPageViewProvider.gatewayManager;
     this._panel.webview.postMessage({
       command: 'aiCliGatewayStatus',
+      background,
       status: manager.getPublicStatus(),
-    });
-    this._panel.webview.postMessage({
-      command: 'codexRoutingStatus',
-      codexRouting: manager.getCodexRoutingStatus(),
     });
   }
 
   private async _handleGatewaySetRoute(
     target: 'claude' | 'codex',
-    enabled: boolean
+    enabled: boolean,
+    providerId?: string
   ): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager) {
       return;
     }
     try {
-      await manager.setGatewayRoute(target, enabled);
+      const status = await manager.setGatewayRoute(target, enabled, providerId);
+      this._postProviders();
       await this._postGatewayStatus();
-      if (target === 'codex' && enabled) {
-        await this._offerCodexRestart(localize('aiCliGateway.codexRestartNeeded'));
+      if (status.restoredDirect !== undefined) {
+        this._gatewayFeedback(localize(status.restoredDirect ? 'aiCliGateway.directRestored' : 'aiCliGateway.keptExternal',
+          agents[target].name));
+      } else if (target === 'codex' && enabled) {
+        this._gatewaySwitchFeedback(false, true);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -631,8 +722,8 @@ export class ConfigPageViewProvider {
           )
           : message === 'gateway_no_route_selected'
             ? localize('aiCliGateway.noRouteSelected')
-          : localize('aiCliGateway.toggleFailed', message);
-      vscode.window.showWarningMessage(localized);
+            : this._gatewayChangeError(message);
+      this._gatewayFeedback(localized, true);
       await this._postGatewayStatus();
     }
   }
@@ -642,9 +733,12 @@ export class ConfigPageViewProvider {
     apiKey: string,
     providerId?: string,
     apiKind?: 'anthropic' | 'openai',
-    requestId?: number
+    requestId?: number, keyRef?: string
   ): Promise<void> {
-    const result = await fetchProviderModels(baseUrl, apiKey, apiKind);
+    const key = keyRef && providerId
+      ? ConfigPageViewProvider.gatewayManager?.resolveProviderKey(providerId, baseUrl, keyRef)
+      : apiKey;
+    const result = await fetchProviderModels(baseUrl, key ?? '', apiKind);
     if (result.ok) {
       const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '');
       this._panel.webview.postMessage({
@@ -670,21 +764,9 @@ export class ConfigPageViewProvider {
     });
   }
 
-  private async _handleGatewayListProviders(): Promise<void> {
+  private async _handleGatewaySaveProvider(provider: Partial<AiCliProviderConfig>, requestId?: number): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (manager) {
-      await manager.initialize();
-      await manager.syncGatewayRoutesWithProviders();
-    }
-    this._postProviders();
-  }
-
-  private async _handleGatewaySaveProvider(provider: Partial<AiCliProviderConfig>): Promise<void> {
-    const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
-      this._panel.webview.postMessage({ command: 'gatewayProvidersList', providers: [] });
-      return;
-    }
+    if (!manager) { throw new Error('gateway_unavailable'); }
     const created = await manager.addProvider({
       name: provider.name?.trim() || provider.baseUrl?.trim() || 'Provider',
       baseUrl: provider.baseUrl?.trim() ?? '',
@@ -692,6 +774,9 @@ export class ConfigPageViewProvider {
       apiKind: provider.apiKind ?? inferApiKindFromBaseUrl(provider.baseUrl ?? ''),
       authMode: provider.authMode,
       authHeaderMode: provider.authHeaderMode,
+      usageQuery: provider.usageQuery,
+      codexWire: provider.codexWire,
+      codexModel: provider.codexModel,
       activeClaude: provider.activeClaude,
       activeCodex: provider.activeCodex,
       failoverClaude: provider.failoverClaude,
@@ -713,36 +798,33 @@ export class ConfigPageViewProvider {
       codexAutoCompactLimit: provider.codexAutoCompactLimit,
       permissionMode: provider.permissionMode,
     });
-    this._postProviders();
+    this._postProviders(created.id, requestId);
     await this._postGatewayStatus();
-    if (created.activeClaude) {
-      vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
-    }
-    if (created.activeCodex) {
-      await this._offerCodexRestart(localize('aiCliGateway.codexRestartNeeded'));
-    }
+    this._gatewaySwitchFeedback(created.activeClaude, created.activeCodex);
   }
 
-  private async _handleGatewayUpdateProvider(provider: AiCliProviderConfig): Promise<void> {
+  private async _handleGatewayUpdateProvider({ keyRef, ...provider }: AiCliProviderConfig & { keyRef?: string }): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager || !provider.id) {
       return;
     }
+    if (provider.authMode !== 'subscription' && !provider.apiKey.trim()) {
+      const saved = keyRef && manager.resolveProviderKey(provider.id, provider.baseUrl, keyRef);
+      if (!saved) { throw new Error('missing_api_key'); }
+      provider.apiKey = saved;
+    }
     const updated = await manager.updateProvider(provider.id, provider);
     await this._postGatewayStatus();
     this._postProviders();
-    if (updated.activeClaude) {
-      vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
-    }
-    if (updated.activeCodex) {
-      await this._offerCodexRestart(localize('aiCliGateway.codexRestartNeeded'));
-    }
+    const enabled = enabledAgents(this._context.globalState);
+    this._gatewaySwitchFeedback(updated.activeClaude && enabled.includes('claude'), updated.activeCodex && enabled.includes('codex'));
   }
 
-  private _postProviders(): void {
+  private _postProviders(createdId?: string, requestId?: number): void {
     this._panel.webview.postMessage({
+      createdId, requestId,
       command: 'gatewayProvidersList',
-      providers: ConfigPageViewProvider.gatewayManager?.getProviders() ?? [],
+      providers: ConfigPageViewProvider.gatewayManager?.getProviderViews() ?? [],
     });
   }
 
@@ -752,10 +834,58 @@ export class ConfigPageViewProvider {
       return;
     }
     await manager.removeProvider(id);
-    this._panel.webview.postMessage({
-      command: 'gatewayProvidersList',
-      providers: manager.getProviders(),
+    this._postProviders();
+    await this._postGatewayStatus();
+  }
+
+  private async _postClaudeLoginStatus(): Promise<void> {
+    if (this._claudeStatusCheck) { return; }
+    const check = this._claudeStatusCheck = detectClaudeOfficialLogin();
+    const status = await check.catch(() => 'unknown' as const);
+    if (this._claudeStatusCheck !== check) { return; }
+    this._claudeStatusCheck = undefined;
+    await this._panel.webview.postMessage({
+      command: 'claudeOfficialLoginStatus', status, terminalOpen: this._loginTerminals.has('claude'),
     });
+  }
+
+  private _openClaudeLoginTerminal(): void {
+    const role = 'claude';
+    const existing = this._loginTerminals.get(role);
+    if (existing && existing.exitStatus === undefined) { existing.show(); return; }
+    // A dedicated interactive terminal keeps browser links and one-time codes
+    // inside the official CLI. Never type into an existing user terminal.
+    const args = [...CLAUDE_ACCOUNT_ARGS, 'login'];
+    const windows = process.platform === 'win32';
+    try {
+      const terminal = vscode.window.createTerminal({
+        name: 'Claude Code · Login',
+        cwd: os.homedir(),
+        isTransient: true,
+        shellPath: windows ? 'cmd.exe' : agentCommand(role),
+        shellArgs: windows ? ['/d', '/c', role, ...args] : args,
+        env: {
+          ...ConfigPageViewProvider.getOutboundProxyEnv(),
+          ...CLAUDE_LOGIN_ENV,
+        },
+      });
+      this._loginTerminals.set(role, terminal);
+      terminal.show();
+      void this._postClaudeLoginStatus();
+    } catch {
+      this._loginTerminals.delete(role);
+      void this._panel.webview.postMessage({ command: 'claudeOfficialLoginStatus', status: 'unknown', terminalOpen: false });
+    }
+  }
+
+  private async _refreshCodexAfterLogin(): Promise<void> {
+    try {
+      await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin();
+      await this._panel.webview.postMessage({ command: 'codexAccountChanged' });
+      await this._postGatewayStatus();
+    } catch {
+      this._gatewayFeedback(localize('aiCliGateway.codexLoginRefreshFailed'), true);
+    }
   }
 
   private async _handleCodexDeviceLoginAction(action: string): Promise<void> {
@@ -789,12 +919,7 @@ export class ConfigPageViewProvider {
     await this._panel.webview.postMessage({ command: 'codexDeviceLoginState', state });
     if (state.status === 'success') {
       // Refresh detection only; an explicit provider or gateway selection remains the user's choice.
-      try {
-        await ConfigPageViewProvider.gatewayManager?.refreshCodexOfficialLogin();
-        await this._postGatewayStatus();
-      } catch {
-        vscode.window.showWarningMessage(localize('aiCliGateway.codexLoginRefreshFailed'));
-      }
+      await this._refreshCodexAfterLogin();
     }
   }
 
@@ -810,14 +935,10 @@ export class ConfigPageViewProvider {
       await manager.activateProvider(id, role);
       await this._postGatewayStatus();
       this._postProviders();
-      if (role === 'claude') {
-        vscode.window.showInformationMessage(localize('aiCliGateway.claudeHotSwitchHint'));
-      } else {
-        await this._offerCodexRestart(localize('aiCliGateway.codexRestartNeeded'));
-      }
+      this._gatewaySwitchFeedback(role === 'claude', role === 'codex');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      vscode.window.showErrorMessage(localize('aiCliGateway.toggleFailed', message));
+      this._gatewayFeedback(this._gatewayChangeError(message), true);
       await this._postGatewayStatus();
       this._postProviders();
     }
@@ -838,7 +959,7 @@ export class ConfigPageViewProvider {
         : null
     );
     await this._postGatewayStatus();
-    vscode.window.showInformationMessage(
+    this._gatewayFeedback(
       url.trim()
         ? localize('aiCliGateway.outboundProxySaved')
         : localize('aiCliGateway.outboundProxyCleared')
@@ -864,70 +985,51 @@ export class ConfigPageViewProvider {
   }
 
 
-  private async _handleGatewayToggleFailover(
-    id: string,
-    role: 'claude' | 'codex'
-  ): Promise<void> {
-    const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
-      return;
-    }
-    try {
-      await manager.toggleFailover(id, role);
-      await this._postGatewayStatus();
-      this._postProviders();
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      vscode.window.showErrorMessage(message);
-      await this._postGatewayStatus();
-    }
-  }
-
-  private async _handleGatewayCheckProvider(
-    baseUrl: string,
-    apiKey: string,
-    apiKind?: 'anthropic' | 'openai'
-  ): Promise<void> {
-    const normalized = baseUrl.trim().replace(/\/+$/, '');
-    const result = await fetchProviderModels(normalized, apiKey, apiKind);
-    const availability = result.ok
-      ? { ok: true as const, models: result.models.length, apiKind: result.apiKind }
-      : { ok: false as const, models: 0, error: result.error, detail: result.detail };
-    this._panel.webview.postMessage({
-      command: 'gatewayCheckProviderResult',
-      baseUrl: normalized,
-      result: availability,
-    });
-  }
-
   private async _handleGatewayGetUsage(): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
     if (!manager) {
       this._panel.webview.postMessage({ command: 'gatewayUsageData', records: [] });
       return;
     }
-    await manager.syncClaudeSessionUsage();
-    await this._postStoredGatewayUsage(manager);
+    if (!this._usageRead) {
+      this._usageRead = (async () => {
+        try {
+          await manager.syncSessionUsage();
+          await this._postStoredGatewayUsage(manager, Date.now());
+          // Resolve newly observed models after a scan, not on every live proxy event.
+          void this._refreshUsagePricing(manager);
+        } catch {
+          void this._panel.webview.postMessage({ command: 'gatewayUsageFailed' });
+        } finally { this._usageRead = undefined; }
+      })();
+    }
+    await this._usageRead;
   }
 
-  private async _postStoredGatewayUsage(manager: AiCliGatewayManager): Promise<void> {
+  private async _postStoredGatewayUsage(manager: AiCliGatewayManager, scannedAt?: number): Promise<void> {
+    const revision = ++this._usageRevision;
     const persisted = await manager.getPersistedUsage();
+    if (revision !== this._usageRevision) { return; }
     const session = manager.getSessionUsage();
-    const records = session.length > 0 ? [...persisted, ...session] : persisted;
-    this._panel.webview.postMessage({
+    const records = session.length ? [...persisted, ...session] : persisted;
+    // The ledger replaces the array on every change. Keep the last delivered snapshot in the
+    // webview instead of sending up to 10,000 unchanged details on each background scan.
+    const delivered = await this._panel.webview.postMessage({
       command: 'gatewayUsageData',
+      scannedAt,
       budget: manager.getBudgetStatus(),
-      records,
-      prices: this._gatewayPrices(manager),
+      ...(records !== this._postedUsage && { records, prices: this._gatewayPrices(manager) }),
       gatewayStatus: manager.getPublicStatus(),
     });
+    if (delivered && revision === this._usageRevision) { this._postedUsage = records; }
   }
 
   async _pushGatewayUsageData(): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager || !this._panel.visible) {
-      return;
-    }
+    if (!manager || !this._panel.visible) { return; }
+    // A usage event may land after a scan captured its snapshot but before delivery.
+    if (this._usageRead) { await this._usageRead; }
+    if (!this._webviewReady || !this._panel.visible) { return; }
     // Gateway records are already persisted by the manager before this listener
     // fires. Avoid rescanning external CLI session files for every live request.
     await this._postStoredGatewayUsage(manager);
@@ -940,6 +1042,17 @@ export class ConfigPageViewProvider {
     }
     await manager.clearPersistedUsage();
     await this._postStoredGatewayUsage(manager);
+  }
+
+  private async _refreshUsagePricing(manager: AiCliGatewayManager): Promise<void> {
+    const before = manager.getRemotePricing();
+    const yuan = manager.getFiblabPricing();
+    const sources = manager.getPricingSources();
+    const after = await manager.refreshObservedRemotePricing();
+    if (this._webviewReady && (sources !== manager.getPricingSources() ||
+      !isDeepStrictEqual(before, after) || !isDeepStrictEqual(yuan, manager.getFiblabPricing()))) {
+      this._postGatewayPrices(manager, 'gatewayPricingData');
+    }
   }
 
   private async _handleGatewayGetPricing(force = false): Promise<void> {
@@ -959,6 +1072,7 @@ export class ConfigPageViewProvider {
   private _gatewayPrices(manager: AiCliGatewayManager) {
     return {
       remote: manager.getRemotePricing(),
+      fiblab: manager.getFiblabPricing(),
       custom: manager.getCustomPricing(),
       sources: manager.getPricingSources(),
       configured: manager.getConfiguredPricingModelIds(),
@@ -980,66 +1094,176 @@ export class ConfigPageViewProvider {
     }
   }
 
-  private async _handleGatewaySetFailover(enabled: boolean): Promise<void> {
+  private async _handleGatewaySetFailover(role: 'claude' | 'codex', order?: string[], enabled?: boolean): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager) {
+    if (!manager) { return; }
+    try {
+      if (order) { await manager.setBackupOrder(role, order); }
+      else if (typeof enabled === 'boolean') { await manager.setFailoverEnabled(role, enabled); }
+    } catch {
+      this._gatewayFeedback(localize('aiCliGateway.switchFailed'), true);
+    }
+    if (order) { this._postProviders(); }
+    await this._postGatewayStatus();
+  }
+
+  private _startCli(tool: 'claude' | 'codex', env?: Record<string, string>): void {
+    const command = agentCommand(tool);
+    const direct = path.isAbsolute(command);
+    const terminal = vscode.window.createTerminal({
+      name: agents[tool].name, env, ...(direct && { shellPath: command, shellArgs: [] }),
+    });
+    terminal.show(true);
+    if (!direct) { terminal.sendText(command); }
+  }
+
+  private _postAgentPreferences(): void {
+    const { globalState } = this._context;
+    void this._panel.webview.postMessage({
+      command: 'gatewayAgentPreferences',
+      enabled: enabledAgents(globalState),
+      client: globalState.get('gatewayClient'),
+    });
+  }
+
+  private async _setAgentEnabled(tool: AgentTool, enabled: boolean): Promise<void> {
+    const { globalState } = this._context;
+    const manager = ConfigPageViewProvider.gatewayManager;
+    const routed = (tool === 'claude' && manager?.isRouteClaudeViaGateway()) ||
+      (tool === 'codex' && manager?.isRouteCodexViaGateway());
+    if (enabled || !routed) {
+      const current = enabledAgents(globalState);
+      await globalState.update('enabledAgents', agentTools.filter(id => id === tool ? enabled : current.includes(id)));
+    }
+    this._postAgentPreferences();
+    if (tool === 'codex' && enabled) {
+      await manager?.refreshCodexOfficialLogin();
+      await this._postGatewayStatus();
+    }
+  }
+
+  private async _agentStatus(force: boolean, requestId?: number): Promise<void> {
+    const trusted = vscode.workspace.isTrusted;
+    const host = os.hostname();
+    const enabled = enabledAgents(this._context.globalState);
+    if (!trusted || !enabled.length) {
+      await this._panel.webview.postMessage({ command: 'gatewayAgentStatus', trusted, host, requestId });
       return;
     }
-    await manager.setFailoverEnabled(enabled);
-    this._panel.webview.postMessage({
-      command: 'gatewayFailoverStatus',
-      enabled,
-    });
+    const proxy = ConfigPageViewProvider.gatewayManager?.getOutboundProxy() ?? null;
+    await Promise.all(enabled.map(async tool => {
+      const status = await agentMaintenance.inspect(tool, proxy, force)
+        .catch((): AgentStatus => ({ problem: 'version' }));
+      await this._panel.webview.postMessage({ command: 'gatewayAgentStatus', tool, status, trusted, host, requestId });
+    }));
+  }
+
+  private async _changeAgent(tool?: AgentTool, action?: string, expected?: string): Promise<void> {
+    if (!tool || !enabledAgents(this._context.globalState).includes(tool)) { return; }
+    if (action !== 'install' && action !== 'update') { return; }
+    if (!vscode.workspace.isTrusted) { await this._agentStatus(false); return; }
+    const proxy = ConfigPageViewProvider.gatewayManager?.getOutboundProxy() ?? null;
+    const problem = await agentMaintenance.change(tool, action, expected, proxy);
+    const panel = ConfigPageViewProvider.currentPanel ?? this;
+    const status = await agentMaintenance.inspect(tool, proxy)
+      .catch((): AgentStatus => ({ problem: 'version' }));
+    await panel._panel.webview.postMessage({ command: 'gatewayAgentChanged', tool, status, problem });
+    if (!problem && tool === 'claude') {
+      panel._claudeStatusCheck = undefined;
+      await panel._postClaudeLoginStatus();
+    } else if (!problem && tool === 'codex') {
+      await panel._refreshCodexAfterLogin();
+    }
+  }
+
+  private async _antigravity(action?: string, providerId?: string): Promise<void> {
+    if (!enabledAgents(this._context.globalState).includes('antigravity')) { return; }
+    const reply = (data: object) => this._panel.webview.postMessage({ command: 'gatewayAntigravityAccount', ...data });
+    if (!vscode.workspace.isTrusted) { await reply({ status: 'untrusted' }); return; }
+    try {
+      const executable = await agentExecutable('antigravity');
+      if (!executable) { await reply({ status: 'missing' }); return; }
+      if (action === 'status') {
+        if (this._antigravityCheck) { return; }
+        const check = this._antigravityCheck = readAntigravityAccount(executable);
+        const account = await check;
+        if (check !== this._antigravityCheck) { return; }
+        this._antigravityCheck = undefined;
+        await reply(account);
+      } else if (action === 'login') {
+        const previous = this._loginTerminals.get('antigravity');
+        if (previous) { previous.show(); return; }
+        this._loginTerminals.set('antigravity', openAgentTerminal('antigravity', executable, ['login', '--no-browser']));
+      } else if (action === 'models' || action === 'usage') {
+        const report = await readAntigravityReport(executable, action);
+        await reply(report ? { report } : { error: 'loadFailed' });
+      } else if (action === 'gemini' && providerId) {
+        const provider = ConfigPageViewProvider.gatewayManager?.getProviders().find(p => p.id === providerId);
+        if (!provider || !isGeminiProvider(provider) || !provider.apiKey.trim()) { await reply({ error: 'invalid' }); return; }
+        openAgentTerminal('antigravity', executable, [],
+          { GEMINI_API_KEY: provider.apiKey });
+      }
+    } catch { await reply({ error: 'invalid' }); }
+  }
+
+  private async _launchAgent(tool: AgentTool | undefined, providerId?: string): Promise<void> {
+    const reply = (error?: string) => this._panel.webview.postMessage({ command: 'gatewayAgentStarted', tool, error });
+    if (!vscode.workspace.isTrusted) { await reply('untrusted'); return; }
+    if (!tool || !enabledAgents(this._context.globalState).includes(tool) || providerId !== undefined) { await reply('invalid'); return; }
+    try {
+      const executable = await agentExecutable(tool);
+      if (!executable) { await reply('missing'); return; }
+      openAgentTerminal(tool, executable);
+      await reply();
+    } catch { await reply('invalid'); }
   }
 
   private async _handleGatewayQueryProviderUsage(providerId: string, requestId: number, force = false): Promise<void> {
     const manager = ConfigPageViewProvider.gatewayManager;
-    if (!manager || !providerId) {
-      return;
+    const identity = () => {
+      if (providerId === CODEX_ACCOUNT_ID) { return CODEX_ACCOUNT_ID; }
+      const p = manager?.getProviders().find(item => item.id === providerId);
+      return p && JSON.stringify([p.baseUrl, p.apiKey, p.apiKind, p.authMode, p.authHeaderMode, p.usageQuery]);
+    };
+    const before = identity();
+    let result: import('./shared/providerUsage').ProviderUsageResult = { ok: false, error: 'query_failed' };
+    if (manager && before) {
+      try {
+        const value = await manager.queryProviderUsageById(providerId, force);
+        if (identity() === before) { result = value; }
+      } catch { /* Every request must settle even on removal or a storage failure. */ }
     }
-    const provider = manager.getProviders().find((p) => p.id === providerId);
-    if (!provider) {
-      return;
-    }
-    const fingerprint = JSON.stringify(provider);
-    const result = await manager.queryProviderUsageById(providerId, force);
-    if (JSON.stringify(manager.getProviders().find((item) => item.id === providerId)) !== fingerprint) { return; }
-    this._panel.webview.postMessage({
-      command: 'gatewayProviderUsageResult',
-      providerId,
-      requestId,
-      baseUrl: provider.baseUrl,
-      result,
-    });
+    await this._panel.webview.postMessage({ command: 'gatewayProviderUsageResult', providerId, requestId, result });
   }
 
-  private async _offerCodexRestart(message: string): Promise<void> {
-    const action = localize('aiCliGateway.restartCodexAction');
-    const picked = await vscode.window.showInformationMessage(message, action);
-    if (picked === action) {
-      await this._restartCodexCli(false);
+  private _gatewayChangeError(message: string): string {
+    if (message === 'gateway_owner_changed') { return localize('aiCliGateway.ownerChanged'); }
+    if (message.includes('settings.json') || message.includes('config.toml')) {
+      return localize('aiCliGateway.fileError', message.includes('settings.json') ? 'settings.json' : 'config.toml');
     }
+    return localize('aiCliGateway.toggleFailed');
   }
 
-  /**
-   * Write Claude Code permission defaults to user settings.
-   * These keys are machine-scoped and cannot be stored in workspace settings.
-   */
+  private _gatewayFeedback(text: string, error = false): void {
+    void this._panel.webview.postMessage({ command: 'gatewayFeedback', text, error });
+  }
+
+  private _gatewaySwitchFeedback(claude?: boolean, codex?: boolean): void {
+    const hints = [];
+    if (claude) { hints.push(localize('aiCliGateway.claudeHotSwitchHint')); }
+    if (codex) { hints.push(localize('aiCliGateway.codexRestartNeeded')); }
+    if (hints.length) { this._gatewayFeedback(hints.join(' ')); }
+  }
+
   private async _handleRestartCodexCli(): Promise<void> {
-    await this._restartCodexCli(true);
-  }
-
-  private async _restartCodexCli(confirm: boolean): Promise<void> {
     const action = localize('aiCliGateway.restartCodexAction');
-    if (confirm) {
-      const picked = await vscode.window.showWarningMessage(
-        localize('aiCliGateway.restartCodexConfirm'),
-        { modal: true },
-        action
-      );
-      if (picked !== action) {
-        return;
-      }
+    const picked = await vscode.window.showWarningMessage(
+      localize('aiCliGateway.restartCodexConfirm'),
+      { modal: true },
+      action
+    );
+    if (picked !== action) {
+      return;
     }
 
     for (const terminal of vscode.window.terminals) {
@@ -1049,30 +1273,19 @@ export class ConfigPageViewProvider {
     }
 
     const manager = ConfigPageViewProvider.gatewayManager;
-    const terminal = vscode.window.createTerminal({
-      name: 'Codex',
-      env: manager?.buildOutboundProxyEnv(),
-    });
-    terminal.show(true);
-    terminal.sendText('codex');
-    vscode.window.showInformationMessage(localize('aiCliGateway.restartCodexStarted'));
+    this._startCli('codex', manager?.buildOutboundProxyEnv());
+    this._gatewayFeedback(localize('aiCliGateway.restartCodexStarted'));
   }
 
   private async _handleRestartClaudeCli(): Promise<void> {
-    await this._restartClaudeCli(true);
-  }
-
-  private async _restartClaudeCli(confirm: boolean): Promise<void> {
     const action = localize('aiCliGateway.restartClaudeAction');
-    if (confirm) {
-      const picked = await vscode.window.showWarningMessage(
-        localize('aiCliGateway.restartClaudeConfirm'),
-        { modal: true },
-        action
-      );
-      if (picked !== action) {
-        return;
-      }
+    const picked = await vscode.window.showWarningMessage(
+      localize('aiCliGateway.restartClaudeConfirm'),
+      { modal: true },
+      action
+    );
+    if (picked !== action) {
+      return;
     }
 
     for (const terminal of vscode.window.terminals) {
@@ -1081,10 +1294,8 @@ export class ConfigPageViewProvider {
       }
     }
 
-    const terminal = vscode.window.createTerminal('Claude Code');
-    terminal.show(true);
-    terminal.sendText('claude');
-    vscode.window.showInformationMessage(localize('aiCliGateway.restartClaudeStarted'));
+    this._startCli('claude');
+    this._gatewayFeedback(localize('aiCliGateway.restartClaudeStarted'));
   }
 
   private async _handleSyncClaudeConfigFiles(): Promise<void> {
@@ -1095,18 +1306,18 @@ export class ConfigPageViewProvider {
     try {
       await manager.syncClaudeConfigFiles();
       await this._postGatewayStatus();
-      vscode.window.showInformationMessage(localize('aiCliGateway.syncClaudeConfigDone'));
+      this._gatewayFeedback(localize('aiCliGateway.syncClaudeConfigDone'));
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
       if (code === 'no_claude_provider') {
-        vscode.window.showErrorMessage(localize('aiCliGateway.syncClaudeConfigNoProvider'));
+        this._gatewayFeedback(localize('aiCliGateway.syncClaudeConfigNoProvider'), true);
         return;
       }
       if (code === 'gateway_not_running') {
-        vscode.window.showErrorMessage(localize('aiCliGateway.syncConfigGatewayStopped'));
+        this._gatewayFeedback(localize('aiCliGateway.syncConfigGatewayStopped'), true);
         return;
       }
-      vscode.window.showErrorMessage(localize('aiCliGateway.syncClaudeConfigFailed'));
+      this._gatewayFeedback(localize('aiCliGateway.syncClaudeConfigFailed'), true);
     }
   }
 
@@ -1118,24 +1329,25 @@ export class ConfigPageViewProvider {
     try {
       await manager.syncCodexConfigFiles();
       await this._postGatewayStatus();
-      vscode.window.showInformationMessage(localize('aiCliGateway.syncCodexConfigDone'));
+      this._gatewayFeedback(localize('aiCliGateway.syncCodexConfigDone'));
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
       if (code === 'no_codex_provider') {
-        vscode.window.showErrorMessage(localize('aiCliGateway.syncCodexConfigNoProvider'));
+        this._gatewayFeedback(localize('aiCliGateway.syncCodexConfigNoProvider'), true);
         return;
       }
       if (code === 'gateway_not_running') {
-        vscode.window.showErrorMessage(localize('aiCliGateway.syncConfigGatewayStopped'));
+        this._gatewayFeedback(localize('aiCliGateway.syncConfigGatewayStopped'), true);
         return;
       }
-      vscode.window.showErrorMessage(localize('aiCliGateway.syncCodexConfigFailed'));
+      this._gatewayFeedback(localize('aiCliGateway.syncCodexConfigFailed'), true);
     }
   }
 
   private async _handleStartCasdoorDeviceAuth(): Promise<void> {
+    if (this._applyingImport) { return; }
     this._cancelCasdoorDeviceAuth();
-    const service = new AgentsocietyWebConfigService();
+    const service = new AgentsocietyWebConfigService(this._context.secrets);
     this._webConfigImport = service;
     try {
       const imported = await service.importConfig({
@@ -1151,21 +1363,49 @@ export class ConfigPageViewProvider {
           this._panel.webview.postMessage({ command: 'casdoorDeviceAuthPolling' });
         },
       });
+      const manager = ConfigPageViewProvider.gatewayManager;
+      await manager?.initialize();
       if (this._webConfigImport !== service) {
         return;
       }
-      this._pendingImportedGateway = imported.gatewayProvider;
+      const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const { config, easyPaperConfig, gatewayProvider, substituted } = imported;
+      const match = manager?.previewGatewayImport(gatewayProvider);
+      this._pendingImport = {
+        data: imported, workspace, repairId: match?.repair ? match.provider?.id : undefined,
+        duplicateIds: match?.duplicates,
+      };
+      const trusted = !!workspace && vscode.workspace.isTrusted;
+      let literatureSearchMcpUrl: string | undefined;
+      try {
+        const endpoint = new URL(config.literatureSearchMcpUrl ?? '');
+        if (endpoint.protocol === 'http:' || endpoint.protocol === 'https:') {
+          literatureSearchMcpUrl = endpoint.origin + endpoint.pathname;
+        }
+      } catch { /* The preview can still show that literature search is included. */ }
+      // 预览只发送配置摘要，确认前凭据留在扩展宿主中。
       this._panel.webview.postMessage({
-        command: 'webConfigImported',
-        config: imported.config,
-        easyPaperConfig: imported.easyPaperConfig,
-        gatewayProvider: imported.gatewayProvider
-          ? { ...imported.gatewayProvider, apiKey: '' }
-          : undefined,
-        gatewayProviderHasApiKey: Boolean(imported.gatewayProvider?.apiKey?.trim()),
-        modelOptions: imported.modelOptions,
-        defaults: imported.defaults,
-        authPath: imported.authPath,
+        command: 'webConfigImported', substituted,
+        hasWorkspace: trusted,
+        existingFiles: trusted ? {
+          simulation: fs.existsSync(path.join(workspace, '.env')),
+          paper: fs.existsSync(path.join(workspace, 'easypaper_config.yaml')),
+        } : undefined,
+        config: {
+          llmModel: config.llmModel, coderLlmModel: config.coderLlmModel,
+          embeddingModel: config.embeddingModel, embeddingDims: config.embeddingDims,
+          literatureSearchMcpUrl,
+        },
+        easyPaperConfig: { llmModelName: easyPaperConfig.llmModelName, vlmModel: easyPaperConfig.vlmModel },
+        gatewayExists: !!match?.provider && !match.repair,
+        gatewayRepair: match?.repair,
+        gatewayDuplicates: match?.duplicates.length,
+        gatewayProxyTargets: {
+          claude: !manager?.isRouteClaudeViaGateway() && needsTranslation(match?.provider ?? gatewayProvider, 'claude'),
+          codex: !manager?.isRouteCodexViaGateway() && needsTranslation(match?.provider ?? gatewayProvider, 'codex'),
+        },
+        gatewayProvider: { ...gatewayProvider, name: match?.provider?.name || gatewayProvider.name,
+          apiKey: undefined, webAccountRef: undefined },
       });
     } catch (err) {
       if (this._webConfigImport !== service) {
@@ -1188,63 +1428,75 @@ export class ConfigPageViewProvider {
       this._webConfigImport.cancel();
       this._webConfigImport = undefined;
     }
-    this._clearPendingImportedGateway();
+    this._pendingImport = undefined;
   }
 
-  private _clearPendingImportedGateway(): void {
-    this._pendingImportedGateway = undefined;
-  }
-
-  private async _handleGatewayUpsertWebImportProvider(targets: { claude: boolean; codex: boolean }): Promise<void> {
+  private async _applyWebImport(targets: WebImportTargets): Promise<void> {
+    if (this._applyingImport) { return; }
+    const pending = this._pendingImport;
     const manager = ConfigPageViewProvider.gatewayManager;
-    const draft = this._pendingImportedGateway;
-    if (
-      !manager ||
-      !draft?.name?.trim() ||
-      !draft.baseUrl?.trim() ||
-      !draft.apiKey?.trim() ||
-      (targets.claude && !draft.model?.trim()) ||
-      (targets.codex && !draft.codexModel?.trim())
-    ) {
-      this._panel.webview.postMessage({
-        command: 'webConfigApplyResult',
-        success: false,
-        error: '导入数据缺少 Gateway 供应商、API 地址、API Key 或 Claude 角色模型。',
-      });
+    const simulation = targets.simulation === true;
+    const paper = targets.paper === true;
+    const gateway = targets.gateway === true;
+    const claude = targets.claude === true;
+    const codex = targets.codex === true;
+    const fail = () => this._panel.webview.postMessage({ command: 'webConfigApplyResult', success: false });
+    if (!pending || (!simulation && !paper && !gateway) || (gateway && !manager)
+        || (claude && (!gateway || !pending.data.gatewayProvider.model))
+        || (codex && (!gateway || !pending.data.gatewayProvider.codexModel))) {
+      fail();
       return;
     }
+    const { data, workspace } = pending;
+    if ((simulation || paper) && (!workspace || !vscode.workspace.isTrusted ||
+        workspace !== vscode.workspace.workspaceFolders?.[0]?.uri.fsPath)) {
+      fail();
+      return;
+    }
+    this._applyingImport = true;
     try {
-      // Web import must not start/reconcile the local gateway here — that path can hang
-      // Confirm import. Inventory + direct CLI config is enough; wizard CLI step starts it later.
-      const provider = await manager.upsertImportedGatewayProvider(draft, {
-        targets,
+      await withCliFileRollback(async () => {
+        if (workspace && (simulation || paper)) {
+          const files = [simulation && '.env', paper && 'easypaper_config.yaml'];
+          for (const file of files) {
+            if (!file) { continue; }
+            const info = fs.lstatSync(path.join(workspace, file), { throwIfNoEntry: false });
+            if (info && !info.isFile()) { throw new Error('Expected a workspace file'); }
+          }
+        }
+        if (simulation) { this._envManager.writeEnv(data.config); }
+        if (paper && workspace) {
+          this._writeEasyPaper(workspace, data.easyPaperConfig);
+        }
+        if (gateway && manager) {
+          await manager.upsertImportedGatewayProvider(data.gatewayProvider, {
+            targets: { claude, codex }, repairId: pending.repairId,
+            mergeIds: targets.mergeDuplicates === true ? pending.duplicateIds : undefined,
+          });
+        }
       });
-      this._pendingImportedGateway = undefined;
+      this._pendingImport = undefined;
+      this._panel.webview.postMessage({
+        command: 'webConfigApplyResult', success: true,
+        config: simulation ? data.config : undefined,
+        models: simulation ? data.modelOptions.openaiCompatible : undefined,
+        easyPaperConfig: paper ? data.easyPaperConfig : undefined,
+      });
+    } catch {
+      fail();
+      return;
+    } finally {
+      this._applyingImport = false;
+    }
+    if (gateway) {
       this._postProviders();
       await this._postGatewayStatus();
-      this._panel.webview.postMessage({
-        command: 'webConfigApplyResult',
-        success: true,
-        provider: {
-          name: provider.name,
-          baseUrl: provider.baseUrl,
-          hasApiKey: Boolean(provider.apiKey.trim()),
-          model: provider.model,
-          sonnetModel: provider.sonnetModel,
-          opusModel: provider.opusModel,
-          fableModel: provider.fableModel,
-          haikuModel: provider.haikuModel,
-          activeClaude: provider.activeClaude,
-          activeCodex: provider.activeCodex,
-        },
-      });
-    } catch (error) {
-      this._panel.webview.postMessage({
-        command: 'webConfigApplyResult',
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
     }
+  }
+
+  private _writeEasyPaper(workspace: string, config: EasyPaperConfigValues): void {
+    const template = path.join(this._context.extensionPath, 'plugins', 'easypaper', 'skills', 'easypaper-setup-environment', 'config.example.yaml');
+    writeEasyPaperConfig(path.join(workspace, 'easypaper_config.yaml'), config, template);
   }
 
   private async _sendEasyPaperInitialConfig(): Promise<void> {
@@ -1280,9 +1532,7 @@ export class ConfigPageViewProvider {
       return;
     }
     try {
-      const configPath = path.join(workspaceFolder.uri.fsPath, 'easypaper_config.yaml');
-      const templatePath = path.join(this._context.extensionPath, 'plugins', 'easypaper', 'skills', 'easypaper-setup-environment', 'config.example.yaml');
-      writeEasyPaperConfig(configPath, config, templatePath);
+      this._writeEasyPaper(workspaceFolder.uri.fsPath, config);
       this._panel.webview.postMessage({ command: 'easyPaperSaveResult', success: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1449,6 +1699,26 @@ export class ConfigPageViewProvider {
    * 处理 LLM 配置验证请求
    */
   private async _handleValidateConfig(config: Partial<ConfigValues>, llmType: string = 'default', requestId?: number): Promise<void> {
+    const revision = llmType === 'default' ? ++this.validationRevision : undefined;
+    let result: ValidationResult;
+    try {
+      result = await this._validateModel(config, llmType);
+    } catch {
+      // An unreadable workspace file can fail before the HTTP validator runs.
+      // Return the request ID so the form can retry without exposing configuration values.
+      result = { success: false };
+    }
+    this._panel.webview.postMessage({
+      command: 'validationResult', llmType, requestId, success: result.success, error: result.error || null,
+    });
+    if (revision === this.validationRevision) {
+      ConfigPageViewProvider.configHealthStatus?.updateFromValidation(
+        result.success, config.llmModel?.trim() || DEFAULT_ENV_CONFIG.llmModel, result.error
+      );
+    }
+  }
+
+  private async _validateModel(config: Partial<ConfigValues>, llmType: string): Promise<ValidationResult> {
     const validator = new LLMValidator();
     const defaultModel = (config.llmModel ?? '').trim() || DEFAULT_ENV_CONFIG.llmModel;
 
@@ -1491,27 +1761,11 @@ export class ConfigPageViewProvider {
     const effort = coder ? saved.coderLlmReasoningEffort || saved.llmReasoningEffort : saved.llmReasoningEffort;
     const extra = coder ? saved.coderLlmExtraBody || saved.llmExtraBody : saved.llmExtraBody;
     const temperature = coder ? config.coderLlmTemperature?.trim() || config.llmTemperature : config.llmTemperature;
-    const result = await validator.validate({
+    return validator.validate({
       apiKey, apiBase, model, apiType, thinking, temperature,
       thinkingFormat: coder ? config.coderLlmThinkingFormat || config.llmThinkingFormat : config.llmThinkingFormat,
       reasoningEffort: effort, extraBody: extra,
     }, validationType);
-
-    if (llmType === 'default') {
-      ConfigPageViewProvider.configHealthStatus?.updateFromValidation(
-        result.success,
-        model,
-        result.error
-      );
-    }
-
-    this._panel.webview.postMessage({
-      command: 'validationResult',
-      llmType,
-      requestId,
-      success: result.success,
-      error: result.error || null,
-    });
   }
 
   /**
@@ -1743,6 +1997,13 @@ export class ConfigPageViewProvider {
 
   public dispose(): void {
     ConfigPageViewProvider.currentPanel = undefined;
+    this._webviewReady = false;
+    this.validationRevision++;
+    this._usageFeed.setVisible(false);
+    this._postedUsage = undefined;
+    this._usageRevision++;
+    this._claudeStatusCheck = undefined;
+    this._loginTerminals.clear();
     this._codexDeviceLogin.dispose();
     this._cancelCasdoorDeviceAuth();
     this._envManager.dispose();

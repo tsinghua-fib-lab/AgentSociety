@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { Alert, Button } from 'antd';
-import { ArrowLeftOutlined, ArrowRightOutlined, CheckOutlined, KeyOutlined, LinkOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, ArrowRightOutlined, CheckOutlined, CodeOutlined, KeyOutlined, LinkOutlined } from '@ant-design/icons';
 import type { TFunction } from 'i18next';
+import { modelProtocols } from './ThinkingSelect';
 import type { AdvancedTopTab } from './AdvancedConfigSection';
 import type { ConfigValues, ValidationState } from './types';
 
@@ -23,6 +24,7 @@ type Props = {
   busy: boolean;
   onStepChange: (step: WizardStep) => void;
   onComplete: () => void;
+  onAgents: () => void;
   onSave: (start: boolean) => void;
   onStart: () => void;
   onInitialize: () => void;
@@ -32,9 +34,16 @@ type Props = {
   children: React.ReactNode;
 };
 
+function reviewEndpoint(base: string): string {
+  try {
+    const url = new URL(base);
+    return url.origin + url.pathname;
+  } catch { return ''; }
+}
+
 export function ConfigSetupWizard({
   t, step, config, envFile, validation, running, autoStartControl, hasTopic, error, busy,
-  onStepChange, onComplete, onSave, onStart, onInitialize,
+  onStepChange, onComplete, onAgents, onSave, onStart, onInitialize,
   onValidate, onOpen, webImport, children,
 }: Props) {
   const guide = (key: string) => t('configPage.setupGuide.' + key);
@@ -70,7 +79,7 @@ export function ConfigSetupWizard({
   const hint = t('configPage.setupGuide.' + hintKey, { file: envFile });
   const help = {
     done: [],
-    import: ['importHelp', 'importScope'],
+    import: ['importHelp'],
     credentials: ['providerHelp', 'keyHelp'],
     simulation: failed ? ['accessHelp', 'limitHelp', 'networkHelp'] : ['modelHelp', 'modelChoice'],
     save: ['saveScope', 'saveHelp'],
@@ -105,13 +114,13 @@ export function ConfigSetupWizard({
         )}
         {step === 'import' && (
           <div className="as-guide-choices">
+            {webImport}
             {!connectionMissing && (
-              <Button type="text" icon={<LinkOutlined />} disabled={busy} onClick={() => onStepChange('credentials')}>
+              <Button type="text" icon={<LinkOutlined />} disabled={busy} onClick={() => onStepChange(checked && !missing ? 'save' : 'simulation')}>
                 <span>{guide('useCurrent')}<small title={config.llmModel}>{config.llmModel || guide('chooseModel')}</small></span>
                 <ArrowRightOutlined />
               </Button>
             )}
-            {webImport}
             <Button type="text" disabled={busy} icon={<KeyOutlined />} onClick={() => onStepChange('credentials')}>
               <span>{guide('actionManual')}<small>{guide('manualHint')}</small></span>
               <ArrowRightOutlined />
@@ -122,7 +131,10 @@ export function ConfigSetupWizard({
         {step === 'save' && (
           <dl>
             <div><dt>{t('configPage.llm.modelName')}</dt><dd><CheckOutlined /> {config.llmModel}</dd></div>
-            <div><dt>{t('configPage.llm.apiBase')}</dt><dd>{config.llmApiBase}</dd></div>
+            <div><dt>{t('configPage.llm.apiBase')}</dt><dd>{reviewEndpoint(config.llmApiBase ?? '')}</dd></div>
+            <div><dt>{t('configPage.thinking.apiType')}</dt><dd>
+              {modelProtocols[config.llmApiType || 'openai']}
+            </dd></div>
           </dl>
         )}
         {stage === 'topic' && <div className="as-guide-example">{guide('topicExample')}</div>}
@@ -188,10 +200,15 @@ export function ConfigSetupWizard({
           </div>
         )}
         {step === 'import' && (
-          <details className="as-guide-extras">
-            <summary>{guide('optionalSettings')}</summary>
-            {shortcuts}
-          </details>
+          <div className="as-guide-extras">
+            <Button type="link" icon={<CodeOutlined />} disabled={busy} onClick={onAgents}>
+              {guide('agentsOnly')} <ArrowRightOutlined />
+            </Button>
+            <details>
+              <summary>{guide('optionalSettings')}</summary>
+              {shortcuts}
+            </details>
+          </div>
         )}
       </div>
     </section>

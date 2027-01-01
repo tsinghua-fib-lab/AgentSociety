@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import DeckGL from '@deck.gl/react';
-import { FlyToInterpolator, MapView, MapViewState } from '@deck.gl/core';
+import { DeckGL, Html } from '@deck.gl/react';
+import { FlyToInterpolator, type MapViewState } from '@deck.gl/core';
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { TextLayer, IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { Map as MapGL } from 'react-map-gl/mapbox';
@@ -180,10 +180,9 @@ const Deck = observer((props: {
                 }
             }}
         >
-            {/* @ts-expect-error MapView props differ from deck.gl types */}
-            <MapView id="map" width="100%" controller>
-                <MapGL mapboxAccessToken={MAPBOX_ACCESS_TOKEN} mapStyle={MAP_STYLE} />
-            </MapView>
+            <Html behind pointerEvents="none">
+                {camera => <MapGL {...camera} interactive={false} mapboxAccessToken={MAPBOX_ACCESS_TOKEN} mapStyle={MAP_STYLE} />}
+            </Html>
         </DeckGL>
     </div>;
 });

@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'http';
+import type { Readable } from 'stream';
 import { applyUpstreamAuthHeaders } from '../aiCli/upstreamAuthHeaders';
 import type { AiCliGatewayUpstream } from './aiCliGatewayUpstream';
 
@@ -100,53 +101,39 @@ export function normalizeGatewayRequestPath(urlPath: string): string {
   return urlPath;
 }
 
-export function readRequestBody(req: IncomingMessage): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error('request_body_too_large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
+/** Bound buffering for incoming requests and protocol conversion. Iteration rejects on premature close. */
+export async function readGatewayBody(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) { throw new Error('body_too_large'); }
+    chunks.push(chunk);
+  }
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
 }
+
+// Keep client cookies, account identifiers, local keys and forwarding headers on this host.
+const UPSTREAM_HEADERS = [
+  'accept', 'content-type', 'content-encoding', 'anthropic-version', 'anthropic-beta', 'openai-beta', 'idempotency-key',
+];
 
 export function filterForwardHeaders(
   headers: IncomingMessage['headers'],
   upstreamHost: string
 ): Record<string, string> {
-  const out: Record<string, string> = {};
-  const skip = new Set([
-    'host',
-    'connection',
-    'keep-alive',
-    'proxy-authenticate',
-    'proxy-authorization',
-    'te',
-    'trailer',
-    'transfer-encoding',
-    'upgrade',
-  ]);
-  for (const [key, value] of Object.entries(headers)) {
-    if (!value || skip.has(key.toLowerCase())) {
-      continue;
-    }
-    out[key] = Array.isArray(value) ? value.join(', ') : value;
+  const out: Record<string, string> = { host: upstreamHost };
+  for (const key of UPSTREAM_HEADERS) {
+    const value = headers[key];
+    if (value) { out[key] = Array.isArray(value) ? value.join(', ') : value; }
   }
-  out.host = upstreamHost;
   return out;
 }
 
 const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   'connection',
   'keep-alive',
+  'set-cookie',
   'proxy-authenticate',
   'proxy-authorization',
   'te',

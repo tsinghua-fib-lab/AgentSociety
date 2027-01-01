@@ -1,14 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import * as http from 'http';
 import type { ClientRequest, IncomingMessage, ServerResponse } from 'http';
 import * as https from 'https';
 import { URL } from 'url';
 import { once } from 'events';
-import {
-  inferOpenAiApiFormat,
-  isCodexResponsesPath,
-  resolveChatCompletionsTargetUrl,
-} from './codexApiFormat';
-import { resolveCodexChatModel } from './codexModelMapping';
+import { inferCodexWireFromBaseUrl } from '../aiCli/providerPresets';
 import {
   CodexChatStreamTranslator,
   formatResponsesSseEvent,
@@ -24,10 +20,11 @@ import {
 } from './aiCliGatewayUpstream';
 import {
   applyUpstreamAuth, filterForwardHeaders, filterProxyResponseHeaders, normalizeGatewayErrorPayload,
-  normalizeGatewayRequestPath, readRequestBody, reportedCostFromHeaders, shouldRecordGatewayRequest,
+  normalizeGatewayRequestPath, readGatewayBody, reportedCostFromHeaders, shouldRecordGatewayRequest,
   summarizeUpstreamErrorBody,
 } from './gatewayHttp';
-import { trackStreamUsage } from './gatewayEvents';
+import { inspectStreamStart, trackStreamUsage, type UpstreamResponse } from './gatewayEvents';
+import { GatewaySessions, isCodexResponsesPath, retryAfterMs, routeWire, sessionKey, upstreamId, type GatewayRoute } from './gatewayRoutes';
 export { filterProxyResponseHeaders, normalizeGatewayRequestPath, shouldRecordGatewayRequest } from './gatewayHttp';
 import { isValidGatewayAuthToken } from './aiCliGatewayUpstream';
 import { applyAnthropicModelMapping } from './anthropicModelMapping';
@@ -90,7 +87,8 @@ export type AiCliGatewayStatus = {
   upstreamBaseUrl?: string;
   error?: string;
   stats?: GatewayRuntimeStats;
-  failoverHealth?: Record<string, CircuitBreakerHealth>;
+  recentRoutes?: GatewayRoute[];
+  failoverHealth?: Record<GatewayClient, Record<string, CircuitBreakerHealth>>;
 };
 
 export type GatewayLogEntry = {
@@ -107,52 +105,44 @@ export type GatewayLogEntry = {
 };
 
 export type AiCliGatewayLogListener = (entry: GatewayLogEntry) => void;
-export type AiCliGatewayFailoverRole = 'claude' | 'codex';
-
-export type AiCliGatewayFailoverListener = (
-  upstream: AiCliGatewayUpstream,
-  role: AiCliGatewayFailoverRole
-) => void;
-
-export type AiCliGatewayFailoverConfig = {
-  anthropicUpstreams: AiCliGatewayUpstream[];
-  openaiUpstreams: AiCliGatewayUpstream[];
-  enabled: boolean;
-};
+type GatewayClient = 'claude' | 'codex';
+export type GatewayUpstreams = Record<GatewayClient, AiCliGatewayUpstream[]>;
 
 type ProxyAttemptResult = {
   ok: boolean;
   status: number;
   canRetry: boolean;
   detail?: string;
+  retryAfterMs?: number;
+  usageRecorded?: boolean;
+  reportedCostUsd?: number;
 };
 
-function inferUsageApp(urlPath: string, model: string): 'claude' | 'codex' {
-  if (urlPath.includes('/responses') || urlPath.includes('/chat/completions')) {
-    return 'codex';
-  }
-  if (urlPath.includes('/messages') || model.toLowerCase().includes('claude')) {
-    return 'claude';
-  }
-  return 'codex';
+function isAnthropicMessagesPath(urlPath: string): boolean {
+  return urlPath.split('?')[0].includes('/messages');
 }
 
-function isAnthropicMessagesPath(urlPath: string): boolean {
-  return urlPath.includes('/messages') && !urlPath.includes('/responses');
+function parseRequest(body: Buffer): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(body.toString('utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function applyAnthropicRequestMapping(
   upstream: AiCliGatewayUpstream,
   urlPath: string,
   body: Buffer,
+  parsed: Record<string, unknown> | undefined,
   rectifier: GatewayRectifierSettings = DEFAULT_GATEWAY_RECTIFIER_SETTINGS,
   optimizer: GatewayOptimizerSettings = DEFAULT_GATEWAY_OPTIMIZER_SETTINGS
 ): { body: Buffer; model: string } {
-  if (!isAnthropicMessagesPath(urlPath) || body.length === 0) {
+  if (!isAnthropicMessagesPath(urlPath) || !parsed) {
     return { body, model: '' };
   }
   try {
-    const parsed = JSON.parse(body.toString('utf-8')) as Record<string, unknown>;
     const mapped = applyAnthropicModelMapping(parsed, upstream);
     const model =
       mapped.mappedModel ??
@@ -193,9 +183,9 @@ function applyAnthropicRequestMapping(
  *
  * ## Failover
  *
- * When `failoverEnabled` is true, the gateway tries upstream providers in
+ * Each client has its own list of providers in
  * priority order. Circuit breakers prevent hammering failed providers.
- * Successful failover updates the active provider.
+ * A fallback is scoped to the current session. User defaults remain intact.
  *
  * @see AiCliGatewayManager for provider lifecycle management
  * @see anthropicOpenAiBridge for Anthropic↔OpenAI format translation
@@ -205,20 +195,15 @@ export class AiCliGateway {
   private server: http.Server | null = null;
   private starting?: Promise<void>;
   private port: number | null = null;
-  /** Active upstream for Anthropic/Claude routes. */
-  private upstream: AiCliGatewayUpstream | null = null;
-  /** Active upstream for OpenAI/Codex routes. */
-  private openaiUpstream: AiCliGatewayUpstream | null = null;
-  /** All Anthropic-format upstreams (active + failover candidates). */
-  private upstreams: AiCliGatewayUpstream[] = [];
-  /** All OpenAI-format upstreams (active + failover candidates). */
-  private openaiUpstreams: AiCliGatewayUpstream[] = [];
-  private failoverEnabled = false;
+  // An empty queue means this protocol is disabled. Never borrow another client's primary.
+  private readonly routes: GatewayUpstreams = { claude: [], codex: [] };
+  private readonly limitedUntil = new Map<string, number>();
   private readonly circuit = new Map<string, CircuitBreakerState>();
   private lastError: string | undefined;
   private logListener: AiCliGatewayLogListener | null = null;
   private usageListener: UsageListener | null = null;
-  private failoverListener: AiCliGatewayFailoverListener | null = null;
+  private readonly sessions = { claude: new GatewaySessions(), codex: new GatewaySessions() };
+  private readonly recentRoutes: GatewayRoute[] = [];
   private readonly statsTracker = new GatewayRuntimeStatsTracker();
   private outboundProxy: OutboundProxyConfig | null = null;
   private outboundProxyAgent: ReturnType<typeof createOutboundProxyAgent>;
@@ -239,10 +224,6 @@ export class AiCliGateway {
 
   onUsage(listener: UsageListener | null): void {
     this.usageListener = listener;
-  }
-
-  onFailover(listener: AiCliGatewayFailoverListener | null): void {
-    this.failoverListener = listener;
   }
 
   configureOutboundProxy(proxy: OutboundProxyConfig | null): void {
@@ -359,7 +340,7 @@ export class AiCliGateway {
       apiKey: upstream.apiKey.trim(),
       codexApiFormat:
         explicitFormat ??
-        (upstream.apiKind === 'openai' ? inferOpenAiApiFormat(baseUrl) : undefined),
+        (upstream.apiKind === 'openai' ? inferCodexWireFromBaseUrl(baseUrl) : undefined),
       codexModel: upstream.codexModel?.trim(),
     };
   }
@@ -370,128 +351,67 @@ export class AiCliGateway {
     }
   }
 
-  setOpenaiUpstream(upstream: AiCliGatewayUpstream | null): void {
-    if (upstream?.baseUrl.trim() && upstream.apiKey.trim()) {
-      const normalized = this.normalizeCodexUpstream(upstream);
-      this.assertNotSelfForwarding(normalized);
-      this.openaiUpstream = normalized;
-    } else {
-      this.openaiUpstream = null;
+  configureRoutes(routes: GatewayUpstreams): void {
+    const next = {
+      claude: routes.claude.map(u => ({ ...u, baseUrl: u.baseUrl.trim(), apiKey: u.apiKey.trim() })),
+      codex: routes.codex.map(u => this.normalizeCodexUpstream(u)),
+    };
+    const keep = new Set<string>();
+    for (const u of [...next.claude, ...next.codex]) {
+      if (!u.baseUrl || !u.apiKey) { throw new Error('upstream_incomplete'); }
+      this.assertNotSelfForwarding(u);
+      keep.add(upstreamId(u));
     }
+    for (const role of ['claude', 'codex'] as const) {
+      if (isDeepStrictEqual(this.routes[role], next[role])) { continue; }
+      this.routes[role] = next[role];
+      this.sessions[role].clear();
+      for (const id of this.circuit.keys()) {
+        if (id.startsWith(role + ':')) { this.circuit.delete(id); }
+      }
+    }
+    for (const id of this.limitedUntil.keys()) { if (!keep.has(id)) { this.limitedUntil.delete(id); } }
   }
 
-  configureFailover(config: AiCliGatewayFailoverConfig): void {
-    const anthropicUpstreams = config.anthropicUpstreams
-      .filter((u) => u.baseUrl.trim() && u.apiKey.trim())
-      .map((u) => ({
-        ...u,
-        baseUrl: u.baseUrl.trim(),
-        apiKey: u.apiKey.trim(),
-      }));
-    const openaiUpstreams = config.openaiUpstreams
-      .filter((u) => u.baseUrl.trim() && u.apiKey.trim())
-      .map((u) => this.normalizeCodexUpstream(u));
-    for (const upstream of [...anthropicUpstreams, ...openaiUpstreams]) {
-      this.assertNotSelfForwarding(upstream);
-    }
-    this.upstreams = anthropicUpstreams;
-    this.openaiUpstreams = openaiUpstreams;
-    this.failoverEnabled = config.enabled;
-    if (this.upstreams.length > 0) {
-      this.upstream = this.upstreams[0];
-    }
-    this.openaiUpstream = this.openaiUpstreams[0] ?? null;
+  private clientForPath(urlPath: string): GatewayClient {
+    const path = urlPath.split('?')[0];
+    return isCodexResponsesPath(path) || path.endsWith('/completions') ? 'codex' : 'claude';
   }
 
   private isFailoverActiveForPath(urlPath: string): boolean {
-    if (!this.failoverEnabled) {
-      return false;
-    }
-    if (this.pathNeedsOpenAiUpstream(urlPath)) {
-      return this.openaiUpstreams.length > 1;
-    }
-    return this.upstreams.length > 1;
+    return this.routes[this.clientForPath(urlPath)].length > 1;
   }
 
-  private pathNeedsOpenAiUpstream(urlPath: string): boolean {
-    return (
-      isCodexResponsesPath(urlPath) ||
-      urlPath.includes('/chat/completions') ||
-      urlPath.includes('/completions')
-    );
-  }
-
-  private pickUpstreamForPath(urlPath: string): AiCliGatewayUpstream | null {
-    if (!this.upstream) {
-      return null;
-    }
-    if (this.pathNeedsOpenAiUpstream(urlPath)) {
-      return this.openaiUpstream;
-    }
-    return this.upstream;
-  }
-
-  private orderedUpstreamsForPath(urlPath: string): AiCliGatewayUpstream[] {
-    const primary = this.pickUpstreamForPath(urlPath);
-    if (!primary) {
-      return [];
-    }
-    const list = this.pathNeedsOpenAiUpstream(urlPath)
-      ? this.openaiUpstreams.length > 0
-        ? this.openaiUpstreams
-        : [primary]
-      : this.upstreams.length > 0
-        ? this.upstreams
-        : [primary];
-    return buildFailoverUpstreamOrder(list, primary.baseUrl);
-  }
-
-  private failoverRoleForPath(urlPath: string): AiCliGatewayFailoverRole {
-    return this.pathNeedsOpenAiUpstream(urlPath) ? 'codex' : 'claude';
-  }
-
-  private commitFailoverUpstream(urlPath: string, upstream: AiCliGatewayUpstream): void {
-    const role = this.failoverRoleForPath(urlPath);
-    if (role === 'codex') {
-      this.openaiUpstream = this.normalizeCodexUpstream(upstream);
-      this.failoverListener?.(this.openaiUpstream, role);
-    } else {
-      this.upstream = { ...upstream, baseUrl: upstream.baseUrl.trim(), apiKey: upstream.apiKey.trim() };
-      this.failoverListener?.(this.upstream, role);
-    }
+  clearRecentRoutes(): void {
+    this.recentRoutes.length = 0;
   }
 
   getStatus(): AiCliGatewayStatus {
     if (!this.server || !this.port) {
       return { running: false, error: this.lastError };
     }
-    const failoverHealth: Record<string, CircuitBreakerHealth> = {};
-    for (const [baseUrl, state] of this.circuit.entries()) {
-      failoverHealth[baseUrl] = upstreamHealth(state);
+    const failoverHealth = { claude: Object.create(null), codex: Object.create(null) };
+    for (const role of ['claude', 'codex'] as const) {
+      for (const u of this.routes[role]) {
+        const state = this.circuit.get(role + ':' + upstreamId(u));
+        if (state && u.providerId) { failoverHealth[role][u.providerId] = upstreamHealth(state); }
+      }
     }
     return {
       running: true,
       port: this.port,
       baseUrl: buildLocalGatewayBaseUrl(this.port),
-      upstreamBaseUrl: this.upstream?.baseUrl,
+      upstreamBaseUrl: (this.routes.claude[0] ?? this.routes.codex[0])?.baseUrl,
       error: this.lastError,
       stats: this.statsTracker.snapshot(),
       failoverHealth,
+      recentRoutes: this.recentRoutes.slice(),
     };
   }
 
-  async start(upstream: AiCliGatewayUpstream): Promise<AiCliGatewayStatus> {
-    const baseUrl = upstream.baseUrl.trim();
-    const apiKey = upstream.apiKey.trim();
-    if (!baseUrl || !apiKey) {
-      throw new Error('upstream_incomplete');
-    }
-    const normalized: AiCliGatewayUpstream = { ...upstream, baseUrl, apiKey };
-    this.assertNotSelfForwarding(normalized);
-    this.upstream = normalized;
-    if (this.upstreams.length === 0) {
-      this.upstreams = [normalized];
-    }
+  async start(routes: GatewayUpstreams): Promise<AiCliGatewayStatus> {
+    if (!routes.claude.length && !routes.codex.length) { throw new Error('upstream_incomplete'); }
+    this.configureRoutes(routes);
     if (this.server) {
       return this.getStatus();
     }
@@ -503,6 +423,8 @@ export class AiCliGateway {
   private async listen(): Promise<void> {
     const server = http.createServer((req, res) => { void this.handleRequest(req, res); });
     for (let port = DEFAULT_GATEWAY_PORT_START; port <= DEFAULT_GATEWAY_PORT_END; port++) {
+      // A local upstream may be temporarily offline. Leave its port available for it.
+      if ([...this.routes.claude, ...this.routes.codex].some(u => upstreamTargetsLocalGateway(u.baseUrl, port))) { continue; }
       try {
         server.listen(port, '127.0.0.1');
         await once(server, 'listening');
@@ -530,28 +452,16 @@ export class AiCliGateway {
     this.directHttpAgent = undefined;
     this.directHttpsAgent?.destroy();
     this.directHttpsAgent = undefined;
-    if (!this.server) {
-      this.port = null;
-      this.upstream = null;
-      this.upstreams = [];
-      return;
-    }
     const closing = this.server;
     this.server = null;
     this.port = null;
-    this.upstream = null;
-    this.openaiUpstream = null;
-    this.upstreams = [];
-    this.openaiUpstreams = [];
-    this.circuit.clear();
+    this.configureRoutes({ claude: [], codex: [] });
+    this.recentRoutes.length = 0;
     this.statsTracker.reset();
+    if (!closing) { return; }
     await new Promise<void>((resolve) => {
       closing.close(() => resolve());
     });
-  }
-
-  getUpstream(): AiCliGatewayUpstream | null {
-    return this.upstream;
   }
 
   private emitLog(entry: GatewayLogEntry): void {
@@ -566,7 +476,7 @@ export class AiCliGateway {
     try {
       return new URL(upstreamUrl).hostname;
     } catch {
-      return upstreamUrl || undefined;
+      return undefined;
     }
   }
 
@@ -592,7 +502,7 @@ export class AiCliGateway {
   ) {
     const model = usage?.model || reqModel || 'unknown';
     this.usageListener?.({
-      source: 'proxy', app: inferUsageApp(urlPath, model), model, requestId, upstream,
+      source: 'proxy', app: this.clientForPath(urlPath), model, requestId, upstream,
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0,
       cacheReadTokens: usage?.cacheReadTokens ?? 0,
@@ -636,7 +546,7 @@ export class AiCliGateway {
   }
 
   private async handleRequest(clientReq: IncomingMessage, clientRes: ServerResponse): Promise<void> {
-    if (!this.upstream || !this.port) {
+    if (!this.port) {
       this.writeJson(clientRes, 503, { error: 'gateway_not_ready' });
       return;
     }
@@ -645,42 +555,19 @@ export class AiCliGateway {
     const urlPath = normalizeGatewayRequestPath(clientReq.url ?? '/');
     const startTime = Date.now();
 
-    // 2026-11-06 二轮审计修复:本地令牌校验(health/OPTIONS 免验)。
-    // CLI 侧以 Authorization: Bearer <token> 或 x-api-key 携带,由
-    // applyCodexGatewayConfig/claude 设置写入真值。
-    if (urlPath !== '/health' && !urlPath.startsWith('/health?') && method !== 'OPTIONS') {
-      const authHeader = String(clientReq.headers.authorization ?? '');
-      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const xApiKey = String(clientReq.headers['x-api-key'] ?? '');
-      if (!isValidGatewayAuthToken(bearer) && !isValidGatewayAuthToken(xApiKey)) {
-        this.writeJson(clientRes, 401, { error: 'unauthorized', hint: 'gateway token required' });
-        return;
-      }
-    }
-
-    if (method === 'OPTIONS') {
-      clientRes.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': '*',
-      });
-      clientRes.end();
-      return;
-    }
-
+    // Only the liveness probe is public. Keep route and provider details private.
     if (urlPath === '/health' || urlPath.startsWith('/health?')) {
-      this.writeJson(clientRes, 200, {
-        ok: true,
-        service: 'agentsociety-ai-cli-gateway',
-        port: this.port,
-        upstream: this.upstream.baseUrl,
-        failover: this.failoverEnabled,
-        ...this.statsTracker.snapshot(),
-      });
+      this.writeJson(clientRes, 200, { ok: true, service: 'agentsociety-ai-cli-gateway' });
+      return;
+    }
+    const authHeader = String(clientReq.headers.authorization ?? '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const xApiKey = String(clientReq.headers['x-api-key'] ?? '');
+    if (!isValidGatewayAuthToken(bearer) && !isValidGatewayAuthToken(xApiKey)) {
+      this.writeJson(clientRes, 401, { error: 'unauthorized', hint: 'gateway token required' });
       return;
     }
 
-    // 请求限额(借鉴 CCR):超限直接 429,不再打上游。
     if (this.statsTracker.limitReached()) {
       this.writeJson(clientRes, 429, {
         error: 'gateway_limit_reached',
@@ -691,6 +578,7 @@ export class AiCliGateway {
 
     this.statsTracker.onRequestStart();
     let success = false;
+    let route: GatewayRoute | undefined;
     try {
       if (urlPath === '/v1/usage' || urlPath === '/usage') {
         this.writeJson(clientRes, 200, { hint: 'Usage stats are available via the extension UI' });
@@ -703,16 +591,10 @@ export class AiCliGateway {
         return;
       }
 
-      const isStreaming = clientReq.headers.accept?.includes('text/event-stream') ?? false;
-      const needsBodyCapture =
-        method === 'POST' &&
-        (urlPath.includes('/messages') ||
-          urlPath.includes('/responses') ||
-          urlPath.includes('/chat/completions'));
-
+      const needsBodyCapture = shouldRecordGatewayRequest(method, urlPath);
       let body: Buffer;
       try {
-        body = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRequestBody(clientReq);
+        body = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readGatewayBody(clientReq);
       } catch (err) {
         this.writeJson(clientRes, 413, {
           error: 'payload_too_large',
@@ -721,281 +603,139 @@ export class AiCliGateway {
         return;
       }
 
-      if (this.pathNeedsOpenAiUpstream(urlPath) && !this.openaiUpstream) {
-        this.writeJson(clientRes, 503, {
-          error: 'codex_upstream_missing',
-          message:
-            'Codex proxy requires an active OpenAI-format provider with an API key. Add a key or disable Codex local proxy for ChatGPT subscription.',
-        });
-        return;
-      }
-
-      const primaryUpstream = this.pickUpstreamForPath(urlPath);
+      const path = urlPath.split('?')[0];
+      const models = method === 'GET' && path.endsWith('/models');
+      const claudeHeaders = clientReq.headers['anthropic-version'] || clientReq.headers['x-api-key'];
+      const role = models && !claudeHeaders && this.routes.codex.length ? 'codex' : this.clientForPath(path);
+      const queue = this.routes[role];
+      const primaryUpstream = queue[0];
       if (!primaryUpstream) {
-        this.writeJson(clientRes, 503, { error: 'gateway_not_ready' });
+        this.writeJson(clientRes, 503, { error: role + '_upstream_missing' });
         return;
       }
-
-      const modelsPath = urlPath.split('?')[0];
-      if (method === 'GET' && (modelsPath.endsWith('/models') || modelsPath.endsWith('/v1/models'))) {
-        const hasAnthropicHeaders =
-          Boolean(clientReq.headers['anthropic-version']) ||
-          Boolean(clientReq.headers['x-api-key']);
-        if (this.openaiUpstream && !hasAnthropicHeaders) {
-          const catalog = readCodexModelCatalogDocument();
-          this.writeJson(clientRes, 200, catalog ?? { models: [] });
+      if (models) {
+        const catalog = role === 'codex' ? readCodexModelCatalogDocument() ?? { models: [] }
+          : buildAnthropicGatewayModelsResponse(primaryUpstream);
+        if (catalog) {
+          this.writeJson(clientRes, 200, catalog);
           success = true;
           return;
         }
-        if (!this.pathNeedsOpenAiUpstream(urlPath)) {
-          const synthesized = buildAnthropicGatewayModelsResponse(primaryUpstream);
-          if (synthesized) {
-            this.writeJson(clientRes, 200, synthesized);
-            success = true;
-            return;
-          }
-        }
       }
 
-      const resolvedCodexFormat =
-        primaryUpstream.codexApiFormat ??
-        (primaryUpstream.apiKind === 'openai'
-          ? inferOpenAiApiFormat(primaryUpstream.baseUrl)
-          : primaryUpstream.apiKind === 'anthropic'
-            ? undefined
-            : inferOpenAiApiFormat(primaryUpstream.baseUrl));
-      const usesCodexChatBridge =
-        method === 'POST' &&
-        isCodexResponsesPath(urlPath) &&
-        resolvedCodexFormat === 'openai_chat';
-
-      const usesClaudeOpenAiChatBridge =
-        method === 'POST' &&
-        isAnthropicMessagesPath(urlPath) &&
-        Boolean(primaryUpstream.codexApiFormat);
-      const usesCodexAnthropicBridge =
-        method === 'POST' &&
-        isCodexResponsesPath(urlPath) &&
-        !usesCodexChatBridge &&
-        primaryUpstream.apiKind === 'anthropic';
-
-      if (usesCodexChatBridge || usesClaudeOpenAiChatBridge || usesCodexAnthropicBridge) {
-        const candidates = this.isFailoverActiveForPath(urlPath)
-          ? this.orderedUpstreamsForPath(urlPath)
-          : [primaryUpstream];
-        const maxAttempts = this.isFailoverActiveForPath(urlPath)
-          ? Math.min(FAILOVER_MAX_ATTEMPTS, candidates.length)
-          : 1;
-        let lastStatus = 502;
-        let lastFailDetail: string | undefined;
-        for (let attempt = 0; attempt < maxAttempts; attempt++) {
-          const upstream = candidates[attempt];
-          if (!upstream) {
-            break;
-          }
-          const _cbState = this.circuit.get(upstream.baseUrl.trim());
-          if (isCircuitOpen(_cbState)) {
-            continue;
-          }
-          if (isHalfOpen(_cbState) && _cbState) {
-            // 半开试探放行(本请求即为探测);标记防同轮多请求涌入。
-            _cbState.halfOpen = true;
-          }
-          try {
-            const result = usesClaudeOpenAiChatBridge
-              ? await this.proxyAnthropicMessagesViaOpenAiChat(
-                clientReq,
-                clientRes,
-                method,
-                urlPath,
-                startTime,
-                body,
-                upstream
-              )
-              : usesCodexChatBridge
-                ? await this.proxyCodexResponsesViaChat(
-                  clientReq,
-                  clientRes,
-                  method,
-                  urlPath,
-                  startTime,
-                  body,
-                  upstream
-                )
-                : await this.proxyCodexResponsesViaAnthropic(
-                  clientReq,
-                  clientRes,
-                  method,
-                  urlPath,
-                  startTime,
-                  body,
-                  upstream
-                );
-            lastStatus = result.status > 0 ? result.status : 502;
-            lastFailDetail = result.detail ?? this.lastError;
-            if (result.ok) {
-              recordUpstreamSuccess(this.circuit, upstream.baseUrl);
-              if (attempt > 0) {
-                this.commitFailoverUpstream(urlPath, upstream);
-              }
-              success = true;
-              return;
-            }
-            if (result.status === 499 || clientRes.destroyed) {
-              return;
-            }
-            if (shouldFailoverHttpStatus(result.status)) {
-              recordUpstreamFailure(this.circuit, upstream.baseUrl);
-
-            }
-            if (clientRes.headersSent) {
-              return;
-            }
-            if (this.isFailoverActiveForPath(urlPath) && result.canRetry) {
-              continue;
-            }
-            this.writeJson(clientRes, lastStatus, {
-              error: 'upstream_error',
-              message: lastFailDetail ?? `Upstream request failed with HTTP ${lastStatus}`,
-              hint: usesClaudeOpenAiChatBridge
-                ? 'Claude Code OpenAI-compatible routes translate Anthropic Messages to Chat Completions. Set the provider model explicitly if the upstream rejects Claude model aliases.'
-                : usesCodexChatBridge
-                  ? `Codex /v1/responses was translated to Chat Completions at ${resolveChatCompletionsTargetUrl(upstream.baseUrl)}. Check provider key/model/quota.`
-                  : 'Codex /v1/responses was translated to Anthropic Messages for this provider.',
-            });
-            return;
-          } catch (err) {
-            const message = this.clientSafeErrorMessage(err);
-            this.lastError = message;
-            lastFailDetail = message;
-            recordUpstreamFailure(this.circuit, upstream.baseUrl);
-            if (clientRes.headersSent) {
-              return;
-            }
-            if (this.isFailoverActiveForPath(urlPath)) {
-              continue;
-            }
-            this.writeJson(clientRes, 500, { error: 'gateway_error', message });
-            return;
-          } finally {
-            if (_cbState) { _cbState.halfOpen = false; }
-          }
-        }
-        if (!clientRes.headersSent && !clientRes.destroyed) {
-          this.writeJson(clientRes, lastStatus > 0 ? lastStatus : 502, {
-            error: 'failover_exhausted',
-            message: lastFailDetail ?? 'All configured upstream providers failed',
-            hint: usesClaudeOpenAiChatBridge
-              ? 'Claude Code OpenAI-compatible routes translate Anthropic Messages to Chat Completions. Set the provider model explicitly if the upstream rejects Claude model aliases.'
-              : 'Third-party Codex routes map gpt-* requests to the provider model (e.g. glm-5.2). Set the model in the provider card or pick a built-in preset.',
-          });
-        }
-        return;
+      const failover = queue.length > 1;
+      const request = needsBodyCapture ? parseRequest(body) : undefined;
+      const model = extractModelFromRequest(request);
+      if (needsBodyCapture) {
+        route = { app: role, time: startTime, elapsedMs: 0, attempts: [] };
       }
-
-      const candidates = this.isFailoverActiveForPath(urlPath)
-        ? this.orderedUpstreamsForPath(urlPath)
+      const session = failover && route ? sessionKey(clientReq.headers, urlPath, model) : undefined;
+      const primaryId = upstreamId(primaryUpstream);
+      const candidates = failover
+        ? buildFailoverUpstreamOrder(queue, this.sessions[role].get(session) ?? primaryId)
         : [primaryUpstream];
-      const maxAttempts = this.isFailoverActiveForPath(urlPath)
-        ? Math.min(FAILOVER_MAX_ATTEMPTS, candidates.length)
-        : 1;
-      let lastStatus = 502;
-
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const upstream = candidates[attempt];
-        if (!upstream) {
-          break;
+      let attempts = 0;
+      let earliestRetry = Infinity;
+      let last: ProxyAttemptResult | undefined;
+      let attempted = primaryUpstream;
+      for (const upstream of candidates) {
+        if (queue !== this.routes[role] || attempts >= FAILOVER_MAX_ATTEMPTS || clientRes.destroyed) { break; }
+        const id = upstream === primaryUpstream ? primaryId : upstreamId(upstream);
+        const until = this.limitedUntil.get(id);
+        if (until && until > Date.now()) {
+          clientRes.setHeader('retry-after', String(Math.ceil((until - Date.now()) / 1000)));
+          this.writeJson(clientRes, 429, { error: 'rate_limit_exceeded', message: 'Wait for the upstream rate limit to reset.' });
+          return;
         }
-        const _cbState = this.circuit.get(upstream.baseUrl.trim());
-        if (isCircuitOpen(_cbState)) {
+        const circuitId = role + ':' + id;
+        const state = failover ? this.circuit.get(circuitId) : undefined;
+        if (isCircuitOpen(state)) {
+          if (state && state.openUntil > Date.now()) { earliestRetry = Math.min(earliestRetry, state.openUntil); }
           continue;
         }
-        if (isHalfOpen(_cbState) && _cbState) {
-          _cbState.halfOpen = true;
-        }
-
+        if (state && isHalfOpen(state)) { state.halfOpen = true; }
+        const since = Date.now();
+        const wire = routeWire(method, urlPath, upstream);
+        attempts++;
+        attempted = upstream;
         try {
-          const targetUrl = resolveUpstreamTargetUrl(upstream.baseUrl, urlPath);
-          const parsed = new URL(targetUrl);
-          const result = isStreaming
-            ? await this.proxyStream(
-              upstream,
-              clientReq,
-              clientRes,
-              method,
-              parsed,
-              targetUrl,
-              urlPath,
-              startTime,
-              needsBodyCapture,
-              body
-            )
-            : await this.proxyBuffered(
-              upstream,
-              clientReq,
-              clientRes,
-              method,
-              parsed,
-              targetUrl,
-              urlPath,
-              startTime,
-              needsBodyCapture,
-              body
-            );
-
-          lastStatus = result.status;
-
-          if (result.ok) {
-            recordUpstreamSuccess(this.circuit, upstream.baseUrl);
-            if (attempt > 0) {
-              this.commitFailoverUpstream(urlPath, upstream);
-            }
-            success = true;
-            return;
+          // Adapters get the original payload, never a previous provider's mapped request.
+          const input = attempts === 1 || !needsBodyCapture ? request : parseRequest(body);
+          if (wire === 'chat' && isAnthropicMessagesPath(urlPath)) {
+            last = await this.proxyAnthropicMessagesViaOpenAiChat(clientReq, clientRes, method, urlPath, startTime, input, upstream);
+          } else if (wire === 'chat') {
+            last = await this.proxyCodexResponsesViaChat(clientReq, clientRes, method, urlPath, startTime, input, upstream);
+          } else if (wire === 'messages' && isCodexResponsesPath(urlPath)) {
+            last = await this.proxyCodexResponsesViaAnthropic(clientReq, clientRes, method, urlPath, startTime, input, upstream);
+          } else {
+            const target = resolveUpstreamTargetUrl(upstream.baseUrl, urlPath);
+            // The CLI knows the primary model only. A native Responses backup
+            // may require its own deployment name, including on a sticky retry.
+            const remap = wire === 'responses' && id !== primaryId && upstream.codexModel && model;
+            const payload = remap ? { ...input, model: upstream.codexModel } : input;
+            last = await this.proxyBuffered(upstream, clientReq, clientRes, method, new URL(target), target,
+              urlPath, startTime, needsBodyCapture, remap ? Buffer.from(JSON.stringify(payload)) : body, payload);
           }
-
-          if (result.status === 499 || clientRes.destroyed) {
-            return;
+        } catch (error) {
+          last = { ok: false, status: 502, canRetry: !clientRes.headersSent, detail: this.clientSafeErrorMessage(error) };
+        }
+        const cancelled = last.status === 499 || (clientRes.destroyed && !clientRes.writableEnded);
+        if (queue === this.routes[role] && !cancelled && failover && !last.ok && shouldFailoverHttpStatus(last.status)) {
+          recordUpstreamFailure(this.circuit, circuitId, Date.now(), last.retryAfterMs);
+          const until = this.circuit.get(circuitId)?.openUntil;
+          if (until) { earliestRetry = Math.min(earliestRetry, until); }
+        } else if (state && this.circuit.get(circuitId) === state) {
+          state.halfOpen = false;
+        }
+        route?.attempts.push({
+          provider: this.usageProviderLabel(upstream.baseUrl, upstream.providerName) ?? '—',
+          wire, status: last.status || 502, ms: Date.now() - since, retryAfterMs: last.retryAfterMs,
+        });
+        if (last.ok) {
+          if (queue === this.routes[role]) {
+            recordUpstreamSuccess(this.circuit, circuitId);
+            if (failover) { this.sessions[role].remember(session, id, primaryId); }
           }
-
-          if (shouldFailoverHttpStatus(result.status)) {
-            recordUpstreamFailure(this.circuit, upstream.baseUrl);
-          }
-          if (clientRes.headersSent) {
-            return;
-          }
-          if (this.isFailoverActiveForPath(urlPath) && result.canRetry) {
-            continue;
-          }
-          this.writeJson(clientRes, result.status > 0 ? result.status : 502, {
-            error: 'upstream_error',
-            message: result.detail ?? this.lastError ?? `Upstream request failed with HTTP ${result.status || 502}`,
-          });
+          this.lastError = undefined;
+          success = true;
           return;
-        } catch (err) {
-          const message = this.clientSafeErrorMessage(err);
-          this.lastError = message;
-          recordUpstreamFailure(this.circuit, upstream.baseUrl);
-          if (clientRes.headersSent) {
-            return;
+        }
+        if (cancelled) { return; }
+        if (clientRes.headersSent) {
+          if (route && !last.usageRecorded) {
+            this.emitRequestUsage(model, attempted.baseUrl, urlPath,
+              this.bridgeUsageCtx(attempted, last.status || 502, startTime, false, last.reportedCostUsd));
           }
-          if (this.isFailoverActiveForPath(urlPath)) {
-            continue;
-          }
-          this.writeJson(clientRes, 500, { error: 'gateway_error', message });
           return;
-        } finally {
-          if (_cbState) { _cbState.halfOpen = false; }
+        }
+        if (!failover || !last.canRetry || !shouldFailoverHttpStatus(last.status)) { break; }
+        // A relay can charge an attempt even when a later provider recovers.
+        // Only record intermediate attempts when the upstream confirms a charge.
+        if (route && last.reportedCostUsd !== undefined && !last.usageRecorded) {
+          this.emitRequestUsage(model, attempted.baseUrl, urlPath,
+            this.bridgeUsageCtx(attempted, last.status, since, false, last.reportedCostUsd));
+          last.usageRecorded = true;
         }
       }
-
       if (!clientRes.headersSent && !clientRes.destroyed) {
-        this.writeJson(clientRes, lastStatus > 0 ? lastStatus : 502, {
-          error: 'failover_exhausted',
-          message: 'All configured upstream providers failed',
+        const status = last ? last.status || 502 : 503;
+        const retry = Number.isFinite(earliestRetry) ? earliestRetry - Date.now() : last?.retryAfterMs;
+        if (retry && retry > 0) { clientRes.setHeader('retry-after', String(Math.ceil(retry / 1000))); }
+        if (route && last && !last.usageRecorded) {
+          this.emitRequestUsage(model, attempted.baseUrl, urlPath,
+            this.bridgeUsageCtx(attempted, status, startTime, false, last.reportedCostUsd));
+        }
+        this.writeJson(clientRes, status, {
+          error: status === 429 ? 'rate_limit_exceeded' : failover ? 'failover_exhausted' : 'upstream_error',
+          message: last?.detail || (attempts ? 'No upstream completed the request' : 'All routes are cooling down'),
         });
       }
     } finally {
+      if (route) {
+        route.elapsedMs = Date.now() - route.time;
+        this.recentRoutes.unshift(route);
+        this.recentRoutes.length = Math.min(50, this.recentRoutes.length);
+      }
       this.statsTracker.onRequestEnd(success);
     }
   }
@@ -1006,7 +746,7 @@ export class AiCliGateway {
     status: number,
     errBody: Buffer
   ): Buffer | null {
-    if (!this.rectifier.enabled || status < 400 || status >= 500) {
+    if (!this.rectifier.enabled || (status !== 400 && status !== 422)) {
       return null;
     }
     let original: Record<string, unknown>;
@@ -1036,155 +776,47 @@ export class AiCliGateway {
     return Buffer.from(JSON.stringify(fixed), 'utf-8');
   }
 
-  private async proxyStream(
-    upstream: AiCliGatewayUpstream,
-    clientReq: IncomingMessage,
-    clientRes: ServerResponse,
-    method: string,
-    parsed: URL,
-    targetUrl: string,
-    urlPath: string,
-    startTime: number,
-    captureUsage: boolean,
-    body: Buffer
-  ): Promise<ProxyAttemptResult> {
-    const headers = filterForwardHeaders(clientReq.headers, parsed.host);
-    headers['x-upstream-base'] = upstream.baseUrl;
-    applyUpstreamAuth(headers, upstream.apiKey, upstream.baseUrl, upstream.authHeaderMode);
-    const mappedRequest = applyAnthropicRequestMapping(
-      upstream,
-      urlPath,
-      body,
-      this.rectifier,
-      this.optimizer
-    );
-    const forwardedBody = mappedRequest.body;
-    if (forwardedBody.length > 0) {
-      headers['content-length'] = String(forwardedBody.length);
-    }
+  private receiveUpstream(
+    upstream: AiCliGatewayUpstream, path: string, resolve: (result: ProxyAttemptResult) => void, accept: (res: UpstreamResponse) => void
+  ) {
+    return (res: IncomingMessage) => {
+      const delay = retryAfterMs(res.headers['retry-after']);
+      const noteLimit = () => {
+        if (delay) { this.limitedUntil.set(upstreamId(upstream), Date.now() + delay); }
+      };
+      if (res.statusCode === 429) { noteLimit(); }
+      const reject = (status: number) => {
+        if (status === 429) { noteLimit(); }
+        resolve({ ok: false, status, canRetry: shouldFailoverHttpStatus(status), retryAfterMs: delay,
+          reportedCostUsd: reportedCostFromHeaders(res.headers) });
+      };
+      if (this.isFailoverActiveForPath(path)) { inspectStreamStart(res, accept, reject); }
+      else { accept(res); }
+    };
+  }
 
-    let reqModel = mappedRequest.model;
-    if (captureUsage && body.length > 0) {
-      try {
-        reqModel = reqModel || extractModelFromRequest(JSON.parse(body.toString('utf-8')));
-      } catch {
-        /* ignore */
-      }
-    }
-
-    const transport = parsed.protocol === 'https:' ? https : http;
-
-    return new Promise<ProxyAttemptResult>((resolve) => {
-      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
-        const status = proxyRes.statusCode ?? 502;
-        const reportedCostUsd = reportedCostFromHeaders(proxyRes.headers);
-        const canRetry = shouldFailoverHttpStatus(status) && !clientRes.headersSent;
-
-        if (canRetry) {
-          proxyRes.resume();
-          resolve({ ok: false, status, canRetry: true });
-          return;
-        }
-
-        if (
-          !clientRes.headersSent &&
-          status >= 400 &&
-          status < 500 &&
-          isAnthropicMessagesPath(urlPath)
-        ) {
-          const errChunks: Buffer[] = [];
-          proxyRes.on('data', (chunk: Buffer) => errChunks.push(chunk));
-          proxyRes.on('end', () => {
-            const errBody = Buffer.concat(errChunks);
-            const fixed = this.tryBuildRectifiedBody(clientReq, forwardedBody, status, errBody);
-            if (!fixed) {
-              const respHeaders = filterProxyResponseHeaders(proxyRes.headers);
-              respHeaders['content-length'] = String(errBody.length);
-              clientRes.writeHead(status, respHeaders);
-              clientRes.end(errBody);
-              resolve({
-                ok: false,
-                status,
-                canRetry: false,
-                detail: summarizeUpstreamErrorBody(errBody, status),
-              });
-              return;
-            }
-            void this.proxyStream(
-              upstream,
-              clientReq,
-              clientRes,
-              method,
-              parsed,
-              targetUrl,
-              urlPath,
-              startTime,
-              captureUsage,
-              fixed
-            ).then(resolve);
-          });
-          proxyRes.on('error', () => {
-            resolve({ ok: false, status, canRetry: false });
-          });
-          return;
-        }
-
-        clientRes.writeHead(status, filterProxyResponseHeaders(proxyRes.headers));
-
-        const captured = captureUsage ? trackStreamUsage(proxyRes) : undefined;
-
-        proxyRes.pipe(clientRes);
-        proxyRes.on('end', () => {
-          const ms = Date.now() - startTime;
-          const usageCtx: UsageRecordContext = {
-            status,
-            durationMs: ms,
-            streaming: true,
-            providerName: upstream.providerName,
-            reportedCostUsd,
-          };
-          this.emitLog({
-            ts: new Date().toISOString(),
-            method,
-            path: urlPath,
-            upstream: targetUrl,
-            status,
-            ms,
-            model: reqModel || undefined,
-          });
-          if (captured) {
-            this.emitRequestUsage(reqModel, targetUrl, urlPath, usageCtx, captured.usage, captured.requestId);
-          } else {
-            this.recordProxiedRequestIfNeeded(
-              method,
-              urlPath,
-              status,
-              reqModel,
-              targetUrl,
-              false,
-              usageCtx
-            );
-          }
-          resolve({ ok: status > 0 && status < 500, status, canRetry: false });
-        });
-        proxyRes.on('error', () => {
-          clientRes.end();
-          resolve({ ok: false, status, canRetry: false });
-        });
-      });
-      this.bindProxyRequestLifecycle(proxyReq, clientReq, clientRes);
-      proxyReq.on('error', (err) => {
-        const result = this.proxyRequestErrorResult(err, clientReq, clientRes);
-        if (clientRes.headersSent && !clientRes.writableEnded) {
-          clientRes.end();
-        }
-        resolve(result);
-      });
-      if (forwardedBody.length > 0) {
-        proxyReq.write(forwardedBody);
-      }
-      proxyReq.end();
+  private readUpstreamBody(
+    res: UpstreamResponse, resolve: (result: ProxyAttemptResult) => void, accept: (body: Buffer) => void
+  ): void {
+    void readGatewayBody(res).then(accept).catch(() => {
+      const status = res.statusCode && res.statusCode >= 300 ? res.statusCode : 502;
+      resolve({ ok: false, status, canRetry: shouldFailoverHttpStatus(status),
+        reportedCostUsd: reportedCostFromHeaders(res.headers), retryAfterMs: retryAfterMs(res.headers['retry-after']) });
     });
+  }
+
+  private endFailedBridge(
+    res: ServerResponse, upstream: AiCliGatewayUpstream, path: string, targetUrl: string,
+    model: string, start: number, tracked: ReturnType<typeof trackStreamUsage>, reportedCostUsd?: number
+  ): ProxyAttemptResult {
+    const status = tracked.failure ?? 502;
+    const error = { type: 'upstream_error', message: 'The upstream stream ended with an error.' };
+    const event = isAnthropicMessagesPath(path) ? { type: 'error', error }
+      : { type: 'error', code: error.type, message: error.message, param: null };
+    res.end('event: error\ndata: ' + JSON.stringify(event) + '\n\n');
+    this.emitRequestUsage(model, targetUrl, path, this.bridgeUsageCtx(upstream, status, start, true, reportedCostUsd),
+      tracked.usage, tracked.requestId);
+    return { ok: false, status, canRetry: false, usageRecorded: true };
   }
 
   private async proxyBuffered(
@@ -1197,15 +829,17 @@ export class AiCliGateway {
     urlPath: string,
     startTime: number,
     captureUsage: boolean,
-    body: Buffer
+    body: Buffer,
+    input: Record<string, unknown> | undefined
   ): Promise<ProxyAttemptResult> {
     const headers = filterForwardHeaders(clientReq.headers, parsed.host);
-    headers['x-upstream-base'] = upstream.baseUrl;
+    headers['accept-encoding'] = 'identity';
     applyUpstreamAuth(headers, upstream.apiKey, upstream.baseUrl, upstream.authHeaderMode);
     const mappedRequest = applyAnthropicRequestMapping(
       upstream,
       urlPath,
       body,
+      input,
       this.rectifier,
       this.optimizer
     );
@@ -1214,47 +848,35 @@ export class AiCliGateway {
       headers['content-length'] = String(forwardedBody.length);
     }
 
-    let reqModel = mappedRequest.model;
-    if (captureUsage && body.length > 0) {
-      try {
-        reqModel = reqModel || extractModelFromRequest(JSON.parse(body.toString('utf-8')));
-      } catch {
-        /* ignore */
-      }
-    }
-
+    const reqModel = mappedRequest.model || extractModelFromRequest(input);
     const transport = parsed.protocol === 'https:' ? https : http;
 
     return new Promise<ProxyAttemptResult>((resolve) => {
-      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
+      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, this.receiveUpstream(upstream, urlPath, resolve, (proxyRes) => {
         const status = proxyRes.statusCode ?? 502;
         const reportedCostUsd = reportedCostFromHeaders(proxyRes.headers);
         const respHeaders = filterProxyResponseHeaders(proxyRes.headers);
-        const canRetry = shouldFailoverHttpStatus(status) && !clientRes.headersSent;
+        const canRetry = this.isFailoverActiveForPath(urlPath) && shouldFailoverHttpStatus(status) && !clientRes.headersSent;
 
         if (canRetry) {
           proxyRes.resume();
-          resolve({ ok: false, status, canRetry: true });
+          resolve({ ok: false, status, canRetry: true, reportedCostUsd, retryAfterMs: retryAfterMs(proxyRes.headers['retry-after']) });
           return;
         }
 
         if (
           !clientRes.headersSent &&
-          status >= 400 &&
-          status < 500 &&
+          (status === 400 || status === 422) &&
           isAnthropicMessagesPath(urlPath)
         ) {
-          const errChunks: Buffer[] = [];
-          proxyRes.on('data', (chunk: Buffer) => errChunks.push(chunk));
-          proxyRes.on('end', () => {
-            const errBody = Buffer.concat(errChunks);
+          this.readUpstreamBody(proxyRes, resolve, errBody => {
             const fixed = this.tryBuildRectifiedBody(clientReq, forwardedBody, status, errBody);
             if (!fixed) {
               delete respHeaders['transfer-encoding'];
               respHeaders['content-length'] = String(errBody.length);
               clientRes.writeHead(status, respHeaders);
               clientRes.end(errBody);
-              resolve({ ok: false, status, canRetry: false, detail: summarizeUpstreamErrorBody(errBody, status) });
+              resolve({ ok: false, status, canRetry: false, reportedCostUsd, detail: summarizeUpstreamErrorBody(errBody, status) });
               return;
             }
             void this.proxyBuffered(
@@ -1267,23 +889,22 @@ export class AiCliGateway {
               urlPath,
               startTime,
               captureUsage,
-              fixed
+              fixed,
+              parseRequest(fixed)
             ).then(resolve);
-          });
-          proxyRes.on('error', () => {
-            resolve({ ok: false, status, canRetry: false });
           });
           return;
         }
 
-        const isChunked = proxyRes.headers['transfer-encoding']?.toString().includes('chunked');
-        const isSse = respHeaders['content-type']?.toString().includes('text/event-stream');
+        const isSse = /text\/event-stream/i.test(String(respHeaders['content-type']));
 
-        if (isChunked || isSse) {
+        if (isSse || !captureUsage) {
           const captured = captureUsage ? trackStreamUsage(proxyRes) : undefined;
+          const httpStatus = status;
           clientRes.writeHead(status, respHeaders);
           proxyRes.pipe(clientRes);
           proxyRes.on('end', () => {
+            const status = captured?.failure ?? httpStatus;
             const ms = Date.now() - startTime;
             const usageCtx: UsageRecordContext = {
               status,
@@ -1314,22 +935,27 @@ export class AiCliGateway {
                 usageCtx
               );
             }
-            resolve({ ok: status > 0 && status < 500, status, canRetry: false });
+            resolve({ ok: status >= 200 && status < 300, status, canRetry: false, usageRecorded: true });
           });
           proxyRes.on('error', () => {
             clientRes.end();
-            resolve({ ok: false, status, canRetry: false });
+            resolve({ ok: false, status: 502, canRetry: false, reportedCostUsd });
           });
           return;
         }
 
+        // Chunked JSON is still JSON. Bound the side copy, never the actual response.
         const chunks: Buffer[] = [];
-        proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
+        let capturedBytes = 0;
+        clientRes.writeHead(status, respHeaders);
+        proxyRes.on('data', (chunk: Buffer) => {
+          capturedBytes += chunk.length;
+          if (capturedBytes <= 8 * 1024 * 1024) { chunks.push(chunk); }
+          else { chunks.length = 0; }
+        });
+        proxyRes.pipe(clientRes);
         proxyRes.on('end', () => {
           const respBody = Buffer.concat(chunks);
-          respHeaders['content-length'] = String(respBody.length);
-          clientRes.writeHead(status, respHeaders);
-          clientRes.end(respBody);
           const ms = Date.now() - startTime;
           const usageCtx: UsageRecordContext = {
             status,
@@ -1371,13 +997,13 @@ export class AiCliGateway {
             inputTokens: usageInfo?.inputTokens,
             outputTokens: usageInfo?.outputTokens,
           });
-          resolve({ ok: status > 0 && status < 500, status, canRetry: false });
+          resolve({ ok: status >= 200 && status < 300, status, canRetry: false, usageRecorded: true });
         });
         proxyRes.on('error', () => {
           clientRes.end();
-          resolve({ ok: false, status, canRetry: false });
+          resolve({ ok: false, status: 502, canRetry: false, reportedCostUsd });
         });
-      });
+      }));
       this.bindProxyRequestLifecycle(proxyReq, clientReq, clientRes);
       proxyReq.on('error', (err) => {
         const result = this.proxyRequestErrorResult(err, clientReq, clientRes);
@@ -1411,20 +1037,17 @@ export class AiCliGateway {
     method: string,
     urlPath: string,
     startTime: number,
-    body: Buffer,
+    responsesRequest: Record<string, unknown> | undefined,
     upstream: AiCliGatewayUpstream,
     overrideChatRequest?: Record<string, unknown>
   ): Promise<ProxyAttemptResult> {
 
-    let responsesRequest: Record<string, unknown>;
-    try {
-      responsesRequest = JSON.parse(body.toString('utf-8')) as Record<string, unknown>;
-    } catch {
+    if (!responsesRequest) {
       this.writeJson(clientRes, 400, { error: 'invalid_json' });
       return { ok: false, status: 400, canRetry: false };
     }
 
-    const chatModel = resolveCodexChatModel(responsesRequest.model, upstream);
+    const chatModel = upstream.codexModel?.trim() || extractModelFromRequest(responsesRequest);
     let chatRequest: Record<string, unknown>;
     if (overrideChatRequest) {
       chatRequest = overrideChatRequest;
@@ -1437,10 +1060,11 @@ export class AiCliGateway {
       );
       chatRequest = applyPreflightRectifiers(chatRequest, this.rectifier, chatModel);
     }
-    const targetUrl = resolveChatCompletionsTargetUrl(upstream.baseUrl);
+    const targetUrl = resolveUpstreamTargetUrl(upstream.baseUrl, '/v1/chat/completions');
     const parsed = new URL(targetUrl);
     const isStreaming = chatRequest.stream !== false;
     const headers = filterForwardHeaders(clientReq.headers, parsed.host);
+    headers['accept-encoding'] = 'identity';
     applyUpstreamAuth(headers, upstream.apiKey, upstream.baseUrl, upstream.authHeaderMode);
     const chatBody = Buffer.from(JSON.stringify(chatRequest), 'utf-8');
     headers['content-type'] = 'application/json';
@@ -1452,17 +1076,17 @@ export class AiCliGateway {
     const transport = parsed.protocol === 'https:' ? https : http;
 
     return new Promise<ProxyAttemptResult>((resolve) => {
-      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
+      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, this.receiveUpstream(upstream, urlPath, resolve, (proxyRes) => {
         const status = proxyRes.statusCode ?? 502;
         const reportedCostUsd = reportedCostFromHeaders(proxyRes.headers);
         if (status < 200 || status >= 300) {
-          const canRetry = shouldFailoverHttpStatus(status) && !clientRes.headersSent;
-          const chunks: Buffer[] = [];
-          proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-          proxyRes.on('end', () => {
-            const respBody = Buffer.concat(chunks);
+          const canRetry = this.isFailoverActiveForPath(urlPath) && shouldFailoverHttpStatus(status) && !clientRes.headersSent;
+          if (!canRetry && proxyRes.headers['retry-after']) {
+            clientRes.setHeader('retry-after', proxyRes.headers['retry-after']);
+          }
+          this.readUpstreamBody(proxyRes, resolve, respBody => {
             if (canRetry) {
-              resolve({ ok: false, status, canRetry: true, detail: summarizeUpstreamErrorBody(respBody, status) });
+              resolve({ ok: false, status, canRetry: true, reportedCostUsd, retryAfterMs: retryAfterMs(proxyRes.headers['retry-after']), detail: summarizeUpstreamErrorBody(respBody, status) });
               return;
             }
             const fixed = this.tryBuildRectifiedBody(clientReq, chatBody, status, respBody);
@@ -1473,7 +1097,7 @@ export class AiCliGateway {
                 method,
                 urlPath,
                 startTime,
-                body,
+                responsesRequest,
                 upstream,
                 JSON.parse(fixed.toString('utf-8')) as Record<string, unknown>
               ).then(resolve);
@@ -1495,7 +1119,7 @@ export class AiCliGateway {
               ms: Date.now() - startTime,
               model: chatModel,
             });
-            resolve({ ok: false, status, canRetry: false, detail });
+            resolve({ ok: false, status, canRetry: false, detail, reportedCostUsd });
           });
           return;
         }
@@ -1516,6 +1140,11 @@ export class AiCliGateway {
             }
           });
           proxyRes.on('end', () => {
+            if (tracked.failure) {
+              resolve(this.endFailedBridge(clientRes, upstream, urlPath, targetUrl, chatModel,
+                startTime, tracked, reportedCostUsd));
+              return;
+            }
             const completion = translator.completionEvent();
             clientRes.write(formatResponsesSseEvent(completion));
             clientRes.end();
@@ -1537,15 +1166,12 @@ export class AiCliGateway {
           });
           proxyRes.on('error', () => {
             clientRes.end();
-            resolve({ ok: false, status: 502, canRetry: false });
+            resolve({ ok: false, status: 502, canRetry: false, reportedCostUsd });
           });
           return;
         }
 
-        const chunks: Buffer[] = [];
-        proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-        proxyRes.on('end', () => {
-          const respBody = Buffer.concat(chunks);
+        this.readUpstreamBody(proxyRes, resolve, respBody => {
           let chatJson: Record<string, unknown>;
           try {
             chatJson = JSON.parse(respBody.toString('utf-8')) as Record<string, unknown>;
@@ -1554,7 +1180,7 @@ export class AiCliGateway {
             this.lastError = detail;
             clientRes.writeHead(502, { 'content-type': 'application/json' });
             clientRes.end(JSON.stringify({ error: 'upstream_invalid_json', message: detail }));
-            resolve({ ok: false, status: 502, canRetry: false, detail });
+            resolve({ ok: false, status: 502, canRetry: false, detail, reportedCostUsd });
             return;
           }
           const translated = translateChatCompletionToResponses(chatJson, responsesRequest);
@@ -1582,11 +1208,7 @@ export class AiCliGateway {
           });
           resolve({ ok: true, status: 200, canRetry: false });
         });
-        proxyRes.on('error', () => {
-          clientRes.end();
-          resolve({ ok: false, status: 502, canRetry: false });
-        });
-      });
+      }));
       this.bindProxyRequestLifecycle(proxyReq, clientReq, clientRes);
       proxyReq.on('error', (err) => {
         const result = this.proxyRequestErrorResult(err, clientReq, clientRes);
@@ -1618,13 +1240,10 @@ export class AiCliGateway {
     method: string,
     urlPath: string,
     startTime: number,
-    body: Buffer,
+    anthropicRequest: Record<string, unknown> | undefined,
     upstream: AiCliGatewayUpstream
   ): Promise<ProxyAttemptResult> {
-    let anthropicRequest: Record<string, unknown>;
-    try {
-      anthropicRequest = JSON.parse(body.toString('utf-8')) as Record<string, unknown>;
-    } catch {
+    if (!anthropicRequest) {
       this.writeJson(clientRes, 400, { error: 'invalid_json' });
       return { ok: false, status: 400, canRetry: false };
     }
@@ -1634,10 +1253,11 @@ export class AiCliGateway {
     let anthropicBody = applyPreflightRectifiers(mapped.body, this.rectifier, chatModel);
     anthropicBody = applyBedrockRequestOptimizer(anthropicBody, this.optimizer, upstream.baseUrl);
     const chatRequest = translateAnthropicMessagesToOpenAiChat(anthropicBody, chatModel);
-    const targetUrl = resolveChatCompletionsTargetUrl(upstream.baseUrl);
+    const targetUrl = resolveUpstreamTargetUrl(upstream.baseUrl, '/v1/chat/completions');
     const parsed = new URL(targetUrl);
     const isStreaming = chatRequest.stream !== false;
     const headers = filterForwardHeaders(clientReq.headers, parsed.host);
+    headers['accept-encoding'] = 'identity';
     applyUpstreamAuth(headers, upstream.apiKey, upstream.baseUrl, upstream.authHeaderMode);
     const chatBody = Buffer.from(JSON.stringify(chatRequest), 'utf-8');
     headers['content-type'] = 'application/json';
@@ -1649,19 +1269,19 @@ export class AiCliGateway {
     const transport = parsed.protocol === 'https:' ? https : http;
 
     return new Promise<ProxyAttemptResult>((resolve) => {
-      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
+      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, this.receiveUpstream(upstream, urlPath, resolve, (proxyRes) => {
         const status = proxyRes.statusCode ?? 502;
         const reportedCostUsd = reportedCostFromHeaders(proxyRes.headers);
         if (status < 200 || status >= 300) {
-          const canRetry = shouldFailoverHttpStatus(status) && !clientRes.headersSent;
-          const chunks: Buffer[] = [];
-          proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-          proxyRes.on('end', () => {
+          const canRetry = this.isFailoverActiveForPath(urlPath) && shouldFailoverHttpStatus(status) && !clientRes.headersSent;
+          if (!canRetry && proxyRes.headers['retry-after']) {
+            clientRes.setHeader('retry-after', proxyRes.headers['retry-after']);
+          }
+          this.readUpstreamBody(proxyRes, resolve, respBody => {
             if (canRetry) {
-              resolve({ ok: false, status, canRetry: true });
+              resolve({ ok: false, status, canRetry: true, reportedCostUsd, retryAfterMs: retryAfterMs(proxyRes.headers['retry-after']) });
               return;
             }
-            const respBody = Buffer.concat(chunks);
             const fixed = this.tryBuildRectifiedBody(clientReq, Buffer.from(JSON.stringify(anthropicBody), 'utf-8'), status, respBody);
             if (fixed && !clientRes.headersSent) {
               void this.proxyAnthropicMessagesViaOpenAiChat(
@@ -1670,7 +1290,7 @@ export class AiCliGateway {
                 method,
                 urlPath,
                 startTime,
-                fixed,
+                parseRequest(fixed),
                 upstream
               ).then(resolve);
               return;
@@ -1678,7 +1298,7 @@ export class AiCliGateway {
             const detail = summarizeUpstreamErrorBody(respBody, status);
             this.lastError = detail;
             this.writeJson(clientRes, status, { error: 'upstream_error', message: detail });
-            resolve({ ok: false, status, canRetry: false, detail });
+            resolve({ ok: false, status, canRetry: false, detail, reportedCostUsd });
           });
           return;
         }
@@ -1696,6 +1316,11 @@ export class AiCliGateway {
             }
           });
           proxyRes.on('end', () => {
+            if (tracked.failure) {
+              resolve(this.endFailedBridge(clientRes, upstream, urlPath, targetUrl, chatModel,
+                startTime, tracked, reportedCostUsd));
+              return;
+            }
             const usageInfo = tracked.usage;
             if (!clientRes.writableEnded) {
               clientRes.end();
@@ -1718,15 +1343,12 @@ export class AiCliGateway {
           });
           proxyRes.on('error', () => {
             clientRes.end();
-            resolve({ ok: false, status, canRetry: false });
+            resolve({ ok: false, status: 502, canRetry: false, reportedCostUsd });
           });
           return;
         }
 
-        const chunks: Buffer[] = [];
-        proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-        proxyRes.on('end', () => {
-          const rawBody = Buffer.concat(chunks);
+        this.readUpstreamBody(proxyRes, resolve, rawBody => {
           try {
             const parsedBody = JSON.parse(rawBody.toString('utf-8')) as Record<string, unknown>;
             const translated = translateOpenAiChatToAnthropicMessage(parsedBody, chatModel);
@@ -1758,10 +1380,10 @@ export class AiCliGateway {
             const message = this.clientSafeErrorMessage(error);
             this.lastError = message;
             this.writeJson(clientRes, 502, { error: 'translation_failed', message });
-            resolve({ ok: false, status: 502, canRetry: false, detail: message });
+            resolve({ ok: false, status: 502, canRetry: false, detail: message, reportedCostUsd });
           }
         });
-      });
+      }));
       this.bindProxyRequestLifecycle(proxyReq, clientReq, clientRes);
       proxyReq.on('error', (err) => {
         const result = this.proxyRequestErrorResult(err, clientReq, clientRes);
@@ -1788,14 +1410,11 @@ export class AiCliGateway {
     method: string,
     urlPath: string,
     startTime: number,
-    body: Buffer,
+    responsesRequest: Record<string, unknown> | undefined,
     upstream: AiCliGatewayUpstream,
     overrideAnthropicRequest?: Record<string, unknown>
   ): Promise<ProxyAttemptResult> {
-    let responsesRequest: Record<string, unknown>;
-    try {
-      responsesRequest = JSON.parse(body.toString('utf-8')) as Record<string, unknown>;
-    } catch {
+    if (!responsesRequest) {
       this.writeJson(clientRes, 400, { error: 'invalid_json' });
       return { ok: false, status: 400, canRetry: false };
     }
@@ -1820,6 +1439,7 @@ export class AiCliGateway {
     const parsed = new URL(targetUrl);
     const isStreaming = anthropicRequest.stream !== false;
     const headers = filterForwardHeaders(clientReq.headers, parsed.host);
+    headers['accept-encoding'] = 'identity';
     applyUpstreamAuth(headers, upstream.apiKey, upstream.baseUrl, upstream.authHeaderMode);
     const anthropicBody = Buffer.from(JSON.stringify(anthropicRequest), 'utf-8');
     headers['content-type'] = 'application/json';
@@ -1832,19 +1452,19 @@ export class AiCliGateway {
     const transport = parsed.protocol === 'https:' ? https : http;
 
     return new Promise<ProxyAttemptResult>((resolve) => {
-      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, (proxyRes) => {
+      const proxyReq = transport.request(parsed, { method, headers, agent: this.outboundAgent(parsed.protocol) }, this.receiveUpstream(upstream, urlPath, resolve, (proxyRes) => {
         const status = proxyRes.statusCode ?? 502;
         const reportedCostUsd = reportedCostFromHeaders(proxyRes.headers);
         if (status < 200 || status >= 300) {
-          const canRetry = shouldFailoverHttpStatus(status) && !clientRes.headersSent;
-          const chunks: Buffer[] = [];
-          proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-          proxyRes.on('end', () => {
+          const canRetry = this.isFailoverActiveForPath(urlPath) && shouldFailoverHttpStatus(status) && !clientRes.headersSent;
+          if (!canRetry && proxyRes.headers['retry-after']) {
+            clientRes.setHeader('retry-after', proxyRes.headers['retry-after']);
+          }
+          this.readUpstreamBody(proxyRes, resolve, respBody => {
             if (canRetry) {
-              resolve({ ok: false, status, canRetry: true });
+              resolve({ ok: false, status, canRetry: true, reportedCostUsd, retryAfterMs: retryAfterMs(proxyRes.headers['retry-after']) });
               return;
             }
-            const respBody = Buffer.concat(chunks);
             const fixed = this.tryBuildRectifiedBody(clientReq, anthropicBody, status, respBody);
             if (fixed && !clientRes.headersSent) {
               void this.proxyCodexResponsesViaAnthropic(
@@ -1853,7 +1473,7 @@ export class AiCliGateway {
                 method,
                 urlPath,
                 startTime,
-                body,
+                responsesRequest,
                 upstream,
                 JSON.parse(fixed.toString('utf-8')) as Record<string, unknown>
               ).then(resolve);
@@ -1875,7 +1495,7 @@ export class AiCliGateway {
               ms: Date.now() - startTime,
               model: anthropicModel,
             });
-            resolve({ ok: false, status, canRetry: false, detail });
+            resolve({ ok: false, status, canRetry: false, detail, reportedCostUsd });
           });
           return;
         }
@@ -1896,6 +1516,11 @@ export class AiCliGateway {
             }
           });
           proxyRes.on('end', () => {
+            if (tracked.failure) {
+              resolve(this.endFailedBridge(clientRes, upstream, urlPath, targetUrl, anthropicModel,
+                startTime, tracked, reportedCostUsd));
+              return;
+            }
             const completion = translator.completionEvent();
             clientRes.write(formatAnthropicResponsesSseEvent(completion));
             clientRes.end();
@@ -1917,15 +1542,12 @@ export class AiCliGateway {
           });
           proxyRes.on('error', () => {
             clientRes.end();
-            resolve({ ok: false, status: 502, canRetry: false });
+            resolve({ ok: false, status: 502, canRetry: false, reportedCostUsd });
           });
           return;
         }
 
-        const chunks: Buffer[] = [];
-        proxyRes.on('data', (chunk: Buffer) => chunks.push(chunk));
-        proxyRes.on('end', () => {
-          const rawBody = Buffer.concat(chunks);
+        this.readUpstreamBody(proxyRes, resolve, rawBody => {
           try {
             const parsedBody = JSON.parse(rawBody.toString('utf-8')) as Record<string, unknown>;
             const translated = translateAnthropicMessageToResponses(parsedBody, responsesRequest);
@@ -1956,14 +1578,10 @@ export class AiCliGateway {
             const message = this.clientSafeErrorMessage(error);
             this.lastError = message;
             this.writeJson(clientRes, 502, { error: 'translation_failed', message });
-            resolve({ ok: false, status: 502, canRetry: false, detail: message });
+            resolve({ ok: false, status: 502, canRetry: false, detail: message, reportedCostUsd });
           }
         });
-        proxyRes.on('error', () => {
-          clientRes.end();
-          resolve({ ok: false, status: 502, canRetry: false });
-        });
-      });
+      }));
       this.bindProxyRequestLifecycle(proxyReq, clientReq, clientRes);
       proxyReq.on('error', (err) => {
         const result = this.proxyRequestErrorResult(err, clientReq, clientRes);

@@ -1,3 +1,4 @@
+import { agentCommand } from './agentTerminal';
 import { execFile } from 'child_process';
 import * as vscode from 'vscode';
 import { normalizeMcpHttpEndpoint, type McpServerRecord } from './mcpClient';
@@ -15,7 +16,7 @@ export async function openMcpAuthentication(server: McpServerRecord, app: McpAut
   if (running) { running.show(); return; }
   const env = { ...process.env, ...proxyEnv };
   const help = await new Promise<string>((resolve, reject) => {
-    execFile(app, ['mcp', 'login', '--help'], { env, timeout: 8000, maxBuffer: 64 * 1024, windowsHide: true, shell: process.platform === 'win32' }, (error, stdout) => {
+    execFile(agentCommand(app), ['mcp', 'login', '--help'], { env, timeout: 8000, maxBuffer: 64 * 1024, windowsHide: true, shell: process.platform === 'win32' }, (error, stdout) => {
       if (error) { reject(new Error((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'mcp_auth_cli_missing' : 'mcp_auth_cli_unsupported')); }
       else { resolve(stdout); }
     });
@@ -25,7 +26,7 @@ export async function openMcpAuthentication(server: McpServerRecord, app: McpAut
   if (remote && help.includes('--no-browser')) { args.push('--no-browser'); }
   const terminal = vscode.window.createTerminal({
     name,
-    shellPath: process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : app,
+    shellPath: process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : agentCommand(app),
     shellArgs: process.platform === 'win32' ? ['/d', '/c', [app, ...args].join(' ')] : args,
     cwd: vscode.workspace.workspaceFolders?.[0]?.uri,
     env: proxyEnv,

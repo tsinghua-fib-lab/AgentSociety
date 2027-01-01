@@ -1,5 +1,5 @@
 export type TokenUsageRecord = {
-  app: 'claude' | 'codex';
+  app: 'claude' | 'codex' | 'antigravity';
   source?: 'proxy' | 'session';
   model: string;
   inputTokens: number;
@@ -14,7 +14,7 @@ export type TokenUsageRecord = {
   status?: number;
   durationMs?: number;
   streaming?: boolean;
-  /** Authoritative per-request USD cost reported by the upstream, when available. */
+  /** Raw upstream amount. The historical field name predates non-USD gateways. */
   reportedCostUsd?: number;
   ts: string;
 };
@@ -22,10 +22,10 @@ export type TokenUsageRecord = {
 export type UsageApp = TokenUsageRecord['app'];
 
 export function isUsageApp(value: unknown): value is UsageApp {
-  return value === 'claude' || value === 'codex';
+  return value === 'claude' || value === 'codex' || value === 'antigravity';
 }
 
-/** Keep only records that already carry an explicit Claude/Codex app tag. */
+/** Keep only records that already carry an explicit app tag. */
 export function sanitizeUsageRecords(records: readonly unknown[]): TokenUsageRecord[] {
   const kept: TokenUsageRecord[] = [];
   for (const raw of records) {
@@ -77,7 +77,7 @@ export type UsageAggregation = {
   cacheHitRate: number;
   byModel: Record<string, UsageModelStats>;
   byDay: Record<string, UsageModelStats>;
-  byApp: Record<'claude' | 'codex', UsageModelStats>;
+  byApp: Record<UsageApp, UsageModelStats>;
   timeSeries: UsageTimeBucket[];
 };
 
@@ -87,11 +87,20 @@ export const CROSS_SOURCE_MATCH_WINDOW_MS = 10 * 60 * 1000;
 
 // 月内结转已使用毫秒时间戳，不必再逐条转成 ISO 字符串重新解析。
 export type AccountingRecord = Omit<TokenUsageRecord, 'ts' | 'upstream' | 'serverToolUseTokens'> & {
+  upstream?: string;
   ts: string | number;
 };
 
 export function usageTime(ts: string | number): number {
   return typeof ts === 'number' ? ts : Date.parse(ts);
+}
+
+// Parse each timestamp once. Equal instants retain input order in both directions.
+export function orderUsageByTime(records: readonly TokenUsageRecord[], order: 'asc' | 'desc'): TokenUsageRecord[] {
+  const sign = order === 'asc' ? 1 : -1;
+  return records.map(record => ({ record, time: Date.parse(record.ts) }))
+    .sort((a, b) => sign * (a.time - b.time))
+    .map(entry => entry.record);
 }
 
 function usageFingerprint(record: AccountingRecord): string {
@@ -138,20 +147,52 @@ export function selectAccountingUsageRecords<T extends AccountingRecord>(records
       add(ids, record.requestId, item);
     }
     add(fingerprints, usageFingerprint(record), item);
-    if (usageIsEmpty(record)) {
+    if (usageIsEmpty(record) && (record.status === undefined || (record.status >= 200 && record.status < 300))) {
       add(empty, record.model, item);
     }
   });
 
-  const nearby = (bucket: Set<Candidate> | undefined, time: number) => {
-    if (bucket) {
+  if (!fingerprints.size) { return records; }
+  // Build a time index only for repeated fingerprints or empty proxy responses.
+  // IDs are matched separately because delayed corrections can span billing days.
+  type Bucket = Set<Candidate>;
+  const slots = new Map<Bucket, Map<number, Bucket>>();
+  const slotOf = (time: number) => Math.floor(time / CROSS_SOURCE_MATCH_WINDOW_MS);
+  const remove = (bucket: Bucket | undefined, item: Candidate) => {
+    if (bucket?.delete(item)) { slots.get(bucket)?.get(slotOf(item.time))?.delete(item); }
+  };
+  const nearby = (bucket: Bucket | undefined, time: number) => {
+    if (!bucket?.size) { return; }
+    if (bucket.size === 1) {
+      const item = bucket.values().next().value!;
+      return Math.abs(item.time - time) <= CROSS_SOURCE_MATCH_WINDOW_MS ? item : undefined;
+    }
+    let byTime = slots.get(bucket);
+    if (!byTime) {
+      byTime = new Map();
       for (const item of bucket) {
+        const key = slotOf(item.time);
+        const group = byTime.get(key);
+        if (group) { group.add(item); }
+        else { byTime.set(key, new Set([item])); }
+      }
+      slots.set(bucket, byTime);
+    }
+    // Preserve history order across all three slots, including both time boundaries.
+    const center = slotOf(time);
+    let first: Candidate | undefined;
+    for (const offset of [-1, 0, 1]) {
+      const group = byTime.get(center + offset);
+      if (!group) { continue; }
+      for (const item of group) {
+        if (first && first.index <= item.index) { break; }
         if (Math.abs(item.time - time) <= CROSS_SOURCE_MATCH_WINDOW_MS) {
-          return item;
+          first = item;
+          break;
         }
       }
     }
-    return undefined;
+    return first;
   };
   const excluded = new Set<T>();
   const combined = new Map<T, T>();
@@ -159,18 +200,16 @@ export function selectAccountingUsageRecords<T extends AccountingRecord>(records
     const time = usageTime(session.ts);
     const id = ids.get(session.requestId)?.values().next().value;
     const match = nearby(fingerprints.get(usageFingerprint(session)), time);
-    // Preserve the original first-in-history rule even when different proxies
-    // match by ID and by token counts. Each proxy can explain just one session.
     const exact = id && (!match || id.index < match.index) ? id : match;
     const item = exact ?? nearby(empty.get(session.model), time);
     if (item) {
       const proxy = item.record;
       ids.get(proxy.requestId)?.delete(item);
-      fingerprints.get(usageFingerprint(proxy))?.delete(item);
-      empty.get(proxy.model)?.delete(item);
+      remove(fingerprints.get(usageFingerprint(proxy)), item);
+      remove(empty.get(proxy.model), item);
       if (usageIsEmpty(proxy) && !usageIsEmpty(session)) {
         // A late session supplies tokens, but the proxy fixes the billing date and charge.
-        const filled = { ...session, ts: proxy.ts };
+        const filled = { ...session, ts: proxy.ts, upstream: proxy.upstream ?? session.upstream };
         if (proxy.reportedCostUsd !== undefined) {filled.reportedCostUsd = proxy.reportedCostUsd;}
         combined.set(session, filled);
         excluded.add(proxy);
@@ -179,6 +218,7 @@ export function selectAccountingUsageRecords<T extends AccountingRecord>(records
       }
     }
   }
+  if (!excluded.size) { return records; }
   const kept = records.filter(record => !excluded.has(record));
   return combined.size ? kept.map(record => combined.get(record) ?? record) : kept;
 }
@@ -284,7 +324,7 @@ function tryParseOpenAIUsage(obj: unknown): ParsedTokenUsage | null {
       ? promptDetails.cached_tokens
       : typeof inputDetails.cached_tokens === 'number'
         ? inputDetails.cached_tokens
-        : 0;
+        : typeof u.prompt_cache_hit_tokens === 'number' ? u.prompt_cache_hit_tokens : 0;
   const cacheWriteTokens =
     typeof inputDetails.cache_write_tokens === 'number'
       ? inputDetails.cache_write_tokens
@@ -375,9 +415,14 @@ export function extractTokenUsage(body: unknown): (ParsedTokenUsage & { model: s
     parsed.inputTokens === 0 &&
     parsed.outputTokens === 0 &&
     parsed.cacheReadTokens === 0 &&
-    parsed.cacheCreationTokens === 0
+    parsed.cacheCreationTokens === 0 &&
+    parsed.reportedCostUsd === undefined
   ) {
     return null;
+  }
+  for (const value of [parsed.inputTokens, parsed.outputTokens, parsed.cacheReadTokens,
+    parsed.cacheCreationTokens, parsed.serverToolUseTokens, parsed.cacheCreationLongTokens ?? 0]) {
+    if (!Number.isSafeInteger(value) || value < 0) { return null; }
   }
   return { ...parsed, model };
 }
@@ -395,7 +440,8 @@ export function extractRequestId(body: unknown): string {
     return '';
   }
   const o = body as Record<string, unknown>;
-  return typeof o.id === 'string' && o.id ? o.id : '';
+  const id = o.id ?? (o.response as Record<string, unknown> | undefined)?.id;
+  return typeof id === 'string' ? id : '';
 }
 
 function emptyModelStats(): UsageModelStats {
@@ -439,6 +485,7 @@ export function aggregateUsage(
     byApp: {
       claude: emptyModelStats(),
       codex: emptyModelStats(),
+      antigravity: emptyModelStats(),
     },
     timeSeries: [],
   };

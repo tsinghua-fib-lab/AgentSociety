@@ -6,10 +6,8 @@ Choose a task in **Tools** in the [setup wizard](command:aiSocialScientist.openS
 - **Find similar text** — Choose an embedding model, enter the output dimensions from its documentation and validate.
 - **Generate code** — Keep the simulation model or configure and test a separate coding model.
 - **Write papers** — Copy the simulation connection into EasyPaper or use a writing model. Add vision for PDF layout checks. Save separately at the bottom of the page.
-- **Use coding assistants** — Keep working Claude Code or Codex connections. Configure a gateway if you want to switch providers. Testing a simulation model does not sign you into a chat assistant.
-
-For a first conversation, go back to Overview and continue.
+- **Use an AI assistant** — Select **Set up AI assistants** for a guided tour of sign-in and usage, or [open the Agent gateway](command:aiSocialScientist.openClaudeCodeConfig) directly. Testing a simulation model does not sign you in.
 
 ### Change the color theme
 
-Open **All settings → ⋯ → Select Extension Color Theme**. Preview with the arrow keys, press Enter to apply or Esc to cancel. Your choice stays in your personal settings.
+Open **All settings → ⋯ → Select Extension Color Theme**. Preview a preset, use the color picker or enter a six-digit hex code. Select **Apply colors** to save your choice in your personal settings.

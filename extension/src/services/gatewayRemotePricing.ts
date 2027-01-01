@@ -1,6 +1,6 @@
 import * as https from 'https';
 import { createOutboundProxyAgent, type OutboundProxyConfig } from './gatewayOutboundProxy';
-import { lookupPricing, pricingNamespace, type ModelPrice, type ModelPricingMap } from './gatewayModelPricing';
+import { isValidPrice, lookupPricing, pricingNamespace, type ModelPrice, type ModelPricingMap } from './gatewayModelPricing';
 
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const LITELLM_PRICING_URL =
@@ -67,24 +67,14 @@ function readFirstNumber(entry: JsonObject, keys: string[]): number | undefined 
   return undefined;
 }
 
-function addPrice(
-  map: ModelPricingMap,
-  modelId: unknown,
-  price: Partial<ModelPrice> | undefined
-): void {
-  if (typeof modelId !== 'string' || !modelId.trim() || !price) {
+function addPrice(map: ModelPricingMap, modelId: unknown, price: Partial<ModelPrice>): void {
+  if (typeof modelId !== 'string' || !modelId.trim()) {
     return;
   }
-  if (price.inputPerMillion === undefined || price.outputPerMillion === undefined) {
+  if (!isValidPrice(price) || modelId.trim() === '__proto__') {
     return;
   }
-  map[modelId.trim()] = {
-    inputPerMillion: price.inputPerMillion,
-    outputPerMillion: price.outputPerMillion,
-    cacheReadPerMillion: price.cacheReadPerMillion,
-    cacheCreationPerMillion: price.cacheCreationPerMillion,
-    cacheCreationLongPerMillion: price.cacheCreationLongPerMillion,
-  };
+  map[modelId.trim()] = price;
 }
 
 export { normalizePricingModelId } from './gatewayModelPricing';
@@ -98,15 +88,47 @@ export function parseOpenRouterPricing(json: unknown): ModelPricingMap {
     if (!isObject(model) || !isObject(model.pricing)) {
       continue;
     }
-    addPrice(map, model.id, {
+    const price = {
       inputPerMillion: perTokenToPerMillion(model.pricing.prompt),
       outputPerMillion: perTokenToPerMillion(model.pricing.completion),
       cacheReadPerMillion: perTokenToPerMillion(model.pricing.input_cache_read),
       cacheCreationPerMillion: perTokenToPerMillion(model.pricing.input_cache_write),
       cacheCreationLongPerMillion: perTokenToPerMillion(model.pricing.input_cache_write_1h),
+    };
+    addPrice(map, model.id, price);
+    // Variants such as :free can share a canonical slug with their paid counterpart.
+    if (typeof model.id === 'string' && model.id.trim() && !model.id.includes(':') &&
+        typeof model.canonical_slug === 'string' && !Object.hasOwn(map, model.canonical_slug.trim())) {
+      addPrice(map, model.canonical_slug, price);
+    }
+  }
+  return map;
+}
+
+export function parseFiblabPricing(json: unknown): ModelPricingMap {
+  const map: ModelPricingMap = {};
+  if (!isObject(json) || !Array.isArray(json.data)) { return map; }
+  for (const entry of json.data) {
+    if (!isObject(entry) || entry.available === false) { continue; }
+    const rate = (key: string) => {
+      const value = entry[key + '_cost_per_million'];
+      const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+      return typeof n === 'number' && Number.isFinite(n) && n >= 0
+        ? n : perTokenToPerMillion(entry[key + '_cost_per_token']);
+    };
+    addPrice(map, entry.name, {
+      inputPerMillion: rate('input'),
+      outputPerMillion: rate('output'),
+      cacheReadPerMillion: rate('cache_read_input') ?? rate('cache_read'),
+      cacheCreationPerMillion: rate('cache_creation_input') ?? rate('cache_write'),
+      cacheCreationLongPerMillion: rate('cache_creation_input_1h'),
     });
   }
   return map;
+}
+
+export async function fetchFiblabPricing(proxy?: OutboundProxyConfig | null) {
+  return parseFiblabPricing(await fetchJson('https://agentsociety2.fiblab.net/api/users/models/pricing', proxy));
 }
 
 export function parseLiteLlmPricing(json: unknown): ModelPricingMap {
@@ -174,21 +196,30 @@ export async function fetchRemoteGatewayPricing(proxy?: OutboundProxyConfig | nu
   return { pricing, sources };
 }
 
-export function selectObservedRemotePricing(
-  remotePricing: ModelPricingMap,
-  modelIds: string[]
-): ModelPricingMap {
+const publishers = new Map([
+  ['zai', 'z-ai'], ['bigmodel', 'z-ai'], ['moonshot', 'moonshotai'], ['xai', 'x-ai'],
+]);
+
+function publisherId(id: string): string | undefined {
+  const slash = id.indexOf('/');
+  if (slash < 0) {
+    const publisher = pricingNamespace(id);
+    return publisher && publisher + '/' + id;
+  }
+  const prefix = id.slice(0, slash);
+  return (publishers.get(prefix) ?? prefix) + id.slice(slash);
+}
+
+// Match exact models before publisher aliases. Never transfer a price from
+// a different dated release, reseller or free/paid variant.
+export function selectObservedRemotePricing(remotePricing: ModelPricingMap, modelIds: string[]): ModelPricingMap {
   const selected = new Map<string, ModelPrice>();
   for (const modelId of modelIds) {
     const id = modelId.trim().toLowerCase();
-    const publisher = id.includes('/') ? undefined : pricingNamespace(id);
-    // Preserve exact IDs and explicit provider paths. When several resellers
-    // share a bare ID, the publisher's listing is our only reference.
+    const alias = publisherId(id);
     const price = lookupPricing(id, remotePricing) ??
-      (publisher && lookupPricing(`${publisher}/${id}`, remotePricing));
-    if (price) {
-      selected.set(modelId, price);
-    }
+      (alias && alias !== id && lookupPricing(alias, remotePricing));
+    if (price) { selected.set(modelId, price); }
   }
   return Object.fromEntries(selected);
 }

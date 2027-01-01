@@ -10,6 +10,7 @@ export type AiCliAuthMode = 'subscription' | 'api';
 export type AiCliProviderAuthFields = {
   baseUrl: string;
   apiKey: string;
+  keyRef?: string;
   apiKind?: AiCliApiKind;
   authMode?: AiCliAuthMode;
 };
@@ -18,7 +19,7 @@ export function inferProviderAuthMode(provider: AiCliProviderAuthFields): AiCliA
   if (provider.authMode === 'subscription' || provider.authMode === 'api') {
     return provider.authMode;
   }
-  if (provider.apiKey.trim()) {
+  if (provider.apiKey.trim() || provider.keyRef) {
     return 'api';
   }
   const kind = provider.apiKind ?? inferApiKindFromBaseUrl(provider.baseUrl);
@@ -39,11 +40,11 @@ export function providerHasConfiguredCredentials(provider: AiCliProviderAuthFiel
   if (isOfficialSubscriptionProvider(provider)) {
     return true;
   }
-  return Boolean(provider.apiKey.trim());
+  return Boolean(provider.apiKey.trim() || provider.keyRef);
 }
 
 export function providerHasApiUpstream(provider: AiCliProviderAuthFields): boolean {
-  return inferProviderAuthMode(provider) === 'api' && Boolean(provider.apiKey.trim());
+  return inferProviderAuthMode(provider) === 'api' && providerHasConfiguredCredentials(provider);
 }
 
 /** Protocol and subscription compatibility, independent of whether secrets have hydrated. */
@@ -77,18 +78,25 @@ export function providerEligibleForRoleUpstream(
   return kind === 'openai';
 }
 
-export function countApiUpstreamsForRole(
-  providers: readonly AiCliProviderAuthFields[],
-  role: 'claude' | 'codex'
-): number {
-  return providers.filter((provider) => providerEligibleForRoleUpstream(provider, role)).length;
+export const MAX_BACKUPS = 5;
+
+export function backupOptions<T extends AiCliProviderAuthFields & AiCliProviderRoleFlags & {
+  model?: string; codexModel?: string;
+}>(providers: readonly T[], role: 'claude' | 'codex') {
+  const rank = role === 'claude' ? 'failoverClaude' : 'failoverCodex';
+  const choices = providers.filter(p => !(role === 'claude' ? p.activeClaude : p.activeCodex) &&
+    providerEligibleForRoleUpstream(p, role) && (role === 'claude' || p.codexModel?.trim() || p.model?.trim()));
+  return {
+    selected: choices.filter(p => p[rank]).sort((a, b) => a[rank]! - b[rank]!),
+    available: choices.filter(p => !p[rank]),
+  };
 }
 
 export type AiCliProviderRoleFlags = {
   activeClaude?: boolean;
   activeCodex?: boolean;
-  failoverClaude?: boolean;
-  failoverCodex?: boolean;
+  failoverClaude?: number;
+  failoverCodex?: number;
 };
 
 /**
@@ -104,7 +112,8 @@ export function clampProviderRoleFlags<T extends AiCliProviderAuthFields & AiCli
     apiKind,
     activeClaude: Boolean(provider.activeClaude) && providerSupportsRole(provider, 'claude'),
     activeCodex: Boolean(provider.activeCodex) && providerSupportsRole(provider, 'codex'),
-    failoverClaude: Boolean(provider.failoverClaude) && inferProviderAuthMode(provider) === 'api',
-    failoverCodex: Boolean(provider.failoverCodex) && inferProviderAuthMode(provider) === 'api' && apiKind === 'openai',
+    // Positive ranks are tried in order. Previously selected boolean flags start at rank one.
+    failoverClaude: inferProviderAuthMode(provider) === 'api' ? Number(provider.failoverClaude) || 0 : 0,
+    failoverCodex: inferProviderAuthMode(provider) === 'api' && apiKind === 'openai' ? Number(provider.failoverCodex) || 0 : 0,
   };
 }

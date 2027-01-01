@@ -4,7 +4,7 @@
 
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import DeckGL from '@deck.gl/react';
+import { DeckGL, Html } from '@deck.gl/react';
 import { OrthographicView } from '@deck.gl/core';
 import { IconLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import MapGL from 'react-map-gl/mapbox';
@@ -328,16 +328,22 @@ export const AgentMap: React.FC<AgentMapProps> = ({ mapboxToken = MAPBOX_ACCESS_
         }}
       >
         {layoutMode === 'map' && (
-          <MapGL
-            mapboxAccessToken={mapboxToken}
-            mapStyle={MAP_STYLE}
-            reuseMaps
-            style={{ width: '100%', height: '100%' }}
-            onError={(event: { error?: { message?: string } }) => {
-              const message = event?.error?.message ?? 'Mapbox load failed';
-              setMapError(message);
-            }}
-          />
+          <Html behind pointerEvents="none">
+            {camera => (
+              <MapGL
+                {...camera}
+                interactive={false}
+                mapboxAccessToken={mapboxToken}
+                mapStyle={MAP_STYLE}
+                reuseMaps
+                style={{ width: '100%', height: '100%' }}
+                onError={(event: { error?: { message?: string } }) => {
+                  const message = event?.error?.message ?? 'Mapbox load failed';
+                  setMapError(message);
+                }}
+              />
+            )}
+          </Html>
         )}
       </DeckGL>
 

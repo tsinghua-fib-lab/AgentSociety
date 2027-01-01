@@ -14,13 +14,8 @@ export interface ClaudeCodeConfigValues {
   permissionMode: string;
 }
 
-export interface ClaudeCodeCliStatus {
-  installed: boolean;
-  version?: string;
-  error?: string;
-}
-
 export interface AiCliGatewayStatus {
+  recentRoutes?: import('../../services/gatewayRoutes').GatewayRoute[];
   enabled: boolean;
   running: boolean;
   port?: number;
@@ -31,10 +26,8 @@ export interface AiCliGatewayStatus {
   routeCodex?: boolean;
   claudeProxyAvailable?: boolean;
   codexProxyAvailable?: boolean;
-  /** Whether ~/.codex/auth.json currently has official login tokens. */
+  /** Whether Codex CLI reports a ChatGPT login. */
   codexOfficialLoginPresent?: boolean;
-  /** Absolute path of the auth.json we inspect. */
-  codexAuthPath?: string;
   /** Outbound HTTP/SOCKS proxy used by the local gateway (and optionally Codex CLI). */
   outboundProxyUrl?: string;
   rectifier?: {
@@ -58,23 +51,8 @@ export interface AiCliGatewayStatus {
     activeConnections: number;
     successRate: number;
   };
-  failoverHealth?: Record<string, 'healthy' | 'degraded' | 'unhealthy'>;
-}
-
-export interface CodexRoutingStatus {
-  configPath: string;
-  authPath?: string;
-  routed: boolean;
-  directConfigured?: boolean;
-  directUrl?: string;
+  failover?: Record<'claude' | 'codex', boolean>;
+  failoverHealth?: Record<'claude' | 'codex', Record<string, 'healthy' | 'degraded' | 'unhealthy'>>;
 }
 
 export type ProviderUsageQueryResult = import('../../shared/providerUsage').ProviderUsageResult;
-
-export type ProviderAvailabilityResult = {
-  ok: boolean;
-  models: number;
-  apiKind?: 'anthropic' | 'openai';
-  error?: string;
-  detail?: string;
-};

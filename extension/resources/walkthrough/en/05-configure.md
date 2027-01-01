@@ -1,19 +1,15 @@
 ## Choose a connection
 
-[Open the setup wizard](command:aiSocialScientist.openSetupWizard) beside this walkthrough. Use the link again to resume an open wizard.
+[Open the setup wizard](command:aiSocialScientist.openSetupWizard). If it is already open, the link takes you back to the current step.
 
-### New to the platform
+![The assistant-only link appears below the two simulation options](../images/setup-en.png)
 
-1. Select **Use recommended settings**. Open the sign-in page, authorize access and return to the editor. No prior web configuration is required.
-2. Review the recommended model and account. Leave both checkboxes clear to keep existing Claude Code and Codex connections.
-3. Confirm the import. Check for a filled URL and masked key, then select **Choose model**.
+- **Chat only** — Select **Set up AI assistants only** to open the [Agent gateway](command:aiSocialScientist.openClaudeCodeConfig). You can skip the simulation key and backend.
+- **First simulation** — Select **Import recommended settings** and sign in. The wizard preselects the gateway, simulation and literature search, and EasyPaper. Select Claude Code or Codex only if you want to switch its connection.
+- **Your own API key** — Select **Configure manually**. Match the key and URL to the same provider and region. For custom URLs, choose OpenAI Chat Completions or Anthropic Messages as specified by the provider.
 
-### Using your own key
-
-1. Select **Configure manually** and choose the provider that issued your key. Keep the preset URL or paste the full API URL supplied by the provider.
-2. Copy the API key from the provider console. Make sure it matches the provider and region of the URL.
-3. Select **Choose model**. If disabled, check both the URL and the key.
+Select **Choose model**. Fetching the list does not send a test message.
 
 ### Returning to a configured project
 
-Select **Use current connection** and check the existing URL. You can keep your saved key. Fetching the model list does not send a test message.
+Select **Use current connection**. If verification is still valid, review and save. Otherwise, choose a model and send a test message. Go back one step to edit the URL or key.

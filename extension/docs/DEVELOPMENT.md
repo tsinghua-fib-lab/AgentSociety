@@ -1,61 +1,42 @@
-# AI Social Scientist Extension - Development Guide
+# AI Social Scientist 扩展开发指南
 
-## 目录
-
-- [开发环境设置](#开发环境设置)
-- [项目结构](#项目结构)
-- [核心模块](#核心模块)
-- [工作区分享包](#工作区分享包)
-- [后端开发](#后端开发)
-- [React Webview 开发](#react-webview-开发)
-- [打包发布](#打包发布)
-- [代码规范](#代码规范)
+面向扩展开发者。安装、登录、选择供应商和查看费用见[使用说明](../README.md#agent-网关)。以下命令默认在 `extension/` 目录运行。
 
 ## 开发环境设置
 
-### 前置要求
-
-- Node.js ^22.13.0 或 >=24（与 `package.json` 的 `engines`、`.nvmrc` 一致）
-- Python >= 3.11
-- uv (Python 包管理器)
-- VSCode >= 1.95.0（与 `package.json` 的 `engines.vscode` 一致）
-
-### 安装依赖
+使用 [`.nvmrc`](../.nvmrc) 指定的 Node.js 版本。扩展要求 VS Code 1.95 或更高版本。运行仿真后端还需按[开发环境说明](../../CONTRIBUTING.md#development-setup)准备 Python 和 uv。
 
 ```bash
-cd extension
 npm ci
+npm run build
 ```
 
-### 编译项目
+在 VS Code 中打开 `extension/`，按 F5 启动 Extension Development Host。调试窗口打开单独的测试工作区，避免把插件仓库当作研究项目。修改 Webview 时运行 `npm run dev`，重新打开页面查看结果。只改宿主代码可运行 `npm run watch`，再重载调试窗口。
 
-```bash
-npm run build        # 生产构建：tsc 主进程 + webpack 全部 webview
-npm run rebuild      # 清理后重新构建
-npm run compile      # 仅编译主进程 TypeScript（不含 webview）
-npm run watch        # 主进程 tsc watch + extension webpack watch（并发）
-npm run dev          # 在 watch 基础上再叠加全部 webview 的 webpack watch
-```
-
-### 清理
-
-```bash
-npm run clean        # 删除 out、.vsix、缓存等
-npm run clean:deep   # 含 node_modules
-npm run clean:dry-run # 仅预览，不删除
-```
+| 操作 | 命令 |
+| --- | --- |
+| 检查宿主和 Webview 类型，编译宿主 | `npm run check-types` |
+| 检查类型并打包宿主 | `npm run compile` |
+| 仅打包 Webview | `npm run build-webview` |
+| 预览清理范围 | `npm run clean:dry-run` |
+| 清理后重新构建 | `npm run rebuild` |
 
 ### 测试与检查
 
 ```bash
-npm run lint              # ESLint 检查
-npm run test:gateway      # 类型检查和 test/*.test.js 匹配的全部 Node 单测
-npm run check             # lint + test:gateway（含类型检查）+ bundle
+npm run check
+npm run docs:check-assets
 ```
 
-运行单个模块时，先执行 `npm run check-types` 生成最新的宿主代码。例如，运行 `node --test test/marketplaceSources.test.js` 可检查技能源 URL、目录解析和安装失败回滚。
+`npm run check` 依次运行 ESLint、类型检查、全部 `test/*.test.js` 和生产构建。`npm run test:gateway` 也会跑全部 Node 单测。只复测一组功能时，先用 `npm run check-types` 更新 `out/` 中的代码，再选择对应测试。
 
-Webview 交互测试独立于 `npm run check`。先在 `frontend` 安装依赖和 Playwright 的 Chromium，再回到 `extension` 运行以下命令。已有最新构建时可以跳过第一步。
+| 检查项 | 命令 |
+| --- | --- |
+| 客户端选择、协议转换与故障转移 | `node --test test/agentHub.test.js test/gateway.test.js test/gatewayRouting.test.js` |
+| 直连恢复、会话采集与计费 | `node --test test/cliFiles.test.js test/usageSummary.test.js test/usagePersistence.test.js` |
+| 工作区归档与恢复 | `node --test test/workspaceShare.test.js` |
+
+Webview 交互测试单独运行。先在仓库的 `frontend/` 目录执行 `npm ci` 并准备 Playwright Chromium。已安装 Chromium 时可用 `CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。回到 `extension/` 运行以下命令，已有最新构建时可跳过第一步。
 
 ```bash
 npm run build-webview
@@ -64,569 +45,81 @@ node --test test/webviewViews.browser.cjs
 
 ### 文档配图维护
 
-截图与 GIF 沿用 `main` 的原始素材，不自动重拍或替换。页面改动优先通过文字、排版和简洁 SVG 示意图说明；删除过时图片前，先检查所有引用。
+中英文快速入门正文位于 [`resources/walkthrough/`](../resources/walkthrough/)。步骤和完成事件由 [`package.json`](../package.json) 的 `contributes.walkthroughs` 定义，标题和操作链接在 `package.nls*.json` 中。更新时核对两种语言的按钮名称、命令和跳转目标。
 
-`npm run docs:check-assets` 离线检查入门指南、SDK 文档、前端 README 和开发说明中的本地图片与文件链接，并检查闲置配图。中英文 Sphinx 严格构建用于检查正文引用。
+向导、供应商和工具管理的截图使用构建后的页面和模拟数据。截图前检查账号、主机名、密钥和工作区路径。`npm run docs:check-assets` 离线检查本地文件链接、缺失配图和闲置素材。修改 SDK 用户指南时同步更新英文翻译，并在仓库根目录运行 `make ci-docs-build`。
 
-### 调试
-
-1. 在 VSCode 中打开 `extension` 文件夹
-2. 按 `F5` 启动调试会话
-3. 新的 Extension Development Host 窗口将打开
+README 长动图由公开镜像托管。`.vscodeignore` 将 `resources/readme/` 排除在 VSIX 外，打包时按 `vsce.baseImagesUrl` 和 `vsce.baseContentUrl` 重写相对链接。已发布的 1.8.1 版仍引用 `resources/walkthrough/images/gif/init-01-workspace.gif` 至 `init-04-cli-finish.gif`，请保留这四个历史地址。新增素材在公开镜像可用后，已安装扩展的 README 才能加载它们。
 
 ## 项目结构
 
-```
-extension/
-├── src/                              # 源代码目录
-│   ├── extension.ts                  # 主入口文件
-│   ├── projectStructureProvider.ts   # 项目结构树视图提供者
-│   ├── apiClient.ts                  # API 客户端
-│   ├── configPageViewProvider.ts     # 配置页面 Webview
-│   ├── prefillParamsViewProvider.ts  # 预填充参数查看器
-│   ├── replayWebviewProvider.ts      # 回放可视化 Webview
-│   ├── simSettingsEditorProvider.ts  # SIM_SETTINGS 自定义编辑器
-│   ├── initConfigEditorProvider.ts   # init_config 自定义编辑器
-│   ├── skillMarketplaceProvider.ts   # 技能市场面板
-│   ├── envManager.ts                 # 环境变量(.env)管理
-│   ├── i18n.ts                       # 国际化字符串
-│   ├── jsonViewer.ts                 # JSON 可视化查看器
-│   ├── yamlViewer.ts                 # YAML 可视化查看器
-│   ├── stepsViewer.ts                # 步骤时间线查看器
-│   ├── pidStatusViewer.ts            # 实验状态监控查看器
-│   ├── literatureIndexViewer.ts      # 文献索引查看器
-│   ├── literatureLibraryCommands.ts  # 文献库命令（上传 PDF / DOI / 元数据补全）
-│   ├── csvViewer.ts                  # CSV / TSV 表格预览
-│   ├── paperReviewViewer.ts          # 论文评审查看器（轮次 / 审稿人 / 元评审）
-│   ├── paperReviewUtils.ts           # 论文评审数据读取辅助
-│   ├── paperArtifactViewer.ts        # 论文产物查看器（paper.json / research_pack.json 等）
-│   ├── analysisHarnessStatusViewer.ts # 分析 harness 阶段状态查看器
-│   ├── openWorkspaceFile.ts          # 按文件类型选择查看器打开工作区文件
-│   ├── claudeCodeConfigProvider.ts   # Claude Code 配置入口（跳转主配置页）
-│   ├── agentSkillSource.ts           # 后端技能 source / skill_id 分类（built-in | custom | env）
-│   ├── bundledSkillManager.ts        # 内置技能同步、旧链接迁移与用户快照
-│   ├── onboardingState.ts            # 首次设置与校验缓存等全局状态键
-│   ├── dragAndDropController.ts      # 拖放控制器
-│   ├── runtimeConfig.ts              # 运行时配置读取
-│   ├── atReference.ts                # @引用格式工具
-│   ├── aiChatInvoker.ts              # AI Chat 调用器
-│   ├── portUtils.ts                  # 动态端口分配
-│   ├── workspaceManager.ts           # 工作区管理
-│   ├── aiCli/                        # CLI 供应商共享逻辑（extension 与 webview 共用）
-│   │   ├── officialEndpoints.ts      # 官方端点常量与 apiKind 推断（唯一实现）
-│   │   ├── providerAuth.ts           # 供应商鉴权模式 / 角色上游计数
-│   │   ├── upstreamAuthHeaders.ts    # 上游鉴权请求头（auto / bearer / x-api-key / both）
-│   │   └── providerPresets.ts        # 供应商预设与模型合并
-│   ├── services/                     # 服务模块
-│   │   ├── agentsocietyPythonResolver.ts # Python 解释器探测（检查 agentsociety2 可导入）
-│   │   ├── agentsocietyWebConfig.ts  # agentsociety2.fiblab.net Web 配置拉取（Casdoor 设备流）
-│   │   ├── aiCliGateway.ts           # HTTP 代理核心（路由、格式转换、上游转发）
-│   │   ├── aiCliGatewayManager.ts    # 供应商生命周期、用量追踪、故障转移
-│   │   ├── aiCliGatewayUpstream.ts   # 上游供应商类型定义
-│   │   ├── anthropicGatewayModels.ts # Claude 角色路由模型常量
-│   │   ├── anthropicModelMapping.ts  # Claude 角色模型名 → 供应商模型名映射
-│   │   ├── anthropicOpenAiBridge.ts  # Anthropic Messages ↔ OpenAI Chat 格式转换
-│   │   ├── backendManager.ts         # 后端进程管理
-│   │   ├── backendService.ts         # 后端服务接口
-│   │   ├── bedrockRequestOptimizer.ts # AWS Bedrock 上游的发送前请求优化
-│   │   ├── claudeCodeSettings.ts     # ~/.claude/settings.json 读写
-│   │   ├── claudeSessionUsage.ts     # Claude Code 会话用量统计（JSONL 解析）
-│   │   ├── codexApiFormat.ts         # OpenAI API 格式检测
-│   │   ├── codexDeviceLogin.ts       # Codex 官方设备登录流程（user code / 轮询授权）
-│   │   ├── codexModelCatalog.ts      # Codex 模型目录生成（agentsociety-model-catalog.json）
-│   │   ├── codexModelMapping.ts      # Codex 模型名 → 供应商模型名映射
-│   │   ├── codexReasoning.ts         # Codex reasoning effort 解析与规范化
-│   │   ├── codexResponsesBridge.ts   # Codex Responses ↔ OpenAI Chat 格式转换
-│   │   ├── codexSettings.ts          # Codex 配置读写
-│   │   ├── codexWebSearchPolicy.ts   # 按上游能力裁剪 Codex web_search 工具
-│   │   ├── configHealthStatus.ts     # 默认 LLM 配置健康状态缓存
-│   │   ├── easyPaperWorkspaceConfig.ts # EasyPaper easypaper_config.yaml 读写
-│   │   ├── gatewayFailover.ts        # 故障转移：断路器、优先级排序
-│   │   ├── gatewayModelPricing.ts    # 模型定价与成本计算
-│   │   ├── gatewayOutboundProxy.ts   # 出站代理配置（http / socks5）
-│   │   ├── gatewayProviderUsage.ts   # 供应商余额 / 额度查询
-│   │   ├── gatewayRemotePricing.ts   # 远程定价数据拉取与缓存
-│   │   ├── gatewayRequestRectifier.ts # 请求整流：Anthropic 兼容流量发送前修正
-│   │   ├── gatewayRuntimeStats.ts    # Gateway 运行时统计（uptime、请求数等）
-│   │   ├── gatewayUsageTracker.ts    # Token 用量提取与聚合（要求显式 app，无历史猜测）
-│   │   ├── httpClient.ts             # HTTP 请求客户端
-│   │   ├── index.ts                  # 服务模块导出
-│   │   ├── languageStatusBar.ts      # 界面语言状态栏与中英文切换
-│   │   ├── literatureIngest.ts       # 文献库摄取 / 同步 / BibTeX / PDF（调用后端助手）
-│   │   ├── llmValidator.ts           # LLM 配置验证
-│   │   ├── manualConfigSync.ts       # 直连 / 网关模式的手动配置同步
-│   │   ├── mcpAuthentication.ts      # MCP 服务器授权入口（Claude / Codex）
-│   │   ├── mcpClient.ts              # MCP 客户端（stdio / http / sse、JSON-RPC、探测）
-│   │   ├── mcpImport.ts              # MCP 导入解析与应用（Claude / Codex / 文件 / 粘贴）
-│   │   ├── mcpRegistry.ts            # MCP 外部注册源拉取与校验
-│   │   ├── mcpServerManager.ts       # MCP 服务器记录管理与内置预设
-│   │   ├── providerModels.ts         # 供应商模型列表拉取
-│   │   ├── responsesAnthropicBridge.ts # Codex Responses ↔ Anthropic Messages 格式转换
-│   │   ├── validateTimeouts.ts       # 超时配置校验
-│   │   ├── webConfigGatewayImport.ts # Web 配置导入 → 网关供应商草稿
-│   │   ├── workspaceArchiveIo.ts     # 工作区分享包 zip 打包 / 解包（经 Python 脚本）
-│   │   ├── workspaceExportManager.ts # 工作区导出
-│   │   ├── workspaceExportManifest.ts # 工作区导出清单（v2 格式）
-│   │   └── workspaceImportManager.ts # 工作区导入
-│   ├── webview/                      # React Webview 组件
-│   │   ├── components/               # 共享组件
-│   │   ├── configPage/               # 配置页面
-│   │   ├── initConfig/               # 初始化配置
-│   │   ├── prefillParams/            # 预填充参数界面
-│   │   ├── replay/                   # 实验回放界面
-│   │   ├── simSettings/              # SIM 设置界面
-│   │   ├── skillMarketplace/         # 技能市场（含 MCP 市场组件）
-│   │   ├── i18n/                     # 国际化资源
-│   │   └── theme.ts                  # VSCode 主题适配
-│   ├── platforms/                    # 多平台适配器
-│   │   ├── PlatformAdapter.ts        # 平台适配器基类
-│   │   ├── GitHubAdapter.ts          # GitHub API 适配器
-│   │   ├── GitLabAdapter.ts          # GitLab API 适配器
-│   │   ├── GiteeAdapter.ts           # Gitee API 适配器
-│   │   └── index.ts                  # 适配器工厂
-│   ├── skillMarketplace/             # 技能市场工具
-│   │   ├── parseSkillSourceInput.ts  # 技能源 URL 解析
-│   │   ├── security.ts               # 安全验证
-│   │   ├── urlSafety.ts              # 主机 / URL 安全校验
-│   │   └── utils.ts                  # 工具函数
-│   └── shared/                       # 共享模块
-│       ├── fetchCompat.ts            # 跨环境 fetch 兼容层
-│       ├── formatDuration.ts         # 时长格式化
-│       ├── gatewayModelPricing.ts    # 模型定价类型（主进程 / webview 共用）
-│       ├── index.ts                  # 共享模块导出
-│       ├── mcpRegistry.ts            # MCP 注册源常量与类型
-│       ├── mcpServerDraft.ts         # MCP 服务器草稿校验
-│       ├── messages.ts               # 消息类型定义
-│       ├── outputChannels.ts         # 输出通道常量
-│       ├── protocol.ts               # 通信协议
-│       └── providerUsage.ts          # 供应商余额查询配置类型
-├── skills/                           # Claude Code Skills
-│   ├── agentsociety-analysis/        # 数据分析
-│   ├── agentsociety-create-agent/    # 创建 Agent
-│   ├── agentsociety-create-dataset/  # 创建数据集
-│   ├── agentsociety-create-env-module/ # 创建环境模块
-│   ├── agentsociety-experiment-config/ # 实验配置
-│   ├── agentsociety-hypothesis/      # 假设管理
-│   ├── agentsociety-literature-search/ # 文献检索
-│   ├── agentsociety-paper-review/    # 论文评审
-│   ├── agentsociety-research-pipeline/ # 研究管线
-│   ├── agentsociety-run-experiment/  # 运行实验
-│   ├── agentsociety-scan-modules/    # 扫描模块
-│   ├── agentsociety-use-dataset/     # 使用数据集
-│   ├── docx/                         # Word 文档处理
-│   ├── pdf/                          # PDF 文档处理
-│   ├── pptx/                         # PPT 文档处理
-│   └── xlsx/                         # Excel 文档处理
-├── docs/                             # 开发文档
-│   └── DEVELOPMENT.md                # 开发指南
-├── test/                             # 宿主单测、共用测试数据与独立 Webview 浏览器套件
-├── CHANGELOG.md                      # 变更入口（指向仓库根 CHANGELOG）
-├── README.md                         # 项目说明
-├── package.json                      # 插件配置
-├── tsconfig.json                     # TypeScript 配置
-├── webpack.config.js                 # Webpack 构建配置
-└── out/                              # 编译输出（自动生成）
-```
+[`src/extension.ts`](../src/extension.ts) 注册命令、视图和服务。[`webpack.config.js`](../webpack.config.js) 定义宿主和各个 Webview 的入口。宿主产物位于 `dist/extension.js`，页面产物位于 `out/webview/`。仓库根目录的 `frontend/` 是独立应用。
 
-## 核心模块
+| 功能 | 从哪里开始 |
+| --- | --- |
+| 项目树、研究主题、假设和实验 | [projectStructureProvider.ts](../src/projectStructureProvider.ts)、[projectTree/](../src/projectTree/)、[workspaceManager.ts](../src/workspaceManager.ts) |
+| 配置向导、连接验证、工作区 `.env` | [configPageViewProvider.ts](../src/configPageViewProvider.ts)、[ConfigPageApp.tsx](../src/webview/configPage/ConfigPageApp.tsx)、[envManager.ts](../src/envManager.ts) |
+| AI 对话、助手启用名单 | [aiChatInvoker.ts](../src/aiChatInvoker.ts)、[agentTools.ts](../src/aiCli/agentTools.ts) |
+| 技能市场、MCP 和工作区技能 | [skillMarketplaceProvider.ts](../src/skillMarketplaceProvider.ts)、[skillMarketplace/](../src/skillMarketplace/)、[bundledSkillManager.ts](../src/bundledSkillManager.ts) |
+| 仿真配置、预填参数、回放 | [simSettingsEditorProvider.ts](../src/simSettingsEditorProvider.ts)、[prefillParamsViewProvider.ts](../src/prefillParamsViewProvider.ts)、[replayWebviewProvider.ts](../src/replayWebviewProvider.ts) |
+| 结构化数据、文献、分析状态 | [structuredDataViewer.ts](../src/structuredDataViewer.ts)、[literatureIndexViewer.ts](../src/literatureIndexViewer.ts)、[analysisHarnessStatusViewer.ts](../src/analysisHarnessStatusViewer.ts) |
 
-### 1. 项目结构视图 (ProjectStructureProvider)
+运行时技能由后端注册，工作区自定义技能位于 `custom/skills/`。对话助手使用的技能安装在 `.claude/skills/`。排查技能未加载时，先核对安装目标、工作区目录和对应的注册或启用状态。
 
-**文件**: `src/projectStructureProvider.ts`
+## Agent 网关
 
-提供左侧树视图，展示工作区文件结构：
+### 选择供应商与恢复直连
 
-- **研究话题 (Topic)** - TOPIC.md 文件
-- **假设 (Hypotheses)** - hypothesis_xxx/ 目录
-- **实验 (Experiments)** - experiment_xxx/ 目录
-- **论文 (Papers)** - papers/ 目录
+- `aiSocialScientist.openClaudeCodeConfig` 打开供应商页。若所有助手均已停用，页面会先打开工具管理。`aiSocialScientist.switchGatewayProvider` 打开命令面板中的供应商列表。
+- [providerSetup.ts](../src/aiCli/providerSetup.ts) 的 `needsTranslation` 判断所选接口是否需要转换。设置页、命令面板和宿主共用这项判断。官方订阅直接连接。Claude Code 使用 OpenAI 兼容接口、Codex 使用 Chat Completions 时需要转换。
+- [aiCliGatewayManager.ts](../src/services/aiCliGatewayManager.ts) 串行处理代理开关、供应商切换和导入。`changeRoute` 保存原直连选择，`applyGatewayChange` 在写入失败时回滚。启动时分别恢复两个助手，避免一个配置文件异常阻断另一个助手。
+- [Claude Code](../src/services/claudeCodeSettings.ts) 和 [Codex](../src/services/codexSettings.ts) 分别记录原配置及代理写入值。关闭代理只还原仍由当前连接管理的字段，保留外部切换和后续编辑。Codex 按 TOML 语法节点定位配置，跳过其他表和注释。读取失败时保留备份，修复文件后可重试。
+- 供应商元数据和密钥分别保存在扩展全局状态与 SecretStorage。仿真连接使用工作区 `.env`。测试登录和切换时使用独立用户目录及模拟凭据，核对 Codex 的 `auth.json`、Claude 的其他设置及用户手动修改的配置。
 
-支持特性：
-- 拖放操作（文件拖入 papers/ 目录）
-- 上下文菜单操作
-- 自动刷新
-- 实验状态概览显示
-- 自定义模块扫描和测试
+### 请求与费用
 
-### 2. 配置页面 (ConfigPageViewProvider)
+[aiCliGateway.ts](../src/services/aiCliGateway.ts) 负责本地转发和流式响应。遇到请求中断，先查看 `AI CLI Gateway` 输出通道和最近请求路径，核对状态码、重试和首个事件。已经向客户端转发的流不能重放。
 
-**文件**: `src/configPageViewProvider.ts`, `src/webview/configPage/`, `src/services/claudeCodeSettings.ts`
+1. [sessionUsage.ts](../src/services/sessionUsage.ts) 按助手读取本地增量。Codex 跳过本地网关已记录的会话，Antigravity 使用插件新开会话的状态栏计数。
+2. [gatewayUsageTracker.ts](../src/services/gatewayUsageTracker.ts) 匹配代理和 Claude 会话记录。会话补齐 Token 时保留原请求的计费时间、来源和上报金额。[gatewayUsageHistory.ts](../src/services/gatewayUsageHistory.ts) 保存最近 10,000 条明细及当月预算所需的汇总。
+3. [gatewayRemotePricing.ts](../src/services/gatewayRemotePricing.ts) 读取参考价。[gatewayUsageSummary.ts](../src/shared/gatewayUsageSummary.ts) 按请求来源分别核算美元和人民币。缺失的人民币单价保持未知，上游明确上报的零费用仍计入均价。[gatewayBudget.ts](../src/shared/gatewayBudget.ts) 在对账完成后只统计美元费用。
 
-统一配置页（单页 Webview），配置写入工作区 `.env`；Claude Code 写入 `~/.claude/settings.json`：
-
-| 区域             | 说明                                                                                   |
-| ---------------- | -------------------------------------------------------------------------------------- |
-| **配置向导**     | 选择连接方式 → 验证模型 → 保存 `.env` → 启动服务。缺少 `TOPIC.md` 时可先初始化项目。 |
-| **全部设置 Tab** | 专用模型、Python、文献 MCP、Claude / Codex 供应商与网关路由                            |
-| **概览卡片**     | 后端状态、配置验证汇总、Claude / Codex 状态；点击可跳转并触发验证                      |
-| **页头操作**     | 用量与预算、使用推荐配置、保存、打开向导和恢复默认                                        |
-
-Webview 主要组件：
-
-```
-webview/configPage/             # 关键组件（完整清单见目录）
-├── ConfigPageApp.tsx           # 主页面与向导步骤
-├── ConfigSetupWizard.tsx       # 配置向导与分步提示
-├── ConfigStatusDashboard.tsx   # 配置状态面板
-├── ConfigReadinessOverview.tsx # 配置就绪度概览
-├── DefaultLlmConfigCard.tsx    # 默认仿真 LLM 配置卡片
-├── ThinkingSelect.tsx          # 推理开关 on/off 与推理力度选择
-├── AiCliConfigSection.tsx      # Claude / Codex 供应商与网关
-├── AiCliProviderGroup.tsx      # 供应商分组
-├── AiCliProviderEditor.tsx     # 供应商编辑器
-├── ClaudeCodeConfigSection.tsx # Claude Code 高级配置
-├── CodexDeviceLoginPanel.tsx   # Codex 设备登录面板
-├── EasyPaperConfigSection.tsx  # EasyPaper LLM / VLM 配置
-├── LiteratureConfigSection.tsx # 文献 MCP 配置
-├── AdvancedConfigSection.tsx   # 专用模型 / Python / 文献 MCP
-├── WebConfigImportPanel.tsx    # Web 配置导入确认
-├── GatewayUsagePanel.tsx       # Gateway 用量面板（图表 / 趋势卡片）
-├── ProviderUsageCard.tsx       # 供应商余额 / 额度卡片
-├── ValidationAction.tsx        # 验证按钮
-├── advancedValidation.ts       # 指纹与状态色
-├── claudeCodeTypes.ts          # Claude 配置类型
-└── ConfigPageErrorBoundary.tsx # 运行时错误边界
-```
-
-**验证策略**：修改配置约 1.5 秒后自动验证该项；概览卡片点击可验证全部；已验证且配置未变则不重复请求 API。
-
-**Claude Code 入口**：命令 `aiSocialScientist.openClaudeCodeConfig` 打开本页并定位到 Claude / Codex 区域。
-
-### 3. 快速入门（Walkthrough）
-
-侧栏「⋯ → 打开快速入门」和命令面板共用 `aiSocialScientist.openWalkthrough`。
-步骤顺序和完成事件在 `package.json` 的 `contributes.walkthroughs` 中维护。
-标题和操作链接使用 `package.nls*.json`，中英文正文放在 `resources/walkthrough/{zh-CN,en}/`。
-新增步骤后，运行 `npm run docs:check-assets` 并测试每个命令链接。
-
-### 4. 后端管理器 (BackendManager)
-
-**文件**: `src/services/backendManager.ts`
-
-管理 FastAPI 后端进程的生命周期：
-
-- 启动/停止/重启后端服务
-- 动态端口分配
-- 健康检查（每 10 秒）
-- 进程 PID 管理
-- 状态栏显示 Backend 端口、Gateway 路由与 LLM 验证状态
-- 日志输出到 ``AI Social Scientist Backend`` 输出通道（主通道 ``AI Social Scientist`` 承载其余子系统日志）
-- **激活阶段**使用 `loadConfig({ fast: true })`，避免在 `activate()` 中同步执行 `uv`/Python 全量探测（Coder 大工作区下会卡住扩展激活）；完整探测在 `start()` 前执行
-
-#### 端口与状态检测逻辑
-
-- **端口来源**：工作区 `.env` 的 `BACKEND_PORT`
-- **插件启动后端**：若 `BACKEND_PORT` 可用就使用；若被占用则自动分配可用端口，并写回 `.env`
-- **手动启动后端**：插件不会扫描端口；只会按 `.env` 的 `BACKEND_PORT` 进行 `/health` 检测与连接
-- **通知去重**：配置页内「保存并启动后端」使用静默启动，仅在 Webview 内提示；命令面板/状态栏启动则显示单条 Toast
-
-#### 后端状态查询
-
-- `aiSocialScientist.backendStatusMenu`：状态栏菜单（启动/停止/日志/配置）
-- `aiSocialScientist.getBackendStatus`：返回结构化状态对象（Webview/配置页数据源）
-
-### 5. 技能市场 (SkillMarketplaceProvider)
-
-**文件**: `src/skillMarketplaceProvider.ts`, `src/webview/skillMarketplace/`
-
-管理 Agent 技能和 Claude 技能：
-
-- **Agent 运行时** - 后端注册表（`built-in` / `env` / `custom`），工作区自定义装到 `custom/skills`；安装后会扫描注册
-- **Claude 目录** - 安装到 `.claude/skills`；可用开关控制是否加载（关闭不删文件）
-- 支持从 GitHub/GitLab/Gitee 仓库安装
-- Agent 运行时技能按需被模型选择，无手动启停；内置行为技能以 `daily-guidance` 为主
-- 内置 Claude 模板可同步到工作区
-
-### 6. 可视化查看器
-
-| 查看器                   | 文件                             | 功能                             |
-| ------------------------ | -------------------------------- | -------------------------------- |
-| JSON Viewer              | `jsonViewer.ts`                  | JSON / JSONL 树、搜索、分批展开与复制   |
-| YAML Viewer              | `yamlViewer.ts`                  | 语法高亮、复制内容、转换为 JSON  |
-| Steps Viewer             | `stepsViewer.ts`                 | 时间线视图、编辑保存             |
-| PID Status Viewer        | `pidStatusViewer.ts`             | 实验状态监控、自动刷新           |
-| Literature Index Viewer  | `literatureIndexViewer.ts`       | 文献列表、搜索、批量操作         |
-| CSV Viewer               | `csvViewer.ts`                   | CSV / TSV 分页、跨页搜索、列排序与复制 |
-| Paper Review Viewer      | `paperReviewViewer.ts`           | 论文评审轮次 / 审稿人 / 元评审   |
-| Paper Artifact Viewer    | `paperArtifactViewer.ts`         | 论文产物（paper.json 等）可视化  |
-| Analysis Harness Viewer  | `analysisHarnessStatusViewer.ts` | 分析 harness 阶段状态            |
-
-### 7. API 客户端 (ApiClient)
-
-**文件**: `src/apiClient.ts`
-
-处理与 FastAPI 后端的 HTTP 通信：
-
-- 支持 SSE 流式响应
-- 错误处理
-- 连接状态管理
-
-## 工作区分享包
-
-导出/导入的完整设计（选择分层、清单与 hash、排除规则、symlink、限额、导入 staging + rename）见
-[`workspace-share-design.md`](./workspace-share-design.md)。实现位于
-`src/services/workspace{Export,Import}Manager.ts`、`workspaceExportManifest.ts`、`workspaceArchiveIo.ts`。
-
-## 后端开发
-
-### 后端项目位置
-
-后端代码位于 `packages/agentsociety2/agentsociety2/backend/`：
-
-```
-backend/
-├── app.py              # FastAPI 应用主入口
-├── run.py              # 启动脚本
-├── routers/            # API 路由
-│   ├── agent_skills.py # Agent Skills 管理
-│   ├── custom.py       # 自定义模块管理
-│   ├── experiments.py  # 实验数据接口
-│   ├── modules.py      # 模块信息接口
-│   ├── prefill_params.py # 预填充参数
-│   └── replay.py       # 回放数据接口
-└── services/           # 服务层
-```
-
-### 启动后端服务
-
-```bash
-cd packages/agentsociety2
-uv run python -m agentsociety2.backend.run
-```
-
-服务启动后：
-- 默认地址：`http://localhost:8001`
-- API 文档：`http://localhost:8001/docs`
-- ReDoc：`http://localhost:8001/redoc`
-
-### 主要 API 端点
-
-#### 基础接口
-| 端点      | 方法 | 说明             |
-| --------- | ---- | ---------------- |
-| `/health` | GET  | 健康检查         |
-| `/docs`   | GET  | Swagger API 文档 |
-
-#### Agent Skills 接口 (`/api/v1/agent-skills`)
-| 端点               | 方法 | 说明                  |
-| ------------------ | ---- | --------------------- |
-| `/list`            | GET  | 列出所有 Agent Skills |
-| `/scan`            | POST | 扫描自定义 Skill      |
-| `/import`          | POST | 从路径导入 Skill      |
-| `/create`          | POST | 创建新 Skill          |
-| `/upload`          | POST | 上传 zip 包导入 Skill |
-| `/{skill_id}/info` | GET  | 获取 Skill 详情       |
-
-#### 模块接口 (`/api/v1/modules`)
-| 端点                  | 方法 | 说明                       |
-| --------------------- | ---- | -------------------------- |
-| `/agent_classes`      | GET  | 获取所有 Agent 类          |
-| `/env_module_classes` | GET  | 获取所有环境模块类         |
-| `/all`                | GET  | 获取所有模块（一次性返回） |
-
-#### 预填充参数接口 (`/api/v1/prefill-params`)
-| 端点                         | 方法 | 说明                   |
-| ---------------------------- | ---- | ---------------------- |
-| `/`                          | GET  | 获取全局预填充参数     |
-| `/{class_kind}/{class_name}` | GET  | 获取特定类的预填充参数 |
-
-#### 实验数据接口 (`/api/v1/experiments`)
-| 端点                                                | 方法 | 说明                              |
-| --------------------------------------------------- | ---- | --------------------------------- |
-| `/{hypothesis_id}/{experiment_id}/info`             | GET  | 获取实验信息                      |
-| `/{hypothesis_id}/{experiment_id}/artifacts`        | GET  | 获取产出文件列表                  |
-| `/{hypothesis_id}/{experiment_id}/artifacts/{name}` | GET  | 获取产出文件内容                  |
-| `/{hypothesis_id}/{experiment_id}/log`              | GET  | 获取实验日志（`?tail=N` 截取末尾） |
-
-#### 回放数据接口 (`/api/v1/replay`)
-| 端点                                                          | 方法 | 说明                   |
-| ------------------------------------------------------------- | ---- | ---------------------- |
-| `/{hypothesis_id}/{experiment_id}/info`                       | GET  | 获取实验基本信息       |
-| `/{hypothesis_id}/{experiment_id}/datasets`                   | GET  | 列出回放数据集         |
-| `/{hypothesis_id}/{experiment_id}/datasets/{dataset_id}`      | GET  | 获取数据集元信息       |
-| `/{hypothesis_id}/{experiment_id}/datasets/{dataset_id}/rows` | GET  | 获取数据集行数据       |
-| `/{hypothesis_id}/{experiment_id}/panel-schema`               | GET  | 获取面板 Schema        |
-| `/{hypothesis_id}/{experiment_id}/steps/{step}/bundle`        | GET  | 获取指定步骤的数据包   |
-| `/{hypothesis_id}/{experiment_id}/timeline`                   | GET  | 获取时间线数据         |
-| `/{hypothesis_id}/{experiment_id}/agents/profiles`            | GET  | 获取 Agent 档案列表    |
-
-#### 自定义模块接口 (`/api/v1/custom`)
-| 端点       | 方法 | 说明                                   |
-| ---------- | ---- | -------------------------------------- |
-| `/scan`    | POST | 扫描自定义模块                         |
-| `/clean`   | POST | 清理自定义模块配置                     |
-| `/test`    | POST | 测试自定义模块                         |
-| `/list`    | GET  | 列出已注册的自定义模块                 |
-| `/status`  | GET  | 获取自定义模块状态                     |
-| `/classes` | GET  | 列出可用 Agent / 环境模块类             |
-| `/rescan`  | POST | 清除内存缓存并重新扫描自定义模块       |
+`aiSocialScientist.showGatewayUsage` 打开用量页。复测时使用同名模型、不同上游、跨日补录和价格接口离线的样本，核对请求明细、趋势图、计划调用和预算提醒。
 
 ## React Webview 开发
 
-### 技术栈
+页面用 React、Ant Design 和 TypeScript 编写。[共享组件](../src/webview/components/)、[主题](../src/webview/theme.ts) 与[语言资源](../src/webview/i18n/)在各入口间复用。新增页面时同时注册 webpack 入口和宿主加载路径，核对 VSIX 内的脚本和静态资源。
 
-- React 19
-- Ant Design 6
-- @ant-design/x-markdown
-- TypeScript
-- Webpack
+页面通过 `vscode.postMessage` 发送明确的操作名，宿主在 `onDidReceiveMessage` 中分发。文件访问、凭据和后端请求由宿主处理。例如配置页发送 `openBackendDocs`，宿主执行 `aiSocialScientist.openApiDocs`。接收异步结果时要核对当前选择，避免过期响应覆盖新配置。组件卸载时移除消息监听器。
 
-### 与扩展通信
+使用 `useVscodeTheme` 提供的调色板。复查浅色、深色、高对比度、窄栏和长标签。配置表单还需检查分页、切换助手和查询失败后草稿是否保留。
 
-**发送消息到扩展：**
+## 后端开发
 
-```tsx
-vscode.postMessage({
-  command: 'openCommand',
-  commandId: 'aiSocialScientist.openConfigPage'
-});
-```
+[backendManager.ts](../src/services/backendManager.ts) 管理进程、健康检查和状态栏，[apiClient.ts](../src/apiClient.ts) 负责 HTTP 通信。排查连接时先检查当前工作区 `.env` 中的 `BACKEND_HOST` 和 `BACKEND_PORT`，再查看 `AI Social Scientist Backend` 输出通道。
 
-**接收扩展的消息：**
+- 从扩展启动后端时，端口占用可能触发重新分配。手动启动的服务要与工作区配置一致，可通过 `/health` 确认。
+- 状态栏使用 `aiSocialScientist.backendStatusMenu`，程序调用 `aiSocialScientist.getBackendStatus` 可获取结构化状态。
+- 配置页的 **打开 API 文档** 通过宿主解析可访问的地址。远程环境需要保留端口映射后的路径前缀。
 
-```tsx
-React.useEffect(() => {
-  const handleMessage = (event: MessageEvent) => {
-    const message = event.data;
-    switch (message.command) {
-      case 'initialConfig':
-        // 处理消息
-        break;
-    }
-  };
-  
-  window.addEventListener('message', handleMessage);
-  return () => window.removeEventListener('message', handleMessage);
-}, []);
-```
+从仓库根目录启动独立服务可运行 `uv run --package agentsociety2 python -m agentsociety2.backend.run`。默认地址为 `http://127.0.0.1:8001`。接口和示例见[后端 HTTP 文档](../../packages/agentsociety2/docs/api/http.rst)，当前服务的接口以 `/docs` 为准。修改接口后在仓库根目录执行 `make check-api-types`。
 
-### 主题适配
+## 工作区分享包
 
-使用 `useVscodeTheme` Hook 适配 VSCode 主题：
+[workspaceExportManifest.ts](../src/services/workspaceExportManifest.ts) 定义清单格式、选择分组与排除规则。[workspaceArchiveIo.ts](../src/services/workspaceArchiveIo.ts) 通过 Python 子进程处理 ZIP，使用扩展解析到的解释器。
 
-```tsx
-import { useVscodeTheme } from '../theme';
-
-const { isDark, palette, themeConfig } = useVscodeTheme();
-
-// 使用主题颜色
-<div style={{
-  background: palette.editorBackground,
-  color: palette.editorForeground,
-  border: `1px solid ${palette.panelBorder}`,
-}}>
-  {/* 内容 */}
-</div>
-```
-
-### 可用主题颜色
-
-| 变量                    | 说明         |
-| ----------------------- | ------------ |
-| `editorBackground`      | 编辑器背景色 |
-| `editorForeground`      | 编辑器前景色 |
-| `panelBorder`           | 面板边框色   |
-| `linkForeground`        | 链接颜色     |
-| `descriptionForeground` | 描述文字颜色 |
-| `successForeground`     | 成功状态颜色 |
-| `errorForeground`       | 错误状态颜色 |
+1. [导出](../src/services/workspaceExportManager.ts) 默认选择研究内容和助手配置。其他顶层文件及外部会话记录需单独选择。导出会排除 `.env`、常见凭据文件、本机 IDE 状态和依赖目录。分享前仍需检查研究数据和会话内容。符号链接只复制允许范围内的目标内容，并跳过循环。
+2. `_agentsociety/export-manifest.json` 记录 `contentHash`。计算时按相对路径和文件 SHA-256 生成排序后的清单，再对清单求 SHA-256。目录、清单本身和 `_agentsociety/SHARE.md` 不参与计算。哈希可用于检查内容一致性，不能证明来源。
+3. [导入](../src/services/workspaceImportManager.ts) 先读取清单并要求目标目录不存在。解压到同一父目录的临时目录后，再核对工作区名、清单和文件哈希，过滤排除项并移除分享元数据。成功后重命名到目标路径，失败或取消时清理临时目录。
+4. 归档限制为 100,000 个条目、单文件 4 GiB、总解压大小 8 GiB，预检清单上限 1 MiB。拒绝越界路径、加密条目和损坏的 ZIP。导入时不执行包内脚本，也不安装依赖。
 
 ## 打包发布
 
-### 本地检查与打包
-
 ```bash
-npm ci
-npm run check            # lint + test:gateway（含类型检查）+ bundle
-npm run package          # 产出 ai-social-scientist.vsix
-# 或一步完成：
 npm run package:check
-```
-
-本地安装：
-
-```bash
 code --install-extension ai-social-scientist.vsix
-# 或在 Cursor / 远程窗口中：Extensions → Install from VSIX…
 ```
 
-仓库根目录也可用：`make package-extension`（等同 `npm run package:check`）。
+`npm run package` 会执行预发布构建。安装后运行 **Developer: Reload Window**，在目标环境检查命令、快速入门和 Webview。打包范围见 [`.vscodeignore`](../.vscodeignore)。
 
-许可证与归属文件 `LICENSE`、`NOTICE`、`README.md` 会随 VSIX 一并打包；`docs/`、`test/`、`scripts/`、`.nvmrc` 等不会进入包。
-
-### README 与远程演示素材
-
-Marketplace 要求 README 图片最终解析为 HTTPS 地址。`package.json` 中的 `vsce.baseImagesUrl` / `baseContentUrl` 会把相对路径改写到公开 GitHub 镜像的 `main/extension/`：
-
-- 七阶段架构图和 AI Social Scientist 主演示直接显示在 README。
-- `resources/readme/` 中保留的长动图通过 `.vscodeignore` 排除出 VSIX；入门指南中仍使用的短动图随扩展提供。
-- 工作区初始化和 Gateway 等辅助长动图以链接形式按需打开。
-
-**必须先把这些素材推送到公开 GitHub `main`，再构建或发布 Marketplace 版本。** 否则已打包 README 中的远程图片地址会暂时显示为破图。
-
-### 正式发版（GitHub Release）
-
-扩展**不单独**走 `vsce publish` 上架 Marketplace。正式发布与 Python SDK 共用标签流程（见仓库根 [CONTRIBUTING.md](../../CONTRIBUTING.md)）：
-
-1.  bump `extension/package.json` 的 `version`
-2. 在根 [CHANGELOG.md](../../CHANGELOG.md) 追加 `**extension**` 条目（本目录 [CHANGELOG.md](../CHANGELOG.md) 仅为入口说明）
-3. 打标签 `agentsociety2-vX.Y.Z` 并推送
-4. `agentsociety2-publish` workflow 构建 VSIX 并挂到 GitHub Release
-
-## 代码规范
-
-### Linting
-
-```bash
-npm run lint
-```
-
-### 注释规范
-
-文件头部注释格式：
-
-```typescript
-/**
- * 模块说明
- *
- * 关联文件：
- * - @extension/src/xxx.ts - 说明
- *
- * 后端API：
- * - @packages/agentsociety2/agentsociety2/backend/xxx.py - 说明
- */
-```
-
-函数注释格式：
-
-```typescript
-/**
- * 函数说明
- * @param param1 参数说明
- * @returns 返回值说明
- */
-```
-
-### 命名约定
-
-- 文件名：小写驼峰 (`configPageViewProvider.ts`)
-- 类名：大写驼峰 (`ConfigPageViewProvider`)
-- 接口名：大写驼峰，可带 `I` 前缀
-- 常量：全大写下划线 (`DEFAULT_VALUES`)
-- 私有成员：下划线前缀 (`_panel`)
-
-## 参考资料
-
-- [VSCode Extension API](https://code.visualstudio.com/api)
-- [VSCode Extension Samples](https://github.com/Microsoft/vscode-extension-samples)
-- [React Documentation](https://react.dev/)
-- [Ant Design Documentation](https://ant.design/)
-- [Ant Design X Documentation](https://x.ant.design/)
-- [FastAPI Documentation](https://fastapi.tiangolo.com/)
-- [AgentSociety2 Documentation](../../packages/agentsociety2/README.md)
-
-## 教程图片与历史链接
-
-已发布的插件 1.8.1 中，初始化教程链接到 GitHub `main` 上的 `resources/walkthrough/images/gif/init-01-workspace.gif` 至 `init-04-cli-finish.gif`。这四个文件用于维持旧版教程链接，当前教程使用合并后的 `resources/readme/research-workspace.gif`。资源检查脚本会确认四个兼容文件存在；`.vscodeignore` 将它们排除在新 VSIX 外。
-
-清理图片时同时检查当前仓库、生成页面、插件资源清单和已发布版本中的外部链接。当前页面没有引用，只能说明当前版本没有使用，不能据此判定历史外链可以删除。
+日常维护记录在根目录 [CHANGELOG.md](../../CHANGELOG.md) 的 `Unreleased`。正式发布时再按[贡献指南](../../CONTRIBUTING.md#changelog-and-versions)核对版本、标签和发布产物。

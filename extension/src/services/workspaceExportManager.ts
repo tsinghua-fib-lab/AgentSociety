@@ -11,6 +11,8 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { localize } from '../i18n';
+import { CLAUDE_SETTINGS_DIR } from './claudeCodeSettings';
+import { resolveCodexHome } from './codexSettings';
 import { getMainOutputChannel } from '../shared/outputChannels';
 import { resolveAgentsocietyPython } from './agentsocietyPythonResolver';
 import {
@@ -908,7 +910,7 @@ export class WorkspaceExportManager implements vscode.Disposable {
 
   private getClaudeConversationCandidate(workspacePath: string): ExportCandidate | null {
     const encodedWorkspacePath = this.encodeClaudeProjectPath(workspacePath);
-    const conversationPath = path.join(os.homedir(), '.claude', 'projects', encodedWorkspacePath);
+    const conversationPath = path.join(CLAUDE_SETTINGS_DIR, 'projects', encodedWorkspacePath);
     if (!fs.existsSync(conversationPath)) {
       return null;
     }
@@ -933,7 +935,7 @@ export class WorkspaceExportManager implements vscode.Disposable {
   }
 
   private getClaudeHistoryCandidate(): ExportCandidate | null {
-    const historyPath = path.join(os.homedir(), '.claude', 'history.jsonl');
+    const historyPath = path.join(CLAUDE_SETTINGS_DIR, 'history.jsonl');
     if (!fs.existsSync(historyPath)) {
       return null;
     }
@@ -953,7 +955,7 @@ export class WorkspaceExportManager implements vscode.Disposable {
   }
 
   private getCodexCandidate(workspacePath: string): ExportCandidate | null {
-    const codexRoot = path.join(os.homedir(), '.codex');
+    const codexRoot = resolveCodexHome();
     if (!fs.existsSync(codexRoot)) {
       return null;
     }

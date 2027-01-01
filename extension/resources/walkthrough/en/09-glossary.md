@@ -13,7 +13,8 @@ Quick index: [A](#a) · [B-C](#b-c) · [D-E](#d-e) · [F-I](#f-i) · [L-M](#l-m)
 | **AgentSociety²** | An LLM-native agentic research framework for turning social science questions into runnable and inspectable computational experiments. |
 | **AGENTS.md** | Project instructions for general coding assistants, including structure, commands, and collaboration conventions. |
 | **AI Chat** | The extension's chat entry point for asking research questions, generating configs, checking results, or operating on the project. |
-| **AI CLI Gateway** | A built-in local proxy gateway that routes Claude Code and Codex CLI requests through third-party providers. |
+| **Agent gateway** | Manage assistant sign-in, API providers and usage. Claude Code and Codex can optionally route API requests through a local proxy. |
+| **Antigravity CLI** | Google's command-line assistant. Sign in with Google or start a separate chat billed to a Gemini API key. |
 | **AI Social Scientist** | The VS Code extension and research workbench for project management, configuration, skills, replay, and Quick Start; also the agentic research role that coordinates literature, hypotheses, experiment design, simulation, analysis, and manuscript drafting (earlier material may call the role a Silicon Scientist). |
 | **API Base** | The service endpoint for model calls, such as `https://api.openai.com/v1`. |
 | **API Key** | The secret key used to call a model provider. Keep it local and do not commit it to a public repository. |

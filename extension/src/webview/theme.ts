@@ -3,9 +3,41 @@ import { theme } from 'antd';
 import type { ThemeConfig } from 'antd';
 import './webview.css';
 
+export const isAccent = (value: string) => /^#[a-f0-9]{6}$/i.test(value);
+
+export function previewTheme(value: string): void {
+  if (isAccent(value)) {
+    const rgb = [1, 3, 5].map(i => Number.parseInt(value.slice(i, i + 2), 16));
+    const mix = (target: number, ratio: number) => rgb.map(n => Math.round(n + (target - n) * ratio));
+    const style = document.documentElement.style;
+    // Keep the chosen hue while making links and button labels legible in both editor modes.
+    for (const mode of ['light', 'dark']) {
+      const dark = mode === 'dark';
+      const set = (key: string, channels: number[]) => style.setProperty('--as-' + mode + '-' + key,
+        '#' + channels.map(n => n.toString(16).padStart(2, '0')).join(''));
+      let amount = 0;
+      for (; amount < 100; amount += 2) {
+        const linear = mix(dark ? 255 : 0, amount / 100).map(n =>
+          n <= 10 ? n / 3294.6 : ((n / 255 + 0.055) / 1.055) ** 2.4);
+        const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+        if (dark ? luminance >= 0.42 : luminance <= 0.12) { break; }
+      }
+      set('primary', mix(dark ? 255 : 0, amount / 100));
+      set('hover', mix(dark ? 255 : 0, Math.min(1, amount / 100 + 0.14)));
+      set('paper', mix(dark ? 20 : 249, 0.97));
+      set('surface', mix(dark ? 32 : 255, dark ? 0.96 : 1));
+      set('subtle', mix(dark ? 42 : 245, 0.94));
+      set('line', mix(dark ? 68 : 220, 0.92));
+      set('selection', mix(dark ? 45 : 248, dark ? 0.82 : 0.89));
+    }
+  }
+  document.body.dataset.asTheme = value;
+}
+
+if (document.body?.dataset.asTheme) { previewTheme(document.body.dataset.asTheme); }
 window.addEventListener('message', ({ data }) => {
   if (data?.type === 'extensionThemeChanged' && document.body.dataset.asTheme !== data.theme) {
-    document.body.dataset.asTheme = data.theme;
+    previewTheme(data.theme);
   }
 });
 

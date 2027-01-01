@@ -30,6 +30,7 @@ import { SimSettingsEditorProvider } from './simSettingsEditorProvider';
 import { InitConfigEditorProvider } from './initConfigEditorProvider';
 import { PrefillParamsViewProvider } from './prefillParamsViewProvider';
 import { ReplayWebviewProvider } from './replayWebviewProvider';
+import { configureAgentDirectory } from './services/agentTerminal';
 import { ConfigPageViewProvider } from './configPageViewProvider';
 import { ONBOARDING_KEYS } from './onboardingState';
 import { registerSkillSnapshotCommands } from './skillSnapshotCommands';
@@ -83,6 +84,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 function activateExtension(context: vscode.ExtensionContext) {
   console.log(localize('extension.activate'));
+  configureAgentDirectory(context.globalStorageUri.fsPath, context.extensionPath);
 
   const migratedLegacyKeys = migrateLegacySettingsToEnv();
   if (migratedLegacyKeys.length > 0) {
@@ -164,7 +166,10 @@ function activateExtension(context: vscode.ExtensionContext) {
   const apiClient = new ApiClient(backend);
 
   // Initialize AI Chat invoker
-  const aiChatInvoker = new AIChatInvoker();
+  const aiChatInvoker = new AIChatInvoker(context.globalState, () => {
+    ConfigPageViewProvider.createOrShow(context, vscode.ViewColumn.Beside);
+    ConfigPageViewProvider.currentPanel?.navigateToAdvancedTab('agents');
+  });
 
   // ========== 初始化项目结构树视图（支持拖拽） ==========
   // ProjectStructureProvider 提供左侧树视图，展示工作区文件结构
@@ -422,6 +427,11 @@ function activateExtension(context: vscode.ExtensionContext) {
     }
   );
 
+  const openAntigravityChatCommand = vscode.commands.registerCommand(
+    'aiSocialScientist.openAntigravityChat',
+    () => aiChatInvoker.invokeChat('antigravity')
+  );
+
   // Select AI Chat provider command
   const selectAiChatCommand = vscode.commands.registerCommand(
     'aiSocialScientist.selectAiChat',
@@ -675,6 +685,11 @@ function activateExtension(context: vscode.ExtensionContext) {
       return status;
     }
   );
+
+  context.subscriptions.push(vscode.commands.registerCommand(
+    'aiSocialScientist.switchGatewayProvider',
+    () => ConfigPageViewProvider.pickGatewayProvider(context.globalState)
+  ));
 
   const showGatewayUsageCommand = vscode.commands.registerCommand(
     'aiSocialScientist.showGatewayUsage',
@@ -1140,6 +1155,7 @@ function activateExtension(context: vscode.ExtensionContext) {
     openHtmlReportCommand,
     openTreeFileInEditorCommand,
     openChatCommand,
+    openAntigravityChatCommand,
     selectAiChatCommand,
     startBackendCommand,
     stopBackendCommand,

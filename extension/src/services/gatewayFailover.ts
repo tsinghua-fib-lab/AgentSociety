@@ -1,8 +1,10 @@
+import { MAX_BACKUPS } from '../aiCli/providerAuth';
+import { upstreamId } from './gatewayRoutes';
 import type { AiCliGatewayUpstream } from './aiCliGatewayUpstream';
 
 export const FAILOVER_FAILURE_THRESHOLD = 3;
 export const FAILOVER_COOLDOWN_MS = 60_000;
-export const FAILOVER_MAX_ATTEMPTS = 6;
+export const FAILOVER_MAX_ATTEMPTS = 1 + MAX_BACKUPS;
 
 export type CircuitBreakerState = {
   consecutiveFailures: number;
@@ -14,7 +16,8 @@ export type CircuitBreakerState = {
 };
 
 export function shouldFailoverHttpStatus(status: number): boolean {
-  return status === 0 || status === 408 || status === 429 || status >= 500;
+  // A refusal, quota or rate limit is final. Never retry it with a different key.
+  return status === 0 || status === 408 || (status >= 500 && status < 600);
 }
 
 export function isCircuitOpen(state: CircuitBreakerState | undefined, now = Date.now()): boolean {
@@ -40,16 +43,17 @@ export function isHalfOpen(state: CircuitBreakerState | undefined, now = Date.no
 
 export function recordUpstreamFailure(
   map: Map<string, CircuitBreakerState>,
-  baseUrl: string,
-  now = Date.now()
+  id: string,
+  now = Date.now(),
+  retryMs?: number
 ): void {
-  const key = baseUrl.trim();
+  const key = id;
   const prev = map.get(key) ?? { consecutiveFailures: 0, openUntil: 0 };
-  if (prev.halfOpen) {
+  if (prev.halfOpen || retryMs) {
     // 半开试探失败:立即重新熔断(无需再数满阈值)。
     map.set(key, {
       consecutiveFailures: Math.max(prev.consecutiveFailures, FAILOVER_FAILURE_THRESHOLD),
-      openUntil: now + FAILOVER_COOLDOWN_MS,
+      openUntil: now + (retryMs ?? FAILOVER_COOLDOWN_MS),
       halfOpen: false,
     });
     return;
@@ -62,8 +66,8 @@ export function recordUpstreamFailure(
   map.set(key, { consecutiveFailures, openUntil });
 }
 
-export function recordUpstreamSuccess(map: Map<string, CircuitBreakerState>, baseUrl: string): void {
-  map.delete(baseUrl.trim());
+export function recordUpstreamSuccess(map: Map<string, CircuitBreakerState>, id: string): void {
+  map.delete(id);
 }
 
 export type CircuitBreakerHealth = 'healthy' | 'degraded' | 'unhealthy';
@@ -80,25 +84,14 @@ export function upstreamHealth(state: CircuitBreakerState | undefined): CircuitB
 
 export function buildFailoverUpstreamOrder(
   upstreams: AiCliGatewayUpstream[],
-  activeBaseUrl: string
+  preferredId: string
 ): AiCliGatewayUpstream[] {
-  const active = activeBaseUrl.trim();
-  const seen = new Set<string>();
-  const ordered: AiCliGatewayUpstream[] = [];
-  for (const u of upstreams) {
-    const key = `${u.baseUrl.trim()}|${u.apiKey.trim()}`;
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    if (u.baseUrl.trim() === active) {
-      ordered.unshift(u);
-    } else {
-      ordered.push(u);
-    }
+  const unique = new Map<string, AiCliGatewayUpstream>();
+  for (const candidate of upstreams) {
+    const id = upstreamId(candidate);
+    if (!unique.has(id)) { unique.set(id, candidate); }
   }
-  if (ordered.length === 0 && upstreams.length > 0) {
-    return upstreams;
-  }
-  return ordered;
+  const first = unique.get(preferredId);
+  unique.delete(preferredId);
+  return first ? [first, ...unique.values()] : [...unique.values()];
 }

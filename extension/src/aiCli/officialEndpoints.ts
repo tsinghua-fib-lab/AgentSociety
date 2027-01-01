@@ -1,23 +1,24 @@
-export const OFFICIAL_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-export const OFFICIAL_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+import { findPresetByUrl } from './providerPresets';
+import {
+  normalizeProviderBaseUrl, OFFICIAL_ANTHROPIC_BASE_URL, OFFICIAL_OPENAI_BASE_URL, type AiCliApiKind,
+} from './providerBaseUrl';
 
-export type AiCliApiKind = 'anthropic' | 'openai';
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, '');
-}
+export { GEMINI_BASE_URL, OFFICIAL_ANTHROPIC_BASE_URL, OFFICIAL_OPENAI_BASE_URL, type AiCliApiKind } from './providerBaseUrl';
 
 const OPENAI_COMPATIBLE_DOMAINS = [
+  'generativelanguage.googleapis.com',
   'llmapi.fiblab.net',
   'xiaomimimo.com',
   'longcat.chat',
   'siliconflow.cn',
   'dashscope.aliyuncs.com',
   'groq.com',
+  'api.mistral.ai',
+  'api.together.ai',
   'stepfun.com',
 ];
 
-function parseBaseUrl(baseUrl: string): URL | null {
+export function parseBaseUrl(baseUrl: string): URL | null {
   try {
     return new URL(baseUrl.trim());
   } catch {
@@ -30,13 +31,18 @@ function isDomainOrSubdomain(hostname: string, domain: string): boolean {
 }
 
 export function inferApiKindFromBaseUrl(baseUrl: string): AiCliApiKind {
+  const preset = findPresetByUrl(baseUrl);
+  if (preset) { return preset.apiKind; }
   const parsed = parseBaseUrl(baseUrl);
   if (!parsed) {
     return 'anthropic';
   }
   const hostname = parsed.hostname.toLowerCase();
   const pathname = parsed.pathname.toLowerCase();
-  if (/\/anthropic(\/|$)/.test(pathname)) {
+  if ((hostname === 'openrouter.ai' || hostname === 'ai-gateway.vercel.sh') && /\/v1\/?$/.test(pathname)) {
+    return 'openai';
+  }
+  if ((hostname === 'api.siliconflow.cn' && pathname === '/') || /\/anthropic(\/|$)/.test(pathname)) {
     return 'anthropic';
   }
   if (
@@ -62,7 +68,7 @@ export function inferApiKindFromBaseUrl(baseUrl: string): AiCliApiKind {
 }
 
 export function isOfficialAnthropicBaseUrl(baseUrl: string): boolean {
-  const normalized = normalizeBaseUrl(baseUrl);
+  const normalized = normalizeProviderBaseUrl(baseUrl);
   if (!normalized) {
     return true;
   }
@@ -73,13 +79,14 @@ export function isOfficialAnthropicBaseUrl(baseUrl: string): boolean {
 }
 
 export function isOfficialOpenAiBaseUrl(baseUrl: string): boolean {
-  return parseBaseUrl(baseUrl)?.hostname.toLowerCase() === 'api.openai.com';
+  const normalized = normalizeProviderBaseUrl(baseUrl);
+  return normalized === OFFICIAL_OPENAI_BASE_URL || normalized === new URL(OFFICIAL_OPENAI_BASE_URL).origin;
 }
 
 export function resolveProviderBaseUrl(baseUrl: string, apiKind: AiCliApiKind): string {
   const trimmed = baseUrl.trim();
   if (trimmed) {
-    return normalizeBaseUrl(trimmed);
+    return normalizeProviderBaseUrl(trimmed);
   }
   return apiKind === 'openai' ? OFFICIAL_OPENAI_BASE_URL : OFFICIAL_ANTHROPIC_BASE_URL;
 }
