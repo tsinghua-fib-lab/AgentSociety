@@ -25,7 +25,7 @@
     "casdoor-js-sdk": "^0.21.1",
     "dayjs": "^1.11.21",
     "i18next": "~27.2.2",
-    "i18next-browser-languagedetector": "~8.3.0",
+    "i18next-browser-languagedetector": "~8.3.2",
     "jwt-decode": "^4.0.0",
     "mapbox-gl": "^3.9.0",
     "mobx": "^7.1.3",
